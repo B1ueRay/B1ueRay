@@ -20,14 +20,14 @@
     header { display: flex; align-items: center; justify-content: space-between; padding: 14px 18px 10px; flex-shrink: 0; }
     .logo { font-size: 22px; font-weight: 900; letter-spacing: -0.5px; }
     .logo span { color: var(--accent); }
-    .city { font-size: 12px; color: var(--muted); margin-top: 2px; }
+    .city { font-size: 13px; color: var(--muted); margin-top: 2px; }
     .icon-btn { background: var(--surface); border: none; width: 40px; height: 40px; border-radius: 50%; cursor: pointer; font-size: 18px; }
     .sos-btn { background: var(--red); color: #fff; border: none; border-radius: 20px; padding: 8px 14px; font-weight: 800; font-size: 13px; cursor: pointer; display: none; }
     .sos-btn.on { display: inline-block; animation: pulse 1.6s infinite; }
     @keyframes pulse { 0%,100% { box-shadow: 0 0 0 0 rgba(255,77,77,.6); } 50% { box-shadow: 0 0 0 8px rgba(255,77,77,0); } }
 
     .tabs { display: flex; gap: 4px; padding: 0 16px 10px; flex-shrink: 0; }
-    .tab { flex: 1; padding: 8px 0; border: none; border-radius: 10px; font-size: 13px; font-weight: 600; cursor: pointer; background: var(--surface); color: var(--muted); position: relative; }
+    .tab { flex: 1; padding: 8px 0; border: none; border-radius: 10px; font-weight: 600; cursor: pointer; background: var(--surface); color: var(--muted); position: relative; font-size: 15px; }
     .tab.active { background: var(--accent); color: #000; }
     .tab .badge { position: absolute; top: -4px; right: 6px; background: var(--accent2); color: #fff; font-size: 10px; border-radius: 9px; padding: 1px 6px; }
 
@@ -42,20 +42,20 @@
     .card.dragging { transition: none; cursor: grabbing; }
     .card-photo { flex: 1; display: flex; align-items: center; justify-content: center; font-size: 110px; position: relative; min-height: 0; }
     .card-top { position: absolute; top: 12px; left: 12px; right: 12px; display: flex; justify-content: space-between; gap: 6px; flex-wrap: wrap; }
-    .pill { background: rgba(0,0,0,.55); backdrop-filter: blur(6px); padding: 5px 10px; border-radius: 20px; font-size: 12px; font-weight: 600; white-space: nowrap; }
+    .pill { background: rgba(0,0,0,.55); backdrop-filter: blur(6px); padding: 5px 10px; border-radius: 20px; font-size: 13px; font-weight: 600; white-space: nowrap; }
     .pill.ok { color: var(--green); } .pill.new { color: var(--blue); } .pill.star { color: var(--accent); }
     .swipe-label { position: absolute; top: 60px; font-size: 30px; font-weight: 900; padding: 4px 14px; border: 4px solid; border-radius: 10px; opacity: 0; transform: rotate(-12deg); }
     .swipe-label.yes { left: 20px; color: var(--green); border-color: var(--green); }
     .swipe-label.no { right: 20px; color: var(--red); border-color: var(--red); transform: rotate(12deg); }
     .card-body { padding: 14px 16px 16px; background: var(--surface); }
-    .card-name { font-size: 22px; font-weight: 800; }
-    .card-name small { font-weight: 500; color: var(--muted); font-size: 16px; }
+    .card-name { font-size: 20px; font-weight: 800; }
+    .card-name small { font-weight: 500; color: var(--muted); font-size: 20px; }
     .card-meta { font-size: 13px; color: var(--muted); margin: 4px 0 8px; }
-    .card-bio { font-size: 14px; line-height: 1.4; margin-bottom: 10px; }
+    .card-bio { font-size: 15px; line-height: 1.4; margin-bottom: 10px; }
     .tags { display: flex; flex-wrap: wrap; gap: 6px; }
-    .tag { background: var(--surface2); border-radius: 12px; padding: 4px 9px; font-size: 12px; }
+    .tag { background: var(--surface2); border-radius: 12px; padding: 4px 9px; font-size: 13px; }
     .tag.pos { color: var(--green); }
-    .more-link { margin-top: 10px; background: none; border: none; color: var(--accent); font-size: 13px; font-weight: 700; cursor: pointer; padding: 0; }
+    .more-link { margin-top: 10px; background: none; border: none; color: var(--accent); font-size: 15px; font-weight: 700; cursor: pointer; padding: 0; }
 
     .actions { display: flex; justify-content: center; gap: 18px; padding: 14px 0 18px; flex-shrink: 0; }
     .action-btn { width: 60px; height: 60px; border-radius: 50%; border: none; background: var(--surface); font-size: 26px; cursor: pointer; box-shadow: 0 4px 16px rgba(0,0,0,.4); transition: transform .15s; }
@@ -71,14 +71,14 @@
     .dot { position: absolute; transform: translate(-50%,-50%); width: 38px; height: 38px; border-radius: 50%; display: flex; align-items: center; justify-content: center; font-size: 20px; border: 2px solid var(--accent); background: var(--surface); cursor: pointer; }
     .dot.you { border-color: var(--blue); width: 22px; height: 22px; font-size: 0; background: var(--blue); box-shadow: 0 0 0 10px rgba(74,163,255,.15); }
     .dot.venue { border-color: var(--green); border-radius: 10px; width: 30px; height: 30px; font-size: 15px; }
-    .map-note { font-size: 11px; color: var(--muted); position: absolute; bottom: 8px; left: 10px; right: 10px; }
+    .map-note { font-size: 13px; color: var(--muted); position: absolute; bottom: 8px; left: 10px; right: 10px; }
     .row { display: flex; align-items: center; gap: 12px; background: var(--surface); border-radius: 14px; padding: 12px; margin-bottom: 8px; cursor: pointer; }
     .av { width: 46px; height: 46px; border-radius: 50%; display: flex; align-items: center; justify-content: center; font-size: 24px; flex-shrink: 0; }
     .row-main { flex: 1; min-width: 0; }
     .row-title { font-weight: 700; font-size: 15px; }
-    .row-sub { font-size: 12px; color: var(--muted); margin-top: 2px; }
-    .row-side { font-size: 12px; color: var(--accent); font-weight: 700; text-align: right; }
-    .section-title { font-size: 13px; text-transform: uppercase; letter-spacing: .6px; color: var(--muted); margin: 14px 0 8px; font-weight: 700; }
+    .row-sub { font-size: 13px; color: var(--muted); margin-top: 2px; }
+    .row-side { font-size: 13px; color: var(--accent); font-weight: 700; text-align: right; }
+    .section-title { font-size: 13px; color: var(--muted); margin: 18px 0 8px; font-weight: 600; }
 
     /* sheets */
     .backdrop { position: fixed; inset: 0; background: rgba(0,0,0,.65); z-index: 50; display: none; }
@@ -87,8 +87,8 @@
       border-radius: 22px 22px 0 0; padding: 20px 18px calc(24px + env(safe-area-inset-bottom)); z-index: 60; transform: translate(-50%, 105%); transition: transform .3s cubic-bezier(.2,.8,.2,1); }
     .sheet.on { transform: translate(-50%, 0); }
     .sheet h2 { font-size: 20px; margin-bottom: 6px; }
-    .sheet p { font-size: 14px; color: #cfcfcf; line-height: 1.45; }
-    .sheet .muted { color: var(--muted); font-size: 12px; }
+    .sheet p { font-size: 15px; color: #cfcfcf; line-height: 1.45; }
+    .muted, .sheet .muted { color: var(--muted); font-size: 13px; }
     .grab { width: 40px; height: 4px; background: #444; border-radius: 2px; margin: -8px auto 14px; }
 
     .btn { display: block; width: 100%; border: none; border-radius: 14px; padding: 14px; font-weight: 800; font-size: 15px; cursor: pointer; margin-top: 10px; }
@@ -98,10 +98,11 @@
     .btn:disabled { opacity: .35; cursor: not-allowed; }
     .btn-row { display: flex; gap: 8px; } .btn-row .btn { flex: 1; }
 
-    .check { display: flex; gap: 12px; align-items: flex-start; background: var(--surface2); border-radius: 14px; padding: 12px; margin-top: 8px; cursor: pointer; font-size: 14px; line-height: 1.4; }
+    .check { display: flex; gap: 12px; align-items: flex-start; background: var(--surface2); border-radius: 14px; padding: 12px; margin-top: 8px; cursor: pointer; font-size: 15px; line-height: 1.4; }
     .check input { width: 20px; height: 20px; accent-color: var(--accent); flex-shrink: 0; margin-top: 1px; }
     .check b { display: block; margin-bottom: 2px; }
-    .choice { display: block; width: 100%; text-align: left; background: var(--surface2); border: 2px solid transparent; border-radius: 14px; padding: 12px; margin-top: 8px; cursor: pointer; font-size: 14px; }
+    .check span { color: #cfcfcf; } .check b { color: var(--text); }
+    .choice { display: block; width: 100%; text-align: left; background: var(--surface2); border: 2px solid transparent; border-radius: 14px; padding: 12px; margin-top: 8px; cursor: pointer; font-size: 15px; }
     .choice.sel { border-color: var(--accent); }
     .choice small { color: var(--muted); display: block; margin-top: 2px; }
     .chip { display: inline-block; background: var(--surface2); border: 2px solid transparent; border-radius: 18px; padding: 7px 12px; margin: 4px 4px 0 0; cursor: pointer; font-size: 13px; }
@@ -116,22 +117,41 @@
     .trust-score { font-size: 32px; font-weight: 900; color: var(--accent); }
     .bar { height: 6px; background: #333; border-radius: 3px; overflow: hidden; margin-top: 4px; }
     .bar > i { display: block; height: 100%; background: var(--green); }
-    .kv { display: flex; justify-content: space-between; font-size: 13px; padding: 7px 0; border-bottom: 1px solid var(--line); }
+    .kv { display: flex; justify-content: space-between; gap: 12px; font-size: 15px; padding: 11px 0; border-bottom: 1px solid var(--line); }
     .kv:last-child { border: none; }
     .info { background: rgba(74,163,255,.08); border: 1px solid rgba(74,163,255,.25); border-radius: 14px; padding: 12px; font-size: 13px; line-height: 1.45; margin-top: 12px; color: #cfe3ff; }
     .warn { background: rgba(255,77,77,.08); border-color: rgba(255,77,77,.3); color: #ffd6d6; }
     .loc-card { background: var(--surface); border-radius: 16px; padding: 14px 16px; margin-top: 12px; }
-    .loc-card ul { margin: 8px 0 0 18px; font-size: 14px; line-height: 1.45; color: #cfcfcf; } .loc-card li { margin: 4px 0; }
+    .loc-card ul { margin: 8px 0 0 18px; font-size: 15px; line-height: 1.45; color: #cfcfcf; } .loc-card li { margin: 4px 0; }
     .loc-head { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
-    .loc-badge { font-size: 11px; font-weight: 800; padding: 3px 8px; border-radius: 10px; white-space: nowrap; }
+    .loc-badge { font-size: 13px; font-weight: 800; padding: 3px 8px; border-radius: 10px; white-space: nowrap; }
     .loc-badge.req { background: rgba(74,163,255,.15); color: var(--blue); } .loc-badge.rec { background: rgba(46,204,113,.15); color: var(--green); }
-    .track-pill { display: none; background: rgba(46,204,113,.15); color: var(--green); border-radius: 20px; padding: 6px 10px; font-size: 12px; font-weight: 800; cursor: pointer; border: none; }
+    .track-pill { display: none; background: rgba(46,204,113,.15); color: var(--green); border-radius: 20px; padding: 6px 10px; font-size: 13px; font-weight: 800; cursor: pointer; border: none; }
     .track-pill.on { display: inline-block; }
     .hold { position: relative; overflow: hidden; display: block; width: 100%; border: none; border-radius: 16px; padding: 18px; margin-top: 10px; background: var(--red); color: #fff; font-size: 18px; font-weight: 800; cursor: pointer; touch-action: none; user-select: none; -webkit-user-select: none; }
     .hold.small { padding: 13px; font-size: 15px; background: #5a1f1f; }
     .hold i { position: absolute; inset: 0; width: 0; background: rgba(255,255,255,.28); }
     .hold.arming i { width: 100%; transition: width 1s linear; }
     .hold span { position: relative; }
+    .me-head { display: flex; align-items: center; gap: 16px; padding: 18px 16px; background: var(--surface); border-radius: 16px; margin: 4px 0 14px; }
+    .me-head .lb { font-size: 15px; font-weight: 700; }
+    .grp-t { font-size: 13px; color: var(--muted); font-weight: 600; margin: 20px 4px 8px; }
+    .grp { background: var(--surface); border-radius: 16px; overflow: hidden; margin-bottom: 4px; }
+    .item { display: flex; align-items: center; gap: 12px; width: 100%; min-height: 52px; padding: 10px 16px; background: none; border: none; color: var(--text); text-align: left; text-decoration: none; font-size: 15px; cursor: pointer; }
+    .item + .item { border-top: 1px solid var(--line); }
+    .item .ic { width: 24px; text-align: center; font-size: 17px; flex-shrink: 0; }
+    .item .lb { flex: 1; min-width: 0; }
+    .item .lb small { display: block; color: var(--muted); font-size: 13px; margin-top: 1px; }
+    .item .val { color: var(--muted); max-width: 45%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .item .val.ok { color: var(--green); font-weight: 600; }
+    .item .chev { color: #555; font-size: 20px; line-height: 1; }
+    .item.danger { justify-content: center; color: var(--red); font-weight: 600; }
+    .foot { text-align: center; color: var(--muted); font-size: 13px; margin: 18px 0 8px; }
+    .sw { appearance: none; -webkit-appearance: none; width: 50px; height: 30px; border-radius: 15px; background: #3a3a3a; position: relative; cursor: pointer; flex-shrink: 0; transition: background .2s; margin: 0; }
+    .sw::after { content: ''; position: absolute; top: 3px; left: 3px; width: 24px; height: 24px; border-radius: 50%; background: #fff; transition: transform .2s; }
+    .sw:checked { background: var(--green); } .sw:checked::after { transform: translateX(20px); }
+    .sw:focus-visible, .item:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+    .field { display: block; width: 100%; margin-top: 10px; padding: 13px; border-radius: 12px; background: #111; color: var(--text); border: 1px solid #444; font: inherit; font-size: 16px; }
     .timer { font-size: 44px; font-weight: 900; text-align: center; font-variant-numeric: tabular-nums; margin: 8px 0; }
 
     /* gate */
@@ -139,14 +159,14 @@
     #gate.on { display: block; }
     .gate-inner { max-width: 440px; margin: 0 auto; padding: 28px 20px 40px; }
     .gate-hero { font-size: 64px; text-align: center; margin: 10px 0; }
-    .gate-inner h1 { font-size: 26px; text-align: center; margin-bottom: 8px; }
+    .gate-inner h1 { font-size: 20px; text-align: center; margin-bottom: 8px; }
     .gate-inner > p { text-align: center; color: #cfcfcf; font-size: 15px; line-height: 1.45; }
     .steps { display: flex; gap: 6px; justify-content: center; margin-bottom: 18px; }
     .steps i { width: 26px; height: 4px; border-radius: 2px; background: #333; }
     .steps i.on { background: var(--accent); }
 
     #toast { position: fixed; top: 16px; left: 50%; transform: translate(-50%, -100px); background: var(--surface2); border: 1px solid rgba(245,166,35,.35);
-      border-radius: 14px; padding: 12px 18px; font-size: 14px; font-weight: 600; z-index: 200; transition: transform .3s cubic-bezier(.34,1.56,.64,1); max-width: 92vw; text-align: center; box-shadow: 0 8px 32px rgba(0,0,0,.5); }
+      border-radius: 14px; padding: 12px 18px; font-size: 15px; font-weight: 600; z-index: 200; transition: transform .3s cubic-bezier(.34,1.56,.64,1); max-width: 92vw; text-align: center; box-shadow: 0 8px 32px rgba(0,0,0,.5); }
     #toast.on { transform: translate(-50%, 0); }
     ::-webkit-scrollbar { width: 4px; } ::-webkit-scrollbar-thumb { background: rgba(255,255,255,.1); border-radius: 2px; }
   </style>
@@ -1024,57 +1044,83 @@ function updateBadge() {
 function renderMe() {
   const t = trust({ ratings: myRatings() }), c = S.me.contact;
   const given = Object.keys(S.ratingsGiven).length;
+  const locVal = !S.loc.granted ? 'Off' : S.loc.demo ? 'Demo' : S.loc.manual ? esc(S.loc.manual) : 'Approximate';
+  const item = (ic, label, val, onclick, sub = '') =>
+    `<button class="item" onclick="${onclick}"><span class="ic">${ic}</span><span class="lb">${label}${sub ? `<small>${sub}</small>` : ''}</span><span class="val">${val}</span><span class="chev">›</span></button>`;
+  const toggle = (ic, label, id, on, sub = '') =>
+    `<label class="item"><span class="ic">${ic}</span><span class="lb">${label}${sub ? `<small>${sub}</small>` : ''}</span><input type="checkbox" class="sw" id="${id}" ${on ? 'checked' : ''} /></label>`;
   $('#me-view').innerHTML = `
-    <div class="trust">
+    <div class="me-head">
       <div class="trust-score">${t.shown ? t.avg.toFixed(1) : 'New'}</div>
-      <div style="flex:1"><div style="font-weight:700">Your trust score</div><div class="muted">${t.text}. Others see your score after ${MIN_RATINGS} ratings.</div>
+      <div><div class="lb">Your trust score</div><div class="muted">${t.shown ? t.text : `Visible to others after ${MIN_RATINGS} ratings`}</div>
       ${t.shown ? `<div class="bar"><i style="width:${(t.avg / 5) * 100}%"></i></div>` : ''}</div>
     </div>
-    <div class="kv"><span>Photo verification</span>${S.me.verified ? '<b style="color:var(--green)">✔ Verified</b>' : '<button class="more-link" style="margin:0" onclick="verifyMe()">Verify now →</button>'}</div>
-    <div class="kv"><span>Ratings you've given</span><b>${given}</b></div>
 
-    <div class="section-title">Location</div>
-    <div class="kv"><span>While using Clink</span><b>${S.loc.granted ? (S.loc.demo ? 'Demo location' : S.loc.manual ? 'Manual: ' + esc(S.loc.manual) : 'On · approximate') : 'Off'}</b></div>
-    <label class="check"><input type="checkbox" id="safety-me" ${S.loc.safety ? 'checked' : ''} /><span><b>🛡️ Safety tracking during meetups</b>Required for the check‑in timer. Precise location only from "I'm here" until you end the meetup. Shared only on SOS or a missed check‑in, with your trusted contact. Deleted after 72 h.</span></label>
-    <div class="kv"><span>Meetup locations stored now</span><b>${Object.values(S.meetups).filter(m => m.lastFix).length}</b></div>
-    <button class="btn ghost" onclick="deleteLocationHistory()">🗑 Delete my location history</button>
-
-    <div class="section-title">Trusted contact</div>
-    <p class="muted" style="margin-bottom:6px">Gets your meetup plan and is alerted if you miss a check‑in. Stored only on this device.</p>
-    <div style="display:flex;gap:8px">
-      <input id="c-name" placeholder="Name" value="${esc(c.name)}" style="flex:1;min-width:0;padding:11px;border-radius:12px;background:#111;color:var(--text);border:1px solid #444;font:inherit" />
-      <input id="c-phone" type="tel" placeholder="+49 …" value="${esc(c.phone)}" style="flex:1.3;min-width:0;padding:11px;border-radius:12px;background:#111;color:var(--text);border:1px solid #444;font:inherit" />
+    <div class="grp">
+      ${S.me.verified ? `<div class="item"><span class="ic">📸</span><span class="lb">Photo verification</span><span class="val ok">Verified</span></div>`
+                      : item('📸', 'Photo verification', 'Verify', 'verifyMe()')}
     </div>
-    <button class="btn ghost" id="c-save">Save contact</button>
 
-    <div class="section-title">Your reports</div>
-    ${S.reports.length ? S.reports.map(r => `<div class="kv"><span>${esc(byId(r.id)?.name || '?')} · ${esc(r.reason)}</span><b style="color:var(--accent)">${esc(r.status)}</b></div>`).join('') : '<p class="muted">None.</p>'}
+    <div class="grp-t">Safety</div>
+    <div class="grp">
+      ${item('👤', 'Trusted contact', c.phone ? esc(c.name || c.phone) : 'Add', 'openContactSheet()')}
+      ${toggle('🛡️', 'Safety tracking', 'safety-me', S.loc.safety, 'Needed for the check‑in timer')}
+      ${item('📍', 'Location', locVal, 'openLocationSheet()')}
+      ${toggle('💧', 'Drinking reminders', 'drink-rem', S.me.drinkReminder)}
+    </div>
 
-    <div class="section-title">Blocked</div>
-    ${S.blocked.length ? S.blocked.map(id => `<div class="kv"><span>${esc(byId(id)?.name || '?')}</span><button class="more-link" style="margin:0" onclick="unblock('${id}')">Unblock</button></div>`).join('') : '<p class="muted">Nobody.</p>'}
+    <div class="grp-t">Activity</div>
+    <div class="grp">
+      <div class="item"><span class="ic">⭐</span><span class="lb">Ratings given</span><span class="val">${given}</span></div>
+      ${item('🚩', 'My reports', S.reports.length, "openListSheet('reports')")}
+      ${item('⛔', 'Blocked', S.blocked.length, "openListSheet('blocked')")}
+    </div>
 
-    <div class="section-title">Settings</div>
-    <label class="check"><input type="checkbox" id="drink-rem" ${S.me.drinkReminder ? 'checked' : ''} /><span><b>Responsible‑drinking reminders</b>Water + ride‑home nudges during meetups.</span></label>
+    <div class="grp-t">Rules &amp; privacy</div>
+    <div class="grp">
+      ${item('🤝', 'Meetup Pact', S.pact ? 'Accepted' : '—', 'reviewPact()')}
+      <a class="item" href="terms.html" target="_blank"><span class="ic">📄</span><span class="lb">Terms of Service</span><span class="val"></span><span class="chev">›</span></a>
+      ${item('⬇️', 'Download my data', '', 'exportData()')}
+      ${item('✏️', 'Dispute a rating', '', 'openDispute()')}
+    </div>
 
-    <div class="section-title">Meetup Pact</div>
-    <div class="kv"><span>Version</span><b>${S.pact ? esc(S.pact.version) : '—'}</b></div>
-    <div class="kv"><span>First accepted</span><b>${S.pact ? new Date(S.pact.acceptedAt).toLocaleString() : '—'}</b></div>
-    <div class="kv"><span>Acceptances logged</span><b>${S.pactLog.length}</b></div>
-    <button class="btn ghost" onclick="reviewPact()">Read the pact again</button>
-    <a class="btn ghost" href="terms.html" target="_blank" style="text-align:center;text-decoration:none">📄 Terms of Service (incl. risks)</a>
-
-    <div class="section-title">Your data (GDPR)</div>
-    <button class="btn ghost" onclick="exportData()">⬇️ Download my data</button>
-    <button class="btn ghost" onclick="openDispute()">✏️ Dispute a rating about me</button>
-    <button class="btn danger" onclick="deleteAll()">🗑 Delete my account &amp; data</button>
-    <p class="muted" style="margin-top:14px;line-height:1.5">Prototype: all data stays in this browser (localStorage). Nothing is sent to a server. People and venues are fictional.</p>`;
+    <div class="grp"><button class="item danger" onclick="deleteAll()"><span class="lb">Delete account &amp; data</span></button></div>
+    <p class="foot">Prototype · data stays on this device · people and venues are fictional</p>`;
   $('#drink-rem').onchange = e => { S.me.drinkReminder = e.target.checked; save(); };
   $('#safety-me').onchange = e => setSafety(e.target.checked);
+}
+function openContactSheet() {
+  const c = S.me.contact;
+  openSheet(`<h2>👤 Trusted contact</h2>
+    <p>Gets your meetup plan, and an alert with your location if you miss a check‑in. Stored only on this device.</p>
+    <input id="c-name" class="field" placeholder="Name" value="${esc(c.name)}" />
+    <input id="c-phone" class="field" type="tel" placeholder="Phone, e.g. +34 600 000 000" value="${esc(c.phone)}" />
+    <button class="btn primary" id="c-save">Save</button>
+    ${c.phone ? `<button class="btn ghost" id="c-remove">Remove contact</button>` : `<button class="btn ghost" onclick="closeSheet()">Cancel</button>`}`);
   $('#c-save').onclick = () => {
     const phone = $('#c-phone').value.trim();
-    if (phone && !/^\+?[0-9 ()-]{6,20}$/.test(phone)) { toast('That phone number looks wrong'); return; }
-    S.me.contact = { name: $('#c-name').value.trim().slice(0, 40), phone }; save(); renderMe(); toast(phone ? '✔ Trusted contact saved' : 'Trusted contact removed');
+    if (!/^\+?[0-9 ()-]{6,20}$/.test(phone)) { toast('That phone number looks wrong'); return; }
+    S.me.contact = { name: $('#c-name').value.trim().slice(0, 40), phone }; save(); closeSheet(); renderMe(); toast('✔ Trusted contact saved');
   };
+  if ($('#c-remove')) $('#c-remove').onclick = () => { S.me.contact = { name: '', phone: '' }; save(); closeSheet(); renderMe(); toast('Trusted contact removed'); };
+}
+function openLocationSheet() {
+  const stored = Object.values(S.meetups).filter(m => m.lastFix).length;
+  openSheet(`<h2>📍 Location</h2>
+    <div class="kv"><span>While using Clink</span><b>${!S.loc.granted ? 'Off' : S.loc.demo ? 'Demo location' : S.loc.manual ? esc(S.loc.manual) + ' (manual)' : 'Approximate'}</b></div>
+    <div class="kv"><span>Safety tracking</span><b>${S.loc.safety ? 'On during meetups' : 'Off'}</b></div>
+    <div class="kv"><span>Meetup locations stored</span><b>${stored}</b></div>
+    <p style="margin-top:12px">Others only see a distance band, never your spot. Safety tracking runs only during a meetup, is shared only on SOS or a missed check‑in, and is deleted after 72 hours.</p>
+    <button class="btn ghost" onclick="deleteLocationHistory();openLocationSheet()" ${stored ? '' : 'disabled'}>🗑 Delete location history</button>
+    <a class="btn ghost" href="terms.html#s7" target="_blank" style="text-align:center;text-decoration:none">How we use location</a>`);
+}
+function openListSheet(kind) {
+  const rows = kind === 'reports'
+    ? S.reports.map(r => `<div class="kv"><span>${esc(byId(r.id)?.name || '?')} · ${esc(r.reason)}</span><b style="color:var(--accent)">${esc(r.status)}</b></div>`)
+    : S.blocked.map(id => `<div class="kv"><span>${esc(byId(id)?.name || '?')}</span><button class="more-link" style="margin:0" onclick="unblock('${id}');openListSheet('blocked')">Unblock</button></div>`);
+  openSheet(`<h2>${kind === 'reports' ? '🚩 My reports' : '⛔ Blocked'}</h2>
+    ${rows.join('') || `<p>${kind === 'reports' ? "You haven't reported anyone." : 'Nobody is blocked.'}</p>`}
+    <button class="btn ghost" onclick="closeSheet()">Close</button>`);
 }
 function verifyMe() {
   openSheet(`<h2>📸 Photo verification</h2><p>Take a selfie copying a pose. We compare it with your profile photos, then delete the selfie.</p>
