@@ -120,6 +120,11 @@
     .kv:last-child { border: none; }
     .info { background: rgba(74,163,255,.08); border: 1px solid rgba(74,163,255,.25); border-radius: 14px; padding: 12px; font-size: 13px; line-height: 1.45; margin-top: 12px; color: #cfe3ff; }
     .warn { background: rgba(255,77,77,.08); border-color: rgba(255,77,77,.3); color: #ffd6d6; }
+    .hold { position: relative; overflow: hidden; display: block; width: 100%; border: none; border-radius: 16px; padding: 18px; margin-top: 10px; background: var(--red); color: #fff; font-size: 18px; font-weight: 800; cursor: pointer; touch-action: none; user-select: none; -webkit-user-select: none; }
+    .hold.small { padding: 13px; font-size: 15px; background: #5a1f1f; }
+    .hold i { position: absolute; inset: 0; width: 0; background: rgba(255,255,255,.28); }
+    .hold.arming i { width: 100%; transition: width 1s linear; }
+    .hold span { position: relative; }
     .timer { font-size: 44px; font-weight: 900; text-align: center; font-variant-numeric: tabular-nums; margin: 8px 0; }
 
     /* gate */
@@ -286,7 +291,7 @@ const defaultState = () => ({
   swipes: {}, matches: [], blocked: [], reports: [],
   meetups: {},        // personId -> { venueId, when, status: planned|active|done|closed, startedAt, deadline, endedAt, shared, alerted }
   ratingsGiven: {},   // personId -> { stars, tags, outcome, at }
-  me: { verified: false, drinkReminder: true, contact: { name: '', phone: '' }, backRatings: {} },  // backRatings: personId -> { stars, tag } (simulated ratings others gave you)
+  me: { verified: false, drinkReminder: true, contact: { name: '', phone: '' }, country: null, backRatings: {} },  // backRatings: personId -> { stars, tag } (simulated ratings others gave you)
 });
 let S = load();
 function load() {
@@ -587,18 +592,95 @@ function extend(id) { const m = S.meetups[id]; if (!m) return; m.deadline = Math
 function endMeetup(id) { const m = S.meetups[id]; m.status = 'done'; m.endedAt = Date.now(); save(); syncSOS(); renderMatches(); openRate(id); }
 function syncSOS() { $('#sos-header').classList.toggle('on', !!activeMeetup()); }
 
+/* ═════════════ EMERGENCY DIRECTORY (fact-checked Dec 2026; re-verify before launch) ═════════════
+   call: number the big SOS button dials · police: national police line if different · nonEm: police non-emergency
+   text: how to reach help without speaking · online: official non-urgent police reporting · code: venue code-word scheme
+   aml: false where Advanced Mobile Location is known NOT to work (caller must say where they are) */
+const EMERGENCY = {
+  DE: { n: 'Germany', call: '112', police: '110', text: 'nora app — text chat with 110/112 (register in advance). SMS to 110/112 does not work.', online: null, code: 'Luisa ist hier!' },
+  AT: { n: 'Austria', call: '112', police: '133', nonEm: '059 133', text: 'SMS to 0800 133 133 (police deaf service), or the DEC112 app.', code: 'Luisa ist da! (some cities)' },
+  CH: { n: 'Switzerland', call: '112', police: '117', text: 'DeafVoice app.', online: 'https://www.suisse-epolice.ch', code: 'Luisa ist hier! (some cities)' },
+  FR: { n: 'France', call: '112', police: '17', text: '114 — SMS, app or web, 24/7. Also for anyone who must alert discreetly.', online: 'https://www.masecurite.interieur.gouv.fr' },
+  BE: { n: 'Belgium', call: '112', police: '101', text: '112 BE app with chat (enable it when you register).', online: 'https://www.police.be/5998/en/contact/online-reports/police-on-web', code: 'Ask for Angela / Waar is Angela? (some cities)' },
+  NL: { n: 'Netherlands', call: '112', nonEm: '0900-8844', text: 'SMS to 112 after registering (text "aanmelden" to 112), or the 112NL app.', online: 'https://www.politie.nl', code: 'Ask for Angela (some cities)' },
+  LU: { n: 'Luxembourg', call: '112', police: '113', text: 'Police app "Silent Call".', online: 'https://police.public.lu' },
+  IT: { n: 'Italy', call: '112', police: '113', text: 'Where ARE U app (regions with 112 NUE).', online: 'https://denunceonline.poliziadistato.it' },
+  ES: { n: 'Spain', call: '112', police: '091', text: 'AlertCops app — chat with police (for users who flag hearing/speech needs).', online: 'https://denuncias.policia.es/OVD/' },
+  PT: { n: 'Portugal', call: '112', text: 'MAI112 app (register in advance).', online: 'https://queixaselectronicas.mai.gov.pt' },
+  IE: { n: 'Ireland', call: '112', alt: '999', text: 'SMS to 112.', online: 'https://garda.ie/en/About-Us/Online-Services/Online-Crime-Reporting', code: 'Ask for Angela (Cork, Limerick)' },
+  GB: { n: 'United Kingdom', call: '999', alt: '112', nonEm: '101', text: 'emergencySMS to 999 — only after registering (text "register" to 999).', online: 'https://www.police.uk/pu/contact-us/what-and-how-to-report/how-to-report/', code: 'Ask for Angela' },
+  PL: { n: 'Poland', call: '112', text: 'Alarm112 app (register in advance).', aml: false },
+  CZ: { n: 'Czechia', call: '112', police: '158', text: 'SMS to 158.' },
+  SK: { n: 'Slovakia', call: '112', police: '158', text: 'SMS to 112 (Slovak SIM cards only).' },
+  HU: { n: 'Hungary', call: '112', police: '107' },
+  RO: { n: 'Romania', call: '112', text: 'Apel 112 app — text chat.' },
+  BG: { n: 'Bulgaria', call: '112', text: '112 Bulgaria app or website (register in advance). SMS to 112 does not work.' },
+  GR: { n: 'Greece', call: '112', police: '100', text: 'SMS to 112.' },
+  HR: { n: 'Croatia', call: '112', police: '192' },
+  SI: { n: 'Slovenia', call: '112', police: '113', text: 'SMS to 112.' },
+  DK: { n: 'Denmark', call: '112', nonEm: '114', online: 'https://politi.dk' },
+  SE: { n: 'Sweden', call: '112', nonEm: '114 14', text: 'SMS to 112 after registering.', online: 'https://polisen.se' },
+  NO: { n: 'Norway', call: '112', nonEm: '02800', text: 'Text to 112 after registering at nodsms.no.', online: 'https://politiet.no/english/report-a-crime' },
+  FI: { n: 'Finland', call: '112', text: 'SMS to 112 after registering at 112.fi.', online: 'https://poliisi.fi' },
+  EE: { n: 'Estonia', call: '112', nonEm: '612 3000' },
+  LV: { n: 'Latvia', call: '112', police: '110', text: 'SMS to 112.' },
+  LT: { n: 'Lithuania', call: '112', text: 'SMS to 112 (Lithuanian SIM cards only).', online: 'https://www.epolicija.lt' },
+  UA: { n: 'Ukraine', call: '112', police: '102', text: 'SMS to 112 (replies with a sign-language video link).' },
+};
+const TZ_COUNTRY = { Berlin: 'DE', Vienna: 'AT', Zurich: 'CH', Paris: 'FR', Brussels: 'BE', Amsterdam: 'NL', Luxembourg: 'LU', Rome: 'IT', Madrid: 'ES',
+  Lisbon: 'PT', Dublin: 'IE', London: 'GB', Warsaw: 'PL', Prague: 'CZ', Bratislava: 'SK', Budapest: 'HU', Bucharest: 'RO', Sofia: 'BG', Athens: 'GR',
+  Zagreb: 'HR', Ljubljana: 'SI', Copenhagen: 'DK', Stockholm: 'SE', Oslo: 'NO', Helsinki: 'FI', Tallinn: 'EE', Riga: 'LV', Vilnius: 'LT', Kyiv: 'UA', Kiev: 'UA' };
+function detectCountry() {
+  try {
+    const city = Intl.DateTimeFormat().resolvedOptions().timeZone.split('/')[1];
+    if (TZ_COUNTRY[city]) return TZ_COUNTRY[city];
+  } catch {}
+  const region = (navigator.language || '').split('-')[1];
+  return EMERGENCY[region] ? region : 'DE';
+}
+const sosCountry = () => EMERGENCY[S.me.country] ? S.me.country : detectCountry();
+
 function openSOS() {
-  const act = activeMeetup(), c = S.me.contact;
+  const act = activeMeetup(), c = S.me.contact, cc = sosCountry(), E = EMERGENCY[cc];
   const v = act ? VENUES.find(x => x.id === act[1].venueId) : null;
   const where = v ? `I need help. I'm at ${v.name}. (sent from Clink)` : `I need help. (sent from Clink)`;
+  const opts = Object.entries(EMERGENCY).sort((a, b) => a[1].n.localeCompare(b[1].n))
+    .map(([k, e]) => `<option value="${k}" ${k === cc ? 'selected' : ''}>${e.n}</option>`).join('');
   openSheet(`
     <h2 style="color:var(--red)">🆘 Get help</h2>
-    <p>If you're in danger, call emergency services. <b>112</b> works free in every EU country and the UK.</p>
-    <a class="btn danger" href="tel:112" style="text-align:center;text-decoration:none">📞 Call 112</a>
-    ${v ? `<div class="info warn">You are at: <b>${esc(v.name)}</b>. Tell the bar staff — many venues run safety schemes like "Ask for Angela".</div>` : ''}
+    <label class="muted" style="display:flex;align-items:center;gap:8px;margin-bottom:6px">You're in
+      <select id="sos-cc" style="flex:1;padding:8px;border-radius:10px;background:#111;color:var(--text);border:1px solid #444;font:inherit">${opts}</select></label>
+    <button class="hold" data-tel="${E.call}" aria-label="Hold to call ${E.call}"><i></i><span>📞 Hold to call <b>${E.call}</b></span></button>
+    <p class="muted" style="text-align:center;margin-top:6px">Hold for 1 second — prevents pocket calls. Opens your phone's dialer.</p>
+    ${E.aml === false
+      ? `<div class="info warn">In ${E.n} your phone does <b>not</b> send your location automatically yet — tell the operator where you are${v ? `: <b>${esc(v.name)}</b>` : ''}.</div>`
+      : `<div class="info">📍 Calling from your phone's dialer sends your exact location to emergency services automatically (AML).${v ? ` You're at <b>${esc(v.name)}</b>.` : ''}</div>`}
+    ${E.police || E.alt ? `<div class="section-title">Other emergency numbers</div>
+      ${E.police ? `<button class="hold small" data-tel="${E.police}"><i></i><span>👮 Police <b>${E.police}</b> — hold</span></button>` : ''}
+      ${E.alt ? `<button class="hold small" data-tel="${E.alt}"><i></i><span>📞 Also works: <b>${E.alt}</b> — hold</span></button>` : ''}` : ''}
+    ${E.text ? `<div class="section-title">Can't speak?</div><div class="choice" style="cursor:default">💬 ${esc(E.text)}</div>` : ''}
+    ${v || E.code ? `<div class="section-title">At the venue</div><div class="choice" style="cursor:default">🧑‍🍳 Tell the bar staff — they can call for you and keep you safe.${E.code ? `<small>Many venues here know the code phrase <b>"${esc(E.code)}"</b>.</small>` : ''}</div>` : ''}
     ${c.phone ? `<a class="btn ghost" style="text-align:center;text-decoration:none" href="${smsLink(c.phone, where)}">📍 Text ${esc(c.name || c.phone)} where I am</a>`
               : `<button class="btn ghost" onclick="closeSheet();switchTab('me')">➕ Add a trusted contact</button>`}
+    ${E.nonEm || E.online ? `<div class="section-title">Not urgent? Report later</div>
+      ${E.nonEm ? `<div class="kv"><span>Police non‑emergency</span><a href="tel:${E.nonEm.replace(/[^0-9+]/g, '')}" style="color:var(--accent);font-weight:700">${E.nonEm}</a></div>` : ''}
+      ${E.online ? `<div class="kv"><span>Report online</span><a href="${E.online}" target="_blank" rel="noopener" style="color:var(--accent);font-weight:700">Official police site ↗</a></div>` : ''}` : ''}
+    <p class="muted" style="margin-top:10px">Clink is not an emergency service and never calls anyone for you.</p>
     <button class="btn ghost" onclick="closeSheet()">I'm fine, close</button>`);
+  $('#sos-cc').onchange = e => { S.me.country = e.target.value; save(); openSOS(); };
+  document.querySelectorAll('#sheet .hold').forEach(holdToCall);
+}
+// Press-and-hold (1 s) before handing the number to the native dialer: never auto-dials.
+function holdToCall(btn) {
+  let t = null;
+  const tel = btn.dataset.tel.replace(/[^0-9+]/g, '');
+  const go = () => { btn.classList.remove('arming'); if (navigator.vibrate) navigator.vibrate(80); location.href = 'tel:' + tel; };
+  const start = e => { e.preventDefault(); btn.classList.add('arming'); t = setTimeout(go, 1000); };
+  const stop = () => { clearTimeout(t); btn.classList.remove('arming'); };
+  btn.addEventListener('pointerdown', start);
+  ['pointerup', 'pointerleave', 'pointercancel'].forEach(ev => btn.addEventListener(ev, stop));
+  btn.addEventListener('contextmenu', e => e.preventDefault());
+  btn.addEventListener('keydown', e => { if ((e.key === 'Enter' || e.key === ' ') && !e.repeat && confirm(`Call ${tel}?`)) go(); });
 }
 
 /* ───── blind mutual rating ───── */
@@ -682,7 +764,8 @@ function openReport(id) {
     <label class="check"><input type="checkbox" id="rep-true" /><span><b>This report is accurate to the best of my knowledge</b>False reports can get your own account restricted.</span></label>
     <label class="check"><input type="checkbox" id="also-block" checked /><span><b>Also block ${esc(p.name)}</b>You won't see each other anymore. Any meetup record is kept for our safety team.</span></label>
     <button class="btn danger" id="rep-go" disabled>Send report</button>
-    <div class="info">We review every report, usually within 24 hours, and tell you what we decided and why. Both sides can appeal a decision.</div>`);
+    <div class="info">We review every report, usually within 24 hours, and tell you what we decided and why. Both sides can appeal a decision.</div>
+    <div class="info warn">If a crime happened, report it to the police too — Clink can't do that for you. <a href="#" onclick="openSOS();return false" style="color:var(--accent)">Police numbers &amp; online reporting →</a></div>`);
   const check = () => $('#rep-go').disabled = !(reason && $('#rep-true').checked);
   document.querySelectorAll('[data-reason]').forEach(b => b.onclick = () => {
     document.querySelectorAll('[data-reason]').forEach(x => x.classList.remove('sel')); b.classList.add('sel'); reason = b.dataset.reason; check(); });
