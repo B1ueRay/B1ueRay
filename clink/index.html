@@ -214,6 +214,7 @@
         <li><b>Turns on</b> when you tap "I'm here", <b>turns off</b> when you end the meetup. You'll see a 📍 badge the whole time.</li>
         <li>Your precise location is shared <b>only if you press SOS or miss a check‑in</b> — and only with your trusted contact, so help knows where to find you.</li>
         <li>Deleted automatically after <b>72 hours</b>, unless you report an incident and need it as evidence.</li>
+        <li><b>Required for the check‑in timer.</b> Without it you can still meet — just without the timer and automatic alert.</li>
       </ul>
       <label class="check"><input type="checkbox" id="safety-opt" /><span><b>Turn on Safety tracking during meetups</b>You can switch it off anytime in Me → Location.</span></label>
     </div>
@@ -460,11 +461,28 @@ function purgeOldLocations() {
 const fixText = f => f ? `${f.lat.toFixed(5)}, ${f.lng.toFixed(5)}` : '';
 const mapsLink = f => f ? `https://maps.google.com/?q=${f.lat.toFixed(5)},${f.lng.toFixed(5)}` : '';
 function currentFix() { const act = activeMeetup(); return act && act[1].tracking ? act[1].lastFix : null; }
+const canTrack = () => S.loc.safety && !S.loc.manual;
+// The check-in timer only runs together with Safety tracking: an alert without a location can't send help anywhere.
 function setSafety(on) {
   S.loc.safety = on; save();
   const act = activeMeetup();
-  if (act) on ? startTracking(act[0]) : stopTracking(act[0]);
+  if (act) {
+    const m = act[1];
+    if (on && canTrack()) { startTracking(act[0]); if (!m.deadline) { m.deadline = Date.now() + CHECKIN_MIN * 60000; m.alerted = m.contactAlerted = false; } m.noNet = false; }
+    else { stopTracking(act[0]); m.deadline = null; m.alerted = m.contactAlerted = false; m.noNet = true; }
+    save();
+  }
   renderMe();
+}
+// Someone who entered their area by hand can still switch GPS on for a meetup.
+function enableGps(id, starting) {
+  if (!navigator.geolocation) { toast('Location isn\'t available on this device'); return; }
+  navigator.geolocation.getCurrentPosition(pos => {
+    delete S.loc.manual; S.loc.demo = false; S.loc.approx = { lat: round2(pos.coords.latitude), lng: round2(pos.coords.longitude) };
+    S.loc.safety = true; save(); renderHeaderCity();
+    starting ? beginMeetup(id, true) : (setSafety(true), openMeetup(id));
+    toast('📍 GPS on · 🛡️ Safety net on');
+  }, () => toast('Location is blocked — allow it in your phone or browser settings'), { timeout: 10000 });
 }
 function deleteLocationHistory() {
   Object.values(S.meetups).forEach(m => { if (m.status !== 'active') delete m.lastFix; });
@@ -648,22 +666,20 @@ function openMeetup(id) {
     <p>With <b>${esc(p.name)}</b> at <b>${esc(v.name)}</b> (${esc(v.type)}) · ${esc(m.when)}</p>
     <div class="section-title">Safety</div>
     <button class="choice" onclick="sharePlan('${id}')">📤 <b>Share my plan with a friend</b><small>${m.shared ? '✔ Shared' : c.phone ? 'Text who, where and when to ' + esc(c.name || c.phone) : 'Sends who, where and when to someone you trust'}</small></button>
-    ${active ? (m.tracking
-        ? `<div class="info">📍 <b>Safety tracking on</b> — shared with your contact only if you press SOS or miss a check‑in. Stops when you end the meetup.</div>`
-        : S.loc.manual ? `<div class="info warn">You chose not to share GPS, so Safety tracking can't run. If something happens, tell your contact where you are yourself.</div>`
-        : `<div class="info warn">Safety tracking is off — if something happens, your contact won't know where you are. <a href="#" onclick="setSafety(true);openMeetup('${id}');return false" style="color:var(--accent)">Turn on for this meetup</a></div>`) : ''}
+    ${active && m.tracking ? `<div class="info">📍 <b>Safety tracking on</b> — shared with your contact only if you press SOS or miss a check‑in. Stops when you end the meetup.</div>` : ''}
     ${!c.phone ? `<div class="info warn">No trusted contact yet — add one in <b>Me</b> so the check‑in timer has someone to alert.</div>` : ''}
     ${active ? `
-      <div class="info" style="text-align:center">
-        Check‑in timer — when it runs out we ask if you're OK${c.phone ? `, and if you don't answer, alert <b>${esc(c.name || c.phone)}</b>` : ''}.
+      ${m.deadline ? `<div class="info" style="text-align:center">
+        Check‑in timer — when it runs out we ask if you're OK${c.phone ? `, and if you don't answer, alert <b>${esc(c.name || c.phone)}</b> with your location` : ''}.
         <div class="timer" id="timer">--:--</div>
         <div class="btn-row"><button class="btn primary" onclick="imOk('${id}')">✔ I'm OK</button><button class="btn ghost" onclick="extend('${id}')">+30 min</button></div>
-      </div>
+      </div>` : `<div class="info warn">🚫 <b>No safety net.</b> The check‑in timer is off because Safety tracking is off — nobody gets alerted if you stop answering.
+        <button class="btn primary" onclick="${S.loc.manual ? `enableGps('${id}', false)` : `setSafety(true);openMeetup('${id}')`}">🛡️ Turn on tracking + timer</button></div>`}
       ${S.me.drinkReminder ? '<div class="info">💧 Reminder: alternate with water, and plan your ride home — no driving after drinking.</div>' : ''}
       <button class="btn primary" onclick="endMeetup('${id}')">🏁 End meetup &amp; rate</button>
       <button class="btn danger" onclick="openSOS()">🆘 I need help</button>
     ` : `
-      <div class="choice" style="cursor:default">⏱ <b>Check‑in timer</b><small>Starts when you check in · ${CHECKIN_MIN} min</small></div>
+      <div class="choice" style="cursor:default">⏱ <b>Check‑in timer</b><small>${canTrack() ? `Starts when you check in · ${CHECKIN_MIN} min` : 'Needs Safety tracking — currently off'}</small></div>
       <button class="btn primary" onclick="startMeetup('${id}')">📍 I'm here — start meetup</button>
       <button class="btn ghost" onclick="cancelMeetup('${id}')">Cancel meetup</button>
     `}`);
@@ -686,11 +702,28 @@ function sharePlan(id) {
   else if (navigator.clipboard && window.isSecureContext) navigator.clipboard.writeText(text).then(() => ok('📋 Copied — now paste it to a friend')).catch(manual);
   else manual();
 }
-function startMeetup(id) { const m = S.meetups[id]; m.status = 'active'; m.startedAt = Date.now(); m.deadline = Date.now() + CHECKIN_MIN * 60000; m.alerted = false; save(); startTracking(id); syncSOS(); renderMatches(); openMeetup(id); }
+function startMeetup(id) {
+  if (canTrack()) return beginMeetup(id, true);
+  openSheet(`<h2>⏱ Start with a safety net?</h2>
+    <p>The <b>check‑in timer</b> only works with <b>Safety tracking</b> on — if you stop answering, your contact needs to know where to find you. Tracking runs only during this meetup and stops when you end it.</p>
+    ${S.loc.manual
+      ? `<button class="btn primary" onclick="enableGps('${id}', true)">📍 Share GPS for meetups &amp; start</button>`
+      : `<button class="btn primary" onclick="S.loc.safety=true;save();beginMeetup('${id}', true)">🛡️ Turn on Safety tracking &amp; start</button>`}
+    <button class="btn ghost" onclick="beginMeetup('${id}', false)">Start without a safety net</button>
+    <p class="muted" style="margin-top:8px">Without it you can still meet, share your plan and use SOS — there just won't be a timer or automatic alert.</p>
+    <button class="btn ghost" onclick="openMeetup('${id}')">Back</button>`);
+}
+function beginMeetup(id, net) {
+  const m = S.meetups[id]; m.status = 'active'; m.startedAt = Date.now(); m.alerted = m.contactAlerted = false;
+  m.deadline = net ? Date.now() + CHECKIN_MIN * 60000 : null; m.noNet = !net;
+  save(); if (net) startTracking(id); syncSOS(); renderMatches(); renderMe(); openMeetup(id);
+  if (!net) toast('Meetup started — no timer, no tracking');
+}
 function cancelMeetup(id) { delete S.meetups[id]; save(); closeSheet(); renderMatches(); toast('Meetup cancelled'); }
 function activeMeetup() { return Object.entries(S.meetups).find(([, m]) => m.status === 'active'); }
 function drawTimer() {
   const el = $('#timer'), act = activeMeetup(); if (!el || !act) return;
+  if (!act[1].deadline) { el.textContent = '--:--'; return; }
   const ms = Math.max(0, act[1].deadline - Date.now()), mm = Math.floor(ms / 60000), ss = Math.floor(ms / 1000) % 60;
   el.textContent = `${String(mm).padStart(2, '0')}:${String(ss).padStart(2, '0')}`;
 }
@@ -699,6 +732,7 @@ setInterval(() => {
   drawTimer();
   const act = activeMeetup(); if (!act) return;
   const [id, m] = act;
+  if (!m.deadline) return;   // no safety net for this meetup
   if (Date.now() >= m.deadline && !m.alerted) { m.alerted = true; m.alertedAt = Date.now(); save(); checkinAlarm(id); }
   if (m.alerted && !m.contactAlerted && Date.now() - m.alertedAt > 5 * 60000) { m.contactAlerted = true; save(); alertContact(id); }
 }, 1000);
@@ -1001,7 +1035,7 @@ function renderMe() {
 
     <div class="section-title">Location</div>
     <div class="kv"><span>While using Clink</span><b>${S.loc.granted ? (S.loc.demo ? 'Demo location' : S.loc.manual ? 'Manual: ' + esc(S.loc.manual) : 'On · approximate') : 'Off'}</b></div>
-    <label class="check"><input type="checkbox" id="safety-me" ${S.loc.safety ? 'checked' : ''} /><span><b>🛡️ Safety tracking during meetups</b>Precise location only from "I'm here" until you end the meetup. Shared only on SOS or a missed check‑in, with your trusted contact. Deleted after 72 h.</span></label>
+    <label class="check"><input type="checkbox" id="safety-me" ${S.loc.safety ? 'checked' : ''} /><span><b>🛡️ Safety tracking during meetups</b>Required for the check‑in timer. Precise location only from "I'm here" until you end the meetup. Shared only on SOS or a missed check‑in, with your trusted contact. Deleted after 72 h.</span></label>
     <div class="kv"><span>Meetup locations stored now</span><b>${Object.values(S.meetups).filter(m => m.lastFix).length}</b></div>
     <button class="btn ghost" onclick="deleteLocationHistory()">🗑 Delete my location history</button>
 
