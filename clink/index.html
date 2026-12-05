@@ -120,6 +120,13 @@
     .kv:last-child { border: none; }
     .info { background: rgba(74,163,255,.08); border: 1px solid rgba(74,163,255,.25); border-radius: 14px; padding: 12px; font-size: 13px; line-height: 1.45; margin-top: 12px; color: #cfe3ff; }
     .warn { background: rgba(255,77,77,.08); border-color: rgba(255,77,77,.3); color: #ffd6d6; }
+    .loc-card { background: var(--surface); border-radius: 16px; padding: 14px 16px; margin-top: 12px; }
+    .loc-card ul { margin: 8px 0 0 18px; font-size: 14px; line-height: 1.45; color: #cfcfcf; } .loc-card li { margin: 4px 0; }
+    .loc-head { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
+    .loc-badge { font-size: 11px; font-weight: 800; padding: 3px 8px; border-radius: 10px; white-space: nowrap; }
+    .loc-badge.req { background: rgba(74,163,255,.15); color: var(--blue); } .loc-badge.rec { background: rgba(46,204,113,.15); color: var(--green); }
+    .track-pill { display: none; background: rgba(46,204,113,.15); color: var(--green); border-radius: 20px; padding: 6px 10px; font-size: 12px; font-weight: 800; cursor: pointer; border: none; }
+    .track-pill.on { display: inline-block; }
     .hold { position: relative; overflow: hidden; display: block; width: 100%; border: none; border-radius: 16px; padding: 18px; margin-top: 10px; background: var(--red); color: #fff; font-size: 18px; font-weight: 800; cursor: pointer; touch-action: none; user-select: none; -webkit-user-select: none; }
     .hold.small { padding: 13px; font-size: 15px; background: #5a1f1f; }
     .hold i { position: absolute; inset: 0; width: 0; background: rgba(255,255,255,.28); }
@@ -149,7 +156,7 @@
 <!-- ───────── ONBOARDING GATE: age + safety pact ───────── -->
 <div id="gate" aria-modal="true" role="dialog">
   <div class="gate-inner" id="gate-age">
-    <div class="steps"><i class="on"></i><i></i></div>
+    <div class="steps"><i class="on"></i><i></i><i></i></div>
     <div class="gate-hero">🥂</div>
     <h1>Clink is 18+ only</h1>
     <p>Clink helps adults meet someone nearby for a drink — beer, wine, coffee or alcohol‑free. You must be at least 18, and old enough to drink alcohol where you live if you plan to.</p>
@@ -162,7 +169,7 @@
   </div>
 
   <div class="gate-inner" id="gate-pact" style="display:none">
-    <div class="steps"><i class="on"></i><i class="on"></i></div>
+    <div class="steps"><i class="on"></i><i class="on"></i><i></i></div>
     <div class="gate-hero">🤝</div>
     <h1>The Meetup Pact</h1>
     <p>Meeting a stranger always carries some risk — the full list is in <a href="terms.html#s6" target="_blank" style="color:var(--accent)">Terms, Section 6</a>. Read each point and tick it — this is how everyone on Clink agrees to play.</p>
@@ -186,6 +193,45 @@
     <p class="muted" style="text-align:center;margin-top:10px" id="pact-ver"></p>
   </div>
 
+  <div class="gate-inner" id="gate-loc" style="display:none">
+    <div class="steps"><i class="on"></i><i class="on"></i><i class="on"></i></div>
+    <div class="gate-hero">📍</div>
+    <h1>Your location, your rules</h1>
+    <p>Clink needs to know roughly where you are to show people nearby. Here's exactly how we use it — no surprises.</p>
+
+    <div class="loc-card">
+      <div class="loc-head"><b>📍 While you use Clink</b><span class="loc-badge req">Needed for "nearby"</span></div>
+      <ul>
+        <li>Only your <b>approximate area</b> — enough to find people nearby.</li>
+        <li>Others see a distance band like "under 1 km". <b>Never your exact spot, never your home.</b></li>
+        <li>Stops when you close the app.</li>
+      </ul>
+    </div>
+
+    <div class="loc-card">
+      <div class="loc-head"><b>🛡️ Safety tracking — only during a meetup</b><span class="loc-badge rec">Recommended</span></div>
+      <ul>
+        <li><b>Turns on</b> when you tap "I'm here", <b>turns off</b> when you end the meetup. You'll see a 📍 badge the whole time.</li>
+        <li>Your precise location is shared <b>only if you press SOS or miss a check‑in</b> — and only with your trusted contact, so help knows where to find you.</li>
+        <li>Deleted automatically after <b>72 hours</b>, unless you report an incident and need it as evidence.</li>
+      </ul>
+      <label class="check"><input type="checkbox" id="safety-opt" /><span><b>Turn on Safety tracking during meetups</b>You can switch it off anytime in Me → Location.</span></label>
+    </div>
+
+    <div class="info">🚫 <b>What we never do:</b> track you 24/7 or in the background outside meetups, sell your location, or show it to other users. We only hand it to the police if the law requires it or someone's life is in danger.</div>
+
+    <button class="btn primary" onclick="requestLocation()">📍 Allow location</button>
+    <button class="btn ghost" onclick="$('#loc-manual').style.display='block'">Rather not? Enter your area by hand</button>
+    <div id="loc-err" style="display:none" class="info warn">Location is off. Turn it on for this app in your phone or browser settings — or enter your area below.</div>
+    <div id="loc-manual" style="display:none">
+      <input id="area" maxlength="60" placeholder="Area, e.g. Kreuzberg, Berlin" style="width:100%;margin-top:10px;padding:12px;border-radius:12px;background:#111;color:var(--text);border:1px solid #444;font:inherit" />
+      <p class="muted" style="margin-top:6px">Distances will be rough, and Safety tracking can't share where you are.</p>
+      <button class="btn ghost" onclick="useManualArea()">Use this area</button>
+      <button class="btn ghost" onclick="useDemoLocation()">Use demo location — Berlin (prototype only)</button>
+    </div>
+    <p class="muted" style="text-align:center;margin-top:10px">Full details: <a href="terms.html#s7" target="_blank" style="color:var(--accent)">Terms §7</a> and §13.</p>
+  </div>
+
   <div class="gate-inner" id="gate-block" style="display:none">
     <div class="gate-hero">🧃</div>
     <h1>Come back when you're 18</h1>
@@ -201,6 +247,7 @@
       <div class="city">📍 Berlin · Kreuzberg</div>
     </div>
     <div style="display:flex;gap:10px;align-items:center">
+      <button class="track-pill" id="track-pill" onclick="openLocationInfo()" title="Safety tracking is on">📍 Tracking</button>
       <button class="sos-btn" id="sos-header" onclick="openSOS()">SOS</button>
       <button class="icon-btn" onclick="openSafetyInfo()" title="Safety">🛡️</button>
     </div>
@@ -287,7 +334,8 @@ const byId = id => PEOPLE.find(p => p.id === id);
 
 /* ═════════════ STATE (local only, demo) ═════════════ */
 const defaultState = () => ({
-  ageConfirmedAt: null, underage: false, pact: null, pactLog: [],   // pact: first acceptance { version, acceptedAt }; pactLog: every acceptance
+  ageConfirmedAt: null, underage: false, pact: null, pactLog: [],
+  loc: { granted: false, demo: false, safety: false, at: null, approx: null },  // approx = coords rounded to ~1 km   // pact: first acceptance { version, acceptedAt }; pactLog: every acceptance
   swipes: {}, matches: [], blocked: [], reports: [],
   meetups: {},        // personId -> { venueId, when, status: planned|active|done|closed, startedAt, deadline, endedAt, shared, alerted }
   ratingsGiven: {},   // personId -> { stars, tags, outcome, at }
@@ -331,10 +379,10 @@ function initGate() {
   if (!S.ageConfirmedAt || !S.pact || S.pact.version !== PACT_VERSION) {
     $('#gate').classList.add('on');
     gateStep(S.ageConfirmedAt ? 'pact' : 'age');
-  }
+  } else if (!S.loc.granted) { $('#gate').classList.add('on'); gateStep('loc'); }
 }
 function gateStep(step) {
-  ['age', 'pact', 'block'].forEach(s => $('#gate-' + s).style.display = s === step ? 'block' : 'none');
+  ['age', 'pact', 'loc', 'block'].forEach(s => $('#gate-' + s).style.display = s === step ? 'block' : 'none');
   $('#gate').scrollTop = 0;
 }
 function checkAge() {
@@ -350,8 +398,86 @@ function acceptPact() {
   if (!S.pact || S.pact.version !== PACT_VERSION) S.pact = { version: PACT_VERSION, acceptedAt: at };
   S.pactLog.push({ version: PACT_VERSION, acceptedAt: at });
   save();
+  if (!S.loc.granted) { gateStep('loc'); return; }
   $('#gate').classList.remove('on');
   toast('🤝 Pact accepted — have fun, stay safe');
+}
+
+
+/* ═════════════ LOCATION ═════════════ */
+const LOC_RETENTION_MS = 72 * 3600 * 1000;
+const round2 = x => Math.round(x * 100) / 100;   // ~1 km: all we keep outside meetups
+function finishLocationStep(demo, approx) {
+  S.loc = { granted: true, demo, safety: $('#safety-opt').checked, at: new Date().toISOString(), approx };
+  save(); $('#gate').classList.remove('on'); renderAll();
+  toast(S.loc.safety ? '📍 Location on · 🛡️ Safety tracking on for meetups' : '📍 Location on — enjoy Clink');
+}
+function requestLocation() {
+  if (!navigator.geolocation) { $('#loc-err').style.display = 'block'; $('#loc-manual').style.display = 'block'; return; }
+  navigator.geolocation.getCurrentPosition(
+    pos => finishLocationStep(false, { lat: round2(pos.coords.latitude), lng: round2(pos.coords.longitude) }),
+    () => { $('#loc-err').style.display = 'block'; $('#loc-manual').style.display = 'block'; },
+    { enableHighAccuracy: false, timeout: 10000, maximumAge: 600000 });
+}
+function useDemoLocation() { finishLocationStep(true, { lat: 52.5, lng: 13.42 }); }
+function useManualArea() {
+  const a = $('#area').value.trim(); if (a.length < 2) { toast('Type your area first'); return; }
+  finishLocationStep(false, null); S.loc.manual = a.slice(0, 60); save(); renderHeaderCity();
+}
+function renderHeaderCity() { $('.city').textContent = '📍 ' + (S.loc.manual || 'Berlin · Kreuzberg'); }
+
+// Safety tracking: precise fixes ONLY while a meetup is active; we keep just the latest fix.
+let watchId = null;
+function startTracking(id) {
+  const m = S.meetups[id]; if (!m || !S.loc.safety || S.loc.manual) return syncTracking();  // manual area = user declined GPS: nothing to track
+  m.tracking = true; save();
+  if (navigator.geolocation && watchId === null && !S.loc.demo && !S.loc.manual) {
+    watchId = navigator.geolocation.watchPosition(pos => {
+      const mm = S.meetups[id]; if (!mm || mm.status !== 'active') return stopTracking(id);
+      mm.lastFix = { lat: pos.coords.latitude, lng: pos.coords.longitude, acc: Math.round(pos.coords.accuracy), t: Date.now() }; save();
+    }, () => {}, { enableHighAccuracy: true, maximumAge: 30000, timeout: 20000 });
+  }
+  if (S.loc.demo && !m.lastFix) { const v = VENUES.find(x => x.id === m.venueId); m.lastFix = { lat: 52.4996, lng: 13.4180, acc: 15, t: Date.now(), demo: true, venue: v?.name }; save(); }
+  syncTracking();
+}
+function stopTracking(id) {
+  if (watchId !== null && navigator.geolocation) navigator.geolocation.clearWatch(watchId);
+  watchId = null;
+  const m = S.meetups[id]; if (m) { m.tracking = false; save(); }
+  syncTracking();
+}
+function syncTracking() {
+  const act = activeMeetup();
+  $('#track-pill').classList.toggle('on', !!(act && act[1].tracking));
+}
+function purgeOldLocations() {
+  Object.values(S.meetups).forEach(m => {
+    const ended = m.endedAt || m.closedAt;
+    if (m.lastFix && ended && Date.now() - ended > LOC_RETENTION_MS && !m.incident) delete m.lastFix;
+  });
+  save();
+}
+const fixText = f => f ? `${f.lat.toFixed(5)}, ${f.lng.toFixed(5)}` : '';
+const mapsLink = f => f ? `https://maps.google.com/?q=${f.lat.toFixed(5)},${f.lng.toFixed(5)}` : '';
+function currentFix() { const act = activeMeetup(); return act && act[1].tracking ? act[1].lastFix : null; }
+function setSafety(on) {
+  S.loc.safety = on; save();
+  const act = activeMeetup();
+  if (act) on ? startTracking(act[0]) : stopTracking(act[0]);
+  renderMe();
+}
+function deleteLocationHistory() {
+  Object.values(S.meetups).forEach(m => { if (m.status !== 'active') delete m.lastFix; });
+  save(); renderMe(); toast('🗑 Location history deleted');
+}
+function openLocationInfo() {
+  const f = currentFix();
+  openSheet(`<h2>📍 Safety tracking is on</h2>
+    <p>Because you're in a meetup. It stops automatically when you end it.</p>
+    ${f ? `<div class="kv"><span>Last position</span><b>${fixText(f)} (±${f.acc} m)</b></div>` : ''}
+    <div class="info">Only shared if you press SOS or miss a check‑in — and only with your trusted contact. Deleted after 72 hours unless you report an incident.</div>
+    <button class="btn ghost" onclick="setSafety(false);closeSheet();toast('Safety tracking off for now')">Turn off for this meetup</button>
+    <button class="btn ghost" onclick="closeSheet()">OK</button>`);
 }
 
 /* ═════════════ DISCOVER / SWIPE ═════════════ */
@@ -522,6 +648,10 @@ function openMeetup(id) {
     <p>With <b>${esc(p.name)}</b> at <b>${esc(v.name)}</b> (${esc(v.type)}) · ${esc(m.when)}</p>
     <div class="section-title">Safety</div>
     <button class="choice" onclick="sharePlan('${id}')">📤 <b>Share my plan with a friend</b><small>${m.shared ? '✔ Shared' : c.phone ? 'Text who, where and when to ' + esc(c.name || c.phone) : 'Sends who, where and when to someone you trust'}</small></button>
+    ${active ? (m.tracking
+        ? `<div class="info">📍 <b>Safety tracking on</b> — shared with your contact only if you press SOS or miss a check‑in. Stops when you end the meetup.</div>`
+        : S.loc.manual ? `<div class="info warn">You chose not to share GPS, so Safety tracking can't run. If something happens, tell your contact where you are yourself.</div>`
+        : `<div class="info warn">Safety tracking is off — if something happens, your contact won't know where you are. <a href="#" onclick="setSafety(true);openMeetup('${id}');return false" style="color:var(--accent)">Turn on for this meetup</a></div>`) : ''}
     ${!c.phone ? `<div class="info warn">No trusted contact yet — add one in <b>Me</b> so the check‑in timer has someone to alert.</div>` : ''}
     ${active ? `
       <div class="info" style="text-align:center">
@@ -556,7 +686,7 @@ function sharePlan(id) {
   else if (navigator.clipboard && window.isSecureContext) navigator.clipboard.writeText(text).then(() => ok('📋 Copied — now paste it to a friend')).catch(manual);
   else manual();
 }
-function startMeetup(id) { const m = S.meetups[id]; m.status = 'active'; m.startedAt = Date.now(); m.deadline = Date.now() + CHECKIN_MIN * 60000; m.alerted = false; save(); syncSOS(); renderMatches(); openMeetup(id); }
+function startMeetup(id) { const m = S.meetups[id]; m.status = 'active'; m.startedAt = Date.now(); m.deadline = Date.now() + CHECKIN_MIN * 60000; m.alerted = false; save(); startTracking(id); syncSOS(); renderMatches(); openMeetup(id); }
 function cancelMeetup(id) { delete S.meetups[id]; save(); closeSheet(); renderMatches(); toast('Meetup cancelled'); }
 function activeMeetup() { return Object.entries(S.meetups).find(([, m]) => m.status === 'active'); }
 function drawTimer() {
@@ -584,13 +714,13 @@ function alertContact(id) {
   const c = S.me.contact; if (!c.phone) return;
   // Prototype: a real backend would send this SMS server-side. Here we can only prepare it.
   openSheet(`<h2>📣 Alerting ${esc(c.name || c.phone)}</h2><p>You didn't check in. In the real app this SMS is sent automatically by our server. In this prototype, tap to send it yourself:</p>
-    <a class="btn danger" style="text-align:center;text-decoration:none" href="${smsLink(c.phone, 'I missed my Clink safety check-in. ' + planText(id))}">Send alert SMS</a>
+    <a class="btn danger" style="text-align:center;text-decoration:none" href="${smsLink(c.phone, 'I missed my Clink safety check-in. ' + planText(id) + (S.meetups[id]?.tracking && S.meetups[id]?.lastFix ? ' My last location: ' + mapsLink(S.meetups[id].lastFix) : ''))}">Send alert SMS</a>
     <button class="btn primary" onclick="imOk('${id}');closeSheet()">✔ Actually, I'm OK</button>`);
 }
 function imOk(id) { const m = S.meetups[id]; if (!m) return; m.deadline = Date.now() + CHECKIN_MIN * 60000; m.alerted = m.contactAlerted = false; save(); drawTimer(); toast('👍 Timer reset'); }
 function extend(id) { const m = S.meetups[id]; if (!m) return; m.deadline = Math.max(Date.now(), m.deadline) + 30 * 60000; m.alerted = m.contactAlerted = false; save(); drawTimer(); toast('⏱ +30 minutes'); }
-function endMeetup(id) { const m = S.meetups[id]; m.status = 'done'; m.endedAt = Date.now(); save(); syncSOS(); renderMatches(); openRate(id); }
-function syncSOS() { $('#sos-header').classList.toggle('on', !!activeMeetup()); }
+function endMeetup(id) { const m = S.meetups[id]; m.status = 'done'; m.endedAt = Date.now(); save(); stopTracking(id); syncSOS(); renderMatches(); openRate(id); }
+function syncSOS() { $('#sos-header').classList.toggle('on', !!activeMeetup()); syncTracking(); }
 
 /* ═════════════ EMERGENCY DIRECTORY (fact-checked Dec 2026; re-verify before launch) ═════════════
    call: number the big SOS button dials · police: national police line if different · nonEm: police non-emergency
@@ -643,7 +773,8 @@ const sosCountry = () => EMERGENCY[S.me.country] ? S.me.country : detectCountry(
 function openSOS() {
   const act = activeMeetup(), c = S.me.contact, cc = sosCountry(), E = EMERGENCY[cc];
   const v = act ? VENUES.find(x => x.id === act[1].venueId) : null;
-  const where = v ? `I need help. I'm at ${v.name}. (sent from Clink)` : `I need help. (sent from Clink)`;
+  const fix = currentFix();
+  const where = (v ? `I need help. I'm at ${v.name}.` : `I need help.`) + (fix ? ` My location: ${mapsLink(fix)}` : '') + ' (sent from Clink)';
   const opts = Object.entries(EMERGENCY).sort((a, b) => a[1].n.localeCompare(b[1].n))
     .map(([k, e]) => `<option value="${k}" ${k === cc ? 'selected' : ''}>${e.n}</option>`).join('');
   openSheet(`
@@ -655,6 +786,7 @@ function openSOS() {
     ${E.aml === false
       ? `<div class="info warn">In ${E.n} your phone does <b>not</b> send your location automatically yet — tell the operator where you are${v ? `: <b>${esc(v.name)}</b>` : ''}.</div>`
       : `<div class="info">📍 Calling from your phone's dialer sends your exact location to emergency services automatically (AML).${v ? ` You're at <b>${esc(v.name)}</b>.` : ''}</div>`}
+    ${fix ? `<div class="kv"><span>Your coordinates — read out if asked</span><b>${fixText(fix)}</b></div>` : ''}
     ${E.police || E.alt ? `<div class="section-title">Other emergency numbers</div>
       ${E.police ? `<button class="hold small" data-tel="${E.police}"><i></i><span>👮 Police <b>${E.police}</b> — hold</span></button>` : ''}
       ${E.alt ? `<button class="hold small" data-tel="${E.alt}"><i></i><span>📞 Also works: <b>${E.alt}</b> — hold</span></button>` : ''}` : ''}
@@ -772,6 +904,7 @@ function openReport(id) {
   $('#rep-true').onchange = check;
   $('#rep-go').onclick = () => {
     S.reports.push({ id, reason, note: $('#rep-note').value.slice(0, 500), at: new Date().toISOString(), status: 'In review' });
+    if (S.meetups[id]) S.meetups[id].incident = true;  // keeps the meetup location beyond 72 h as evidence
     if ($('#also-block').checked) block(id);
     save(); closeSheet(); renderAll(); toast('🚩 Report sent — we\'ll update you');
   };
@@ -780,7 +913,7 @@ function block(id) {
   if (!S.blocked.includes(id)) S.blocked.push(id);
   S.matches = S.matches.filter(x => x !== id);
   const m = S.meetups[id];
-  if (m && m.status !== 'done') { m.status = 'closed'; m.closedReason = 'blocked'; m.closedAt = Date.now(); } // keep the record as evidence
+  if (m && m.status !== 'done') { if (m.status === 'active') stopTracking(id); m.status = 'closed'; m.closedReason = 'blocked'; m.closedAt = Date.now(); } // keep the record as evidence
 }
 function blockUser(id) { block(id); save(); closeSheet(); renderAll(); toast('⛔ Blocked'); }
 function unblock(id) { S.blocked = S.blocked.filter(x => x !== id); save(); renderAll(); toast('Unblocked — they can appear in Discover again'); }
@@ -866,6 +999,12 @@ function renderMe() {
     <div class="kv"><span>Photo verification</span>${S.me.verified ? '<b style="color:var(--green)">✔ Verified</b>' : '<button class="more-link" style="margin:0" onclick="verifyMe()">Verify now →</button>'}</div>
     <div class="kv"><span>Ratings you've given</span><b>${given}</b></div>
 
+    <div class="section-title">Location</div>
+    <div class="kv"><span>While using Clink</span><b>${S.loc.granted ? (S.loc.demo ? 'Demo location' : S.loc.manual ? 'Manual: ' + esc(S.loc.manual) : 'On · approximate') : 'Off'}</b></div>
+    <label class="check"><input type="checkbox" id="safety-me" ${S.loc.safety ? 'checked' : ''} /><span><b>🛡️ Safety tracking during meetups</b>Precise location only from "I'm here" until you end the meetup. Shared only on SOS or a missed check‑in, with your trusted contact. Deleted after 72 h.</span></label>
+    <div class="kv"><span>Meetup locations stored now</span><b>${Object.values(S.meetups).filter(m => m.lastFix).length}</b></div>
+    <button class="btn ghost" onclick="deleteLocationHistory()">🗑 Delete my location history</button>
+
     <div class="section-title">Trusted contact</div>
     <p class="muted" style="margin-bottom:6px">Gets your meetup plan and is alerted if you miss a check‑in. Stored only on this device.</p>
     <div style="display:flex;gap:8px">
@@ -896,6 +1035,7 @@ function renderMe() {
     <button class="btn danger" onclick="deleteAll()">🗑 Delete my account &amp; data</button>
     <p class="muted" style="margin-top:14px;line-height:1.5">Prototype: all data stays in this browser (localStorage). Nothing is sent to a server. People and venues are fictional.</p>`;
   $('#drink-rem').onchange = e => { S.me.drinkReminder = e.target.checked; save(); };
+  $('#safety-me').onchange = e => setSafety(e.target.checked);
   $('#c-save').onclick = () => {
     const phone = $('#c-phone').value.trim();
     if (phone && !/^\+?[0-9 ()-]{6,20}$/.test(phone)) { toast('That phone number looks wrong'); return; }
@@ -941,7 +1081,8 @@ function switchTab(name) {
 document.querySelectorAll('.tab').forEach(t => t.onclick = () => switchTab(t.dataset.tab));
 function renderAll() { renderDeck(); renderMatches(); renderMe(); syncSOS(); if ($('#view-map').classList.contains('active')) renderMap(); }
 
-recomputeRatings(); initGate(); renderAll();
+recomputeRatings(); purgeOldLocations(); initGate(); renderAll(); renderHeaderCity();
+if (activeMeetup() && S.loc.safety) startTracking(activeMeetup()[0]);
 if (activeMeetup() && S.pact) setTimeout(() => toast('🟢 Meetup in progress — check in'), 600);
 </script>
 </body>
