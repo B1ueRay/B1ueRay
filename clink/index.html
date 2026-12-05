@@ -405,7 +405,7 @@ const defaultState = () => ({
 });
 let S = load();
 function load() {
-  try { const d = defaultState(), x = JSON.parse(localStorage.getItem(STORE_KEY)) || {}; return Object.assign(d, x, { me: Object.assign(d.me, x.me || {}) }); }
+  try { const d = defaultState(), x = JSON.parse(localStorage.getItem(STORE_KEY)) || {}; const st = Object.assign(d, x, { me: Object.assign(d.me, x.me || {}) }); Object.values(st.chats).forEach(c => delete c.typing); return st; }
   catch { return defaultState(); }
 }
 function save() { try { localStorage.setItem(STORE_KEY, JSON.stringify(S)); } catch {} }
@@ -513,7 +513,7 @@ function syncTracking() {
   $('#track-pill').classList.toggle('on', !!(act && act[1].tracking));
 }
 function purgeOldLocations() {
-  Object.values(S.meetups).forEach(m => {
+  [...Object.values(S.meetups), ...(S.pastMeetups || [])].forEach(m => {
     const ended = m.endedAt || m.closedAt;
     if (m.lastFix && ended && Date.now() - ended > LOC_RETENTION_MS && !m.incident) delete m.lastFix;
   });
@@ -729,6 +729,7 @@ const openAt = (v, at) => { const d = new Date(at), h = d.getHours() + d.getMinu
 const fmtHour = h => `${pad2(h % 24)}:00`;
 
 function openPlan(id) {
+  if (hasLivePlan(id)) { toast('You already have a plan — change it from the meetup'); return openMeetup(id); }
   const p = byId(id);
   const firstDay = slotsFor(0).length ? 0 : 1;
   const pickDefault = day => { const sl = slotsFor(day); return (sl.find(x => x.hm >= '19:00') || sl[0])?.at ?? null; };
@@ -802,7 +803,7 @@ function openPlan(id) {
       return toast('⏰ That time has passed — pick another'), closeSheet(), openPlan(id);
     }
     const prev = S.meetups[id];
-    if (prev && ['done', 'closed'].includes(prev.status)) S.pastMeetups.push({ id, ...prev });
+    if (prev && ['done', 'closed'].includes(prev.status)) { const old = { id, ...prev }; if (!old.incident) delete old.lastFix; S.pastMeetups.push(old); }
     if (S.again[id]) S.again[id].mutualAt = null;   // round 2 planned — the nudge is used up
     S.meetups[id] = { venueId: plan.venueId, at: plan.at, when: fmtWhen(plan.at), status: 'planned', shared: false };
     save(); closeSheet(); renderMatches(); toast(`📨 Invite sent — ${p.name} accepted!`);
@@ -1008,22 +1009,24 @@ let rate = {};  // { id, outcome, stars, tags, meetupAt, again }
    Text only in v1: no photos means no unsolicited nudes. Max 3 messages in a row before the other side answers (anti‑spam).
    Safety nudges below run on-device here; in production the same checks run server-side too. They warn, never read aloud or block. */
 const MAX_UNANSWERED = 3;
-const RISK = {
-  money: /\b(iban|bank ?transfer|crypto|bitcoin|btc|usdt|paypal|revolut|western union|gift ?cards?|lend me|loan|send (me )?money|invest(ment)?)\b/i,
-  contact: /(\+?\d[\d\s\-().]{7,}\d)|https?:\/\/|www\.|(^|\s)@[a-z0-9_.]{3,}|\b(whats ?app|telegram|insta(gram)?|snap(chat)?|signal|my number)\b/i,
-  private: /\b(my place|my flat|my apartment|my room|my hotel|your place|come over|at mine)\b/i,
+const RISK = {   // asks for money, not mere mentions ("I work in crypto", "I'll revolut you my half" are fine)
+  money: /\b(send (me )?(some )?money|lend me|loan me|borrow (some )?money|pay (me )?(upfront|in advance|first)|gift ?cards?|western union|wire me|transfer (me|it to)|(my|your) iban|bank details|crypto wallet|invest with me)\b/i,
+  contact: /https?:\/\/|www\.|\b(whats ?app|telegram|instagram|insta|snapchat|my number|text me on|add me on)\b/i,
+  private: /\b(my place|my flat|my apartment|my room|my hotel|at mine|to mine|back to mine)\b/i,
 };
-function nudgeFor(text, from, id) {
+const looksLikePhone = t => (t.match(/\+?\d[\d\s\-()]{7,}\d/g) || []).some(x => x.replace(/\D/g, '').length >= 9);   // dates/times like 12.12.2026 or 19:00 don't count
+function nudgeFor(text, from, id, i) {
   const n = esc(byId(id)?.name || '');
-  if (from === 'them' && RISK.money.test(text)) return `<div class="nudge red">🚩 Never send money, codes or crypto to someone you haven't met — that's the #1 scam on dating apps. <a href="#" onclick="openReport('${id}', ${chatIdx(id, text)});return false">Report this</a></div>`;
-  if (RISK.private.test(text)) return `<div class="nudge">📍 First meetups on Clink are in public venues — safer for both of you. <a href="#" onclick="openPlan('${id}');return false">Pick a venue</a></div>`;
-  if (RISK.contact.test(text)) return from === 'them'
+  if (from === 'them' && RISK.money.test(text)) return `<div class="nudge red">🚩 Never send money, codes or crypto to someone you haven't met — that's the #1 scam on dating apps. <a href="#" onclick="openReport('${id}', ${i});return false">Report this</a></div>`;
+  if (RISK.private.test(text)) return `<div class="nudge">📍 First meetups on Clink are in public venues — safer for both of you.${hasLivePlan(id) ? '' : ` <a href="#" onclick="openPlan('${id}');return false">Pick a venue</a>`}</div>`;
+  if (RISK.contact.test(text) || looksLikePhone(text)) return from === 'them'
     ? `<div class="nudge">💬 ${n} wants to move to another app. That's fine once you've met — but scammers do it to escape reports. Clink's safety tools only work here.</div>`
     : `<div class="nudge">💬 You can't unsend a number or handle. Lots of people keep it in Clink until after the first meetup.</div>`;
   return '';
 }
 const chatOf = id => (S.chats[id] ||= { msgs: [], unread: 0 });
-const chatIdx = (id, text) => chatOf(id).msgs.findIndex(m => m.text === text);
+const hasLivePlan = id => ['planned', 'active'].includes(S.meetups[id]?.status);
+const typingNow = new Set();   // in memory only — never saved, so a reload can't leave someone 'typing' forever
 const lastMsg = id => S.chats[id]?.msgs.filter(m => m.from !== 'sys').at(-1);
 const unanswered = id => { let n = 0; for (const m of chatOf(id).msgs.slice().reverse()) { if (m.from === 'me') n++; else if (m.from === 'them') break; } return n; };
 function chatAction(id) {   // the one next step for this match, pinned on top of the chat
@@ -1071,8 +1074,8 @@ function drawMsgs(id) {
   const p = byId(id), c = chatOf(id), box = $('#msgs');
   box.innerHTML = (c.msgs.length ? '' : `<div class="sys">You matched with ${esc(p.name)} 🥂<br>Keep the chat here until you've met — reports and safety tools only work inside Clink.</div>`)
     + c.msgs.map((m, i) => m.from === 'sys' ? `<div class="sys">${esc(m.text)}</div>`
-      : `<div class="msg ${m.from}" ${m.from === 'them' ? `data-i="${i}" title="Tap to report"` : ''}>${esc(m.text)}</div>${nudgeFor(m.text, m.from, id)}`).join('')
-    + (c.typing ? `<div class="sys">${esc(p.name)} is typing…</div>` : '');
+      : `<div class="msg ${m.from}" ${m.from === 'them' ? `data-i="${i}" title="Tap to report"` : ''}>${esc(m.text)}</div>${nudgeFor(m.text, m.from, id, i)}`).join('')
+    + (typingNow.has(id) ? `<div class="sys">${esc(p.name)} is typing…</div>` : '');
   box.querySelectorAll('.msg.them').forEach(b => b.onclick = () => openMsgMenu(id, +b.dataset.i));
   box.scrollTop = box.scrollHeight;
   const full = unanswered(id) >= MAX_UNANSWERED, inp = $('#chat-in');
@@ -1084,8 +1087,9 @@ function sendMsg(id, text) {
   demoReply(id, text);
 }
 function receiveMsg(id, text) {   // incoming message (demo: simulated; tests use this too)
+  typingNow.delete(id);
   if (S.blocked.includes(id) || !S.matches.includes(id)) return;
-  const c = chatOf(id); c.typing = false;
+  const c = chatOf(id);
   c.msgs.push({ from: 'them', text: String(text).slice(0, 500), at: Date.now() });
   if (chatOpen !== id) c.unread++;
   save(); drawMsgs(id); renderMatches();
@@ -1093,7 +1097,7 @@ function receiveMsg(id, text) {   // incoming message (demo: simulated; tests us
 function sysMsg(id, text) { chatOf(id).msgs.push({ from: 'sys', text, at: Date.now() }); save(); drawMsgs(id); }
 // Demo only — real people answer in the real app.
 function demoReply(id, text) {
-  const p = byId(id), c = chatOf(id); if (c.typing) return;
+  const p = byId(id), c = chatOf(id); if (typingNow.has(id)) return;
   const t = text.toLowerCase();
   const reply = /late/.test(t) ? "No stress, I'll grab us a table 🙂"
     : /here|where are you/.test(t) ? 'Just walked in — by the bar, green jacket 👋'
@@ -1103,7 +1107,7 @@ function demoReply(id, text) {
     : /\b(hi|hey|hello|hallo|hola|ciao|salut)\b|👋/.test(t) ? `Hey! 👋 ${p.drink} fan here, as you probably saw 😄`
     : /place|venue|drink|week|when/.test(t) ? "I'm in! Send me a plan in the app and I'll accept 🙌"
     : ['Ha, fair enough 😄', 'Sounds good to me', 'Tell me more!', 'Deal 🤝'][c.msgs.length % 4];
-  c.typing = true; drawMsgs(id);
+  typingNow.add(id); drawMsgs(id);
   setTimeout(() => receiveMsg(id, reply), 1200);
 }
 function openChatMenu(id) {
@@ -1151,7 +1155,7 @@ function drawRateBody() {
     <div class="section-title">Anything wrong? (private — only our safety team sees this)</div>
     <div>${NEG_TAGS.filter(t => t !== '👻 No‑show').map(t => `<span class="chip neg ${rate.tags.has(t) ? 'sel' : ''}" data-tag="${t}">${t}</span>`).join('')}</div>
     <p class="muted" style="margin-top:8px">If you tick anything here, your rating goes to a moderator instead of the public score.</p>
-    <label class="check"><input type="checkbox" id="again" ${rate.again ? 'checked' : ''} /><span><b>🍻 I'd meet ${esc(byId(rate.id).name)} again</b>Private. ${esc(byId(rate.id).name)} only finds out if they say the same — nobody learns about a "no".</span></label>
+    <label class="check"><input type="checkbox" id="again" ${rate.again ? 'checked' : ''} /><span><b>🍻 I'd meet ${esc(byId(rate.id).name)} again</b>Private. ${esc(byId(rate.id).name)} only finds out if they tick it too.</span></label>
     <button class="btn primary" id="rate-go" ${rate.stars ? '' : 'disabled'}>Submit rating</button>`;
   $('#again').onchange = e => rate.again = e.target.checked;
   body.querySelectorAll('[data-star]').forEach(b => b.onclick = () => { rate.stars = +b.dataset.star; drawRateBody(); });
@@ -1186,10 +1190,10 @@ function submitRate() {
   const flagged = isFlagged(S.ratingsGiven[rate.id]);
   if (flagged) S.reports.push({ id: rate.id, reason: 'Flagged in rating: ' + [...rate.tags].filter(t => NEG_TAGS.includes(t)).join(', '), note: '', at: new Date().toISOString(), status: 'In review' });
   save(); closeSheet(); renderAll();
-  // Round 2 is double-blind like ratings. Demo: they say yes if they gave you 5 stars. Never shown when only one side wants it.
+  // Round 2 is double-blind like ratings (in production the server matches both answers). Demo: they say yes if they gave you 5 stars. Never shown when only one side wants it.
   const wantsAgain = rate.outcome === 'met' && rate.again && !flagged;
   const theyWant = rate.outcome === 'met' && S.me.backRatings[rate.id]?.stars === 5;
-  S.again[rate.id] = { me: wantsAgain, them: theyWant, mutualAt: wantsAgain && theyWant ? Date.now() : null };
+  S.again[rate.id] = { me: wantsAgain, mutualAt: wantsAgain && theyWant ? Date.now() : null };   // their answer itself is never stored on your device
   if (S.again[rate.id].mutualAt) sysMsg(rate.id, '🍻 You both want a round 2!');
   save(); renderMatches();
   if (rate.outcome !== 'unsafe') toast(flagged ? '🛡️ Sent to our safety team — not added to the public score'
@@ -1297,8 +1301,8 @@ function renderMatches() {
   updateBadge();
 }
 function updateBadge() {
-  let n = S.matches.filter(id => !S.meetups[id] && !S.ratingsGiven[id]).length + S.matches.filter(id => { const m = S.meetups[id], r = S.ratingsGiven[id]; return m?.status === 'done' && (!r || r.meetupAt !== m.startedAt); }).length;
-  n += S.matches.filter(id => S.chats[id]?.unread).length;
+  const n = S.matches.filter(id => { const m = S.meetups[id], r = S.ratingsGiven[id];
+    return (!m && !r) || (m?.status === 'done' && (!r || r.meetupAt !== m.startedAt)) || S.chats[id]?.unread; }).length;   // each match counted once
   const b = $('#match-badge'); b.style.display = n ? 'inline' : 'none'; b.textContent = n;
 }
 
