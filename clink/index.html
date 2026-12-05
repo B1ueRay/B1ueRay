@@ -108,6 +108,15 @@
     .chip { display: inline-block; background: var(--surface2); border: 2px solid transparent; border-radius: 18px; padding: 7px 12px; margin: 4px 4px 0 0; cursor: pointer; font-size: 13px; }
     .chip.sel { border-color: var(--accent); background: rgba(245,166,35,.12); }
     .chip.neg.sel { border-color: var(--red); background: rgba(255,77,77,.12); }
+    .chip.off { opacity: .35; pointer-events: none; }
+    .times { display: flex; gap: 6px; overflow-x: auto; padding: 4px 0 6px; scroll-snap-type: x proximity; scrollbar-width: none; }
+    .times::-webkit-scrollbar { display: none; }
+    .times .chip { flex: 0 0 auto; margin: 0; scroll-snap-align: center; font-variant-numeric: tabular-nums; }
+    .choice.off { opacity: .4; pointer-events: none; }
+    .choice .best { float: right; font-size: 13px; color: var(--green); font-weight: 600; }
+    .choice .offer { color: var(--muted); font-size: 13px; display: block; margin-top: 4px; }
+    .linkbtn { background: none; border: none; color: var(--blue); font-size: 13px; padding: 10px 0 0; cursor: pointer; }
+    .hint { font-size: 13px; color: var(--muted); margin: 6px 0 0; }
     .stars { display: flex; gap: 6px; justify-content: center; margin: 14px 0 6px; }
     .stars button { background: none; border: none; font-size: 36px; cursor: pointer; filter: grayscale(1) brightness(.5); transition: transform .1s; }
     .stars button.on { filter: none; }
@@ -314,12 +323,19 @@
 const PACT_VERSION = '2026-12-v1';
 const STORE_KEY = 'clink_state_v1';
 
-const VENUES = [
-  { id: 'v1', name: 'The Copper Tap', type: 'Pub', icon: '🍺', dist: 320, deal: '10% off your first order — any drink', x: 38, y: 34 },
-  { id: 'v2', name: 'Café Linde', type: 'Café · alcohol‑free friendly', icon: '☕', dist: 480, deal: '2nd coffee free', x: 64, y: 62 },
-  { id: 'v3', name: 'Weinbar Nord', type: 'Wine bar', icon: '🍷', dist: 610, deal: null, x: 72, y: 28 },
-  { id: 'v4', name: 'Kanal Biergarten', type: 'Beer garden', icon: '🌳', dist: 900, deal: 'Free table for Clink meetups', x: 24, y: 70 },
+const VENUES = [   // kx/ky = km from you · open/close in hours (25 = 1am) · st = next to a station · deal = partner offer (never boosts ranking)
+  { id: 'v1', name: 'The Copper Tap', type: 'Pub', icon: '🍺', kx: -0.19, ky: 0.26, open: 15, close: 26, deal: '10% off your first order — any drink', x: 38, y: 34 },
+  { id: 'v2', name: 'Café Linde', type: 'Café · alcohol‑free friendly', icon: '☕', kx: 0.25, ky: -0.41, open: 8, close: 22, deal: '2nd coffee free', x: 64, y: 62 },
+  { id: 'v3', name: 'Weinbar Nord', type: 'Wine bar', icon: '🍷', kx: 0.47, ky: 0.39, open: 17, close: 24, deal: null, x: 72, y: 28 },
+  { id: 'v4', name: 'Kanal Biergarten', type: 'Beer garden', icon: '🌳', kx: -0.62, ky: -0.65, open: 12, close: 22, deal: 'Free table for Clink meetups', x: 24, y: 70 },
+  { id: 'v5', name: 'Gleis 7', type: 'Station bar', icon: '🍻', kx: 7.4, ky: 5.6, open: 12, close: 25, st: true, deal: null },
+  { id: 'v6', name: 'Ostkreuz Taproom', type: 'Craft beer bar', icon: '🍺', kx: 5.2, ky: 2.9, open: 16, close: 25, st: true, deal: 'Free tasting flight for 2' },
+  { id: 'v7', name: 'Nachtcafé Spree', type: 'Café‑bar · alcohol‑free friendly', icon: '☕', kx: 9.8, ky: 7.9, open: 9, close: 23, st: true, deal: null },
+  { id: 'v8', name: 'Seeblick Weinstube', type: 'Wine bar', icon: '🍷', kx: 13.6, ky: 10.7, open: 15, close: 23, deal: null },
+  { id: 'v9', name: 'Hafenkneipe West', type: 'Pub', icon: '🍺', kx: -8.3, ky: 3.1, open: 16, close: 26, st: true, deal: null },
 ];
+VENUES.forEach(v => v.dist = Math.round(Math.hypot(v.kx, v.ky) * 1000));
+const NEAR_M = 2000;   // the map tab only lists venues within walking-ish range
 
 const POS_TAGS = ['🤝 Respectful', '⏰ On time', '💬 Great chat', '🧭 Knew their limits', '😄 Fun company', '📍 Matched their profile'];
 const NEG_TAGS = ['🍻 Pushed me to drink', '🥴 Way too drunk', '👻 No‑show', '🙅 Ignored my boundaries', '🎭 Didn\'t look like profile', '😟 Made me feel unsafe'];
@@ -335,7 +351,7 @@ const PEOPLE = [
   { id: 'p3', name: 'Zofia', age: 24, emoji: '👩‍💻', bg: ['#ff512f','#dd2476'], dist: 700, drink: 'Alcohol‑free', langs: 'PL · EN', when: 'Today 17–19', verified: false,
     bio: 'Dev from Kraków. I don\'t drink, but I love bars and good conversation. Mocktails count!', likesYou: true,
     ratings: { count: 2, sum: 10, tags: { '⏰ On time': 2 } }, meetups: 2 },
-  { id: 'p4', name: 'Tom', age: 35, emoji: '🧑‍🍳', bg: ['#f7971e','#ffd200'], dist: 1100, drink: 'Craft beer', langs: 'EN', when: 'Weekends', verified: true,
+  { id: 'p4', name: 'Tom', age: 35, emoji: '🧑‍🍳', bg: ['#f7971e','#ffd200'], dist: 6500, drink: 'Craft beer', langs: 'EN', when: 'Weekends', verified: true,
     bio: 'Chef from Leeds. Ask me about pub food, regret nothing.', likesYou: true,
     ratings: { count: 9, sum: 38, tags: { '😄 Fun company': 7, '💬 Great chat': 5 } }, meetups: 9 },
   { id: 'p5', name: 'Inès', age: 29, emoji: '👩‍🔬', bg: ['#4568dc','#b06ab3'], dist: 850, drink: 'Cocktails', langs: 'FR · EN', when: 'Tonight 21+', verified: true,
@@ -344,13 +360,15 @@ const PEOPLE = [
   { id: 'p6', name: 'Jonas', age: 26, emoji: '🧑‍🎤', bg: ['#0f2027','#2c5364'], dist: 400, drink: 'Craft beer', langs: 'DE · EN', when: 'Thu–Sat', verified: false,
     bio: 'Bassist. Know every small gig in town. Beer first, concert after?', likesYou: true,
     ratings: { count: 0, sum: 0, tags: {} }, meetups: 0 },
-  { id: 'p7', name: 'Aino', age: 33, emoji: '👩‍🏫', bg: ['#11998e','#38ef7d'], dist: 1500, drink: 'Wine', langs: 'FI · EN · SV', when: 'Sun afternoon', verified: true,
+  { id: 'p7', name: 'Aino', age: 33, emoji: '👩‍🏫', bg: ['#11998e','#38ef7d'], dist: 17800, drink: 'Wine', langs: 'FI · EN · SV', when: 'Sun afternoon', verified: true,
     bio: 'Finnish teacher on sabbatical. Quiet wine bars > loud clubs.', likesYou: true,
     ratings: { count: 6, sum: 29, tags: { '🤝 Respectful': 5, '⏰ On time': 4 } }, meetups: 6 },
   { id: 'p8', name: 'Pablo', age: 30, emoji: '🧑‍🚀', bg: ['#ee0979','#ff6a00'], dist: 650, drink: 'Coffee first', langs: 'ES · EN', when: 'Weekday evenings', verified: true,
     bio: 'Product designer. Coffee to check vibes, beer if it\'s going well.', likesYou: false,
     ratings: { count: 11, sum: 47, tags: { '💬 Great chat': 8, '📍 Matched their profile': 6 } }, meetups: 11 },
 ];
+const BEARING = { p1: 120, p2: 300, p3: 200, p4: 25, p5: 250, p6: 60, p7: 52, p8: 160 };   // demo only: rough direction of their area
+PEOPLE.forEach(p => { const a = (BEARING[p.id] || 0) * Math.PI / 180; p.kx = Math.sin(a) * p.dist / 1000; p.ky = Math.cos(a) * p.dist / 1000; });
 const byId = id => PEOPLE.find(p => p.id === id);
 
 /* ═════════════ STATE (local only, demo) ═════════════ */
@@ -373,7 +391,7 @@ function save() { try { localStorage.setItem(STORE_KEY, JSON.stringify(S)); } ca
 const $ = s => document.querySelector(s);
 const esc = s => String(s).replace(/[&<>"']/g, c => ({ '&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;' }[c]));
 const fmtDist = m => m < 1000 ? `${Math.round(m / 50) * 50} m` : `${(m / 1000).toFixed(1)} km`;           // venues (public places)
-const fmtNear = m => m < 500 ? 'under 0.5 km' : m < 1000 ? 'under 1 km' : m < 2000 ? '1–2 km' : '2+ km'; // people: coarse bands only
+const fmtNear = m => m < 500 ? 'under 0.5 km' : m < 1000 ? 'under 1 km' : m < 2000 ? '1–2 km' : m < 5000 ? '2–5 km' : m < 10000 ? '5–10 km' : m < 20000 ? '10–20 km' : '20+ km'; // people: coarse bands only
 const MIN_RATINGS = 5;   // public score only after 5+ ratings from different people
 function trust(p) {
   const r = p.ratings;
@@ -458,7 +476,7 @@ function startTracking(id) {
       mm.lastFix = { lat: pos.coords.latitude, lng: pos.coords.longitude, acc: Math.round(pos.coords.accuracy), t: Date.now() }; save();
     }, () => {}, { enableHighAccuracy: true, maximumAge: 30000, timeout: 20000 });
   }
-  if (S.loc.demo && !m.lastFix) { const v = VENUES.find(x => x.id === m.venueId); m.lastFix = { lat: 52.4996, lng: 13.4180, acc: 15, t: Date.now(), demo: true, venue: v?.name }; save(); }
+  if (S.loc.demo && !m.lastFix) { const v = VENUES.find(x => x.id === m.venueId); m.lastFix = { lat: 52.4996 + (v?.ky || 0) / 111.2, lng: 13.4180 + (v?.kx || 0) / 67.7, acc: 15, t: Date.now(), demo: true, venue: v?.name }; save(); }
   syncTracking();
 }
 function stopTracking(id) {
@@ -654,24 +672,112 @@ function openProfile(id) {
 
 /* ───── meetup planning ───── */
 let plan = {};
+/* ───── time & travel helpers ───── */
+const DAY_MS = 864e5, pad2 = n => String(n).padStart(2, '0');
+const dayStart = (off = 0) => { const d = new Date(); d.setHours(0, 0, 0, 0); d.setDate(d.getDate() + off); return d; };
+const SLOT_FIRST = 10 * 60, SLOT_LAST = 23 * 60 + 45, LEAD_MIN = 15;   // 15‑minute slots 10:00–23:45, at least 15 min from now
+function slotsFor(day) {
+  const out = [], now = Date.now();
+  for (let t = SLOT_FIRST; t <= SLOT_LAST; t += 15) {
+    const d = dayStart(day); d.setHours(t / 60 | 0, t % 60); const at = d.getTime();   // wall-clock time: safe across DST changes
+    if (at >= now + LEAD_MIN * 60000) out.push({ hm: `${pad2(t / 60 | 0)}:${pad2(t % 60)}`, at });
+  }
+  return out;
+}
+function fmtWhen(at) {
+  const d = new Date(at), diff = Math.round((new Date(at).setHours(0, 0, 0, 0) - dayStart(0)) / DAY_MS);
+  const day = diff === 0 ? 'Today' : diff === 1 ? 'Tomorrow' : diff === -1 ? 'Yesterday'
+    : d.toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', month: 'short' });
+  return `${day} ${pad2(d.getHours())}:${pad2(d.getMinutes())}`;
+}
+const whenLabel = m => m.at ? fmtWhen(m.at) : m.when;   // old saves only have the text label
+// Door‑to‑door estimate on foot / public transport. Never by car: this is a drinking app.
+// Privacy: the other person's trip is computed from the centre of their ~1 km area cell (server-side in production),
+// never their real position, and every time is rounded to 5 min with a "<10" floor, so minutes can't be used to triangulate anyone.
+const cell = k => Math.floor(k) + 0.5;
+function travel(fromX, fromY, v) {
+  const km = Math.hypot(v.kx - fromX, v.ky - fromY);
+  const min = km < 1.2 ? km / 5 * 60 : 8 + km / 22 * 60 - (v.st ? 3 : 0);   // walk 5 km/h · transit: ~8 min to stop + wait, ~22 km/h, quicker next to a station
+  return { min: Math.max(10, Math.round(min / 5) * 5) };
+}
+const fmtMin = m => m <= 10 ? '<10 min' : `~${m} min`;
+const openAt = (v, at) => { const d = new Date(at), h = d.getHours() + d.getMinutes() / 60; return h >= v.open && h + 1 <= v.close; };   // needs ≥1 h before closing
+const fmtHour = h => `${pad2(h % 24)}:00`;
+
 function openPlan(id) {
-  const p = byId(id); plan = { id, venueId: null, when: null };
-  const whens = ['In 30 min', 'In 1 hour', 'Tonight 20:00', 'Tomorrow 19:00'];
+  const p = byId(id);
+  const firstDay = slotsFor(0).length ? 0 : 1;
+  const pickDefault = day => { const sl = slotsFor(day); return (sl.find(x => x.hm >= '19:00') || sl[0])?.at ?? null; };
+  plan = { id, venueId: null, day: firstDay, at: pickDefault(firstDay), mode: 'fair', more: false };
+  const far = p.dist >= 3000;
+  const days = [...Array(7)].map((_, i) => {
+    const d = dayStart(i), name = i === 0 ? 'Today' : i === 1 ? 'Tomorrow' : d.toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric' });
+    return `<span class="chip${i === plan.day ? ' sel' : ''}${slotsFor(i).length ? '' : ' off'}" data-day="${i}">${name}</span>`;
+  }).join('');
   openSheet(`
     <h2>Meet ${esc(p.name)}</h2>
-    <p>Choose a <b>public venue</b>. Private addresses aren't allowed for meetups on Clink.</p>
-    <div class="section-title">Where</div>
-    ${VENUES.map(v => `<button class="choice" data-venue="${v.id}">${v.icon} <b>${esc(v.name)}</b> — ${fmtDist(v.dist)}<small>${esc(v.type)}${v.deal ? ' · 🎁 ' + esc(v.deal) : ''}</small></button>`).join('')}
+    <p>Pick a time, then a <b>public venue</b>. Private addresses aren't allowed for meetups on Clink.</p>
     <div class="section-title">When</div>
-    <div>${whens.map(w => `<span class="chip" data-when="${w}">${w}</span>`).join('')}</div>
+    <div class="times" id="plan-days">${days}</div>
+    <div class="times" id="plan-times"></div>
+    <div class="section-title">Where</div>
+    <div class="times" id="plan-modes">
+      <span class="chip sel" data-mode="fair">⚖️ Fair for both</span>
+      <span class="chip" data-mode="me">Near me</span>
+      <span class="chip" data-mode="them">Near ${esc(p.name)}</span>
+    </div>
+    ${far ? `<p class="hint">You're ${fmtNear(p.dist)} apart — showing places with a similar trip for both. Times by foot or public transport.</p>` : ''}
+    <div id="plan-venues"></div>
     <button class="btn primary" id="plan-go" disabled>Send invite</button>`);
-  const check = () => $('#plan-go').disabled = !(plan.venueId && plan.when);
-  document.querySelectorAll('[data-venue]').forEach(b => b.onclick = () => {
-    document.querySelectorAll('[data-venue]').forEach(x => x.classList.remove('sel')); b.classList.add('sel'); plan.venueId = b.dataset.venue; check(); });
-  document.querySelectorAll('[data-when]').forEach(b => b.onclick = () => {
-    document.querySelectorAll('[data-when]').forEach(x => x.classList.remove('sel')); b.classList.add('sel'); plan.when = b.dataset.when; check(); });
+
+  const check = () => $('#plan-go').disabled = !(plan.venueId && plan.at);
+  const drawTimes = () => {
+    $('#plan-times').innerHTML = slotsFor(plan.day).map(x => `<span class="chip${x.at === plan.at ? ' sel' : ''}" data-time="${x.hm}" data-at="${x.at}">${x.hm}</span>`).join('');
+    $('#plan-times').querySelectorAll('[data-time]').forEach(b => b.onclick = () => { plan.at = +b.dataset.at; drawTimes(); drawVenues(); });
+    $('#plan-times .sel')?.scrollIntoView({ block: 'nearest', inline: 'center' });
+  };
+  const drawVenues = () => {
+    const rows = VENUES.map(v => {
+      const me = travel(0, 0, v), them = travel(cell(p.kx), cell(p.ky), v);
+      const score = plan.mode === 'me' ? me.min : plan.mode === 'them' ? them.min : Math.max(me.min, them.min) + 0.5 * Math.abs(me.min - them.min);
+      return { v, me, them, score, open: plan.at ? openAt(v, plan.at) : true };
+    }).sort((a, b) => a.score - b.score || a.me.min - b.me.min);   // partner offers are labelled, never ranked higher
+    const open = rows.filter(r => r.open), closed = rows.length - open.length;
+    if (plan.venueId && !open.some(r => r.v.id === plan.venueId)) plan.venueId = null;
+    const shown = plan.more ? open : open.filter((r, i) => i < 4 || r.v.id === plan.venueId);
+    $('#plan-venues').innerHTML = shown.map((r, i) => `
+      <button class="choice${r.v.id === plan.venueId ? ' sel' : ''}" data-venue="${r.v.id}">
+        ${i === 0 && plan.mode === 'fair' ? '<span class="best">Best for both</span>' : ''}${r.v.icon} <b>${esc(r.v.name)}</b>${r.v.st ? ' 🚉' : ''}
+        <small>${esc(r.v.type)} · open till ${fmtHour(r.v.close)}</small>
+        <small>You ${fmtMin(r.me.min)} · ${esc(p.name)} ${fmtMin(r.them.min)}</small>
+        ${r.v.deal ? `<span class="offer">🎁 Partner offer · ${esc(r.v.deal)}</span>` : ''}
+      </button>`).join('')
+      + (open.length > shown.length ? `<button class="linkbtn" id="plan-more">Show ${open.length - shown.length} more</button>` : '')
+      + (closed ? `<p class="hint">${closed} place${closed > 1 ? 's are' : ' is'} closed at that time.</p>` : '')
+      + (!open.length ? `<p class="hint">Nothing open at that time — try another slot.</p>` : '');
+    $('#plan-venues').querySelectorAll('[data-venue]').forEach(b => b.onclick = () => { plan.venueId = b.dataset.venue; drawVenues(); });
+    $('#plan-more')?.addEventListener('click', () => { plan.more = true; drawVenues(); });
+    check();
+  };
+  $('#plan-days').querySelectorAll('[data-day]').forEach(b => b.onclick = () => {
+    plan.day = +b.dataset.day;
+    const hm = plan.at ? `${pad2(new Date(plan.at).getHours())}:${pad2(new Date(plan.at).getMinutes())}` : '19:00';
+    const sl = slotsFor(plan.day);
+    plan.at = (sl.find(x => x.hm === hm) || sl.find(x => x.hm >= hm) || sl[0])?.at ?? null;   // keep the same clock time on the new day
+    $('#plan-days').querySelectorAll('[data-day]').forEach(x => x.classList.toggle('sel', x === b));
+    drawTimes(); drawVenues();
+  });
+  $('#plan-modes').querySelectorAll('[data-mode]').forEach(b => b.onclick = () => {
+    plan.mode = b.dataset.mode; plan.more = false;
+    $('#plan-modes').querySelectorAll('[data-mode]').forEach(x => x.classList.toggle('sel', x === b));
+    drawVenues();
+  });
+  drawTimes(); drawVenues();
   $('#plan-go').onclick = () => {
-    S.meetups[id] = { venueId: plan.venueId, when: plan.when, status: 'planned', shared: false };
+    if (!plan.at || plan.at < Date.now() + LEAD_MIN * 60000) {   // sheet left open too long: that slot is gone
+      return toast('⏰ That time has passed — pick another'), closeSheet(), openPlan(id);
+    }
+    S.meetups[id] = { venueId: plan.venueId, at: plan.at, when: fmtWhen(plan.at), status: 'planned', shared: false };
     save(); closeSheet(); renderMatches(); toast(`📨 Invite sent — ${p.name} accepted!`);
   };
 }
@@ -683,7 +789,7 @@ function openMeetup(id) {
   const active = m.status === 'active', c = S.me.contact;
   openSheet(`
     <h2>${active ? '🟢 Meetup in progress' : '📅 Planned meetup'}</h2>
-    <p>With <b>${esc(p.name)}</b> at <b>${esc(v.name)}</b> (${esc(v.type)}) · ${esc(m.when)}</p>
+    <p>With <b>${esc(p.name)}</b> at <b>${esc(v.name)}</b> (${esc(v.type)}) · ${esc(whenLabel(m))}</p>
     <div class="section-title">Safety</div>
     <button class="choice" onclick="sharePlan('${id}')">📤 <b>Share my plan with a friend</b><small>${m.shared ? '✔ Shared' : c.phone ? 'Text who, where and when to ' + esc(c.name || c.phone) : 'Sends who, where and when to someone you trust'}</small></button>
     ${active && m.tracking ? `<div class="info">📍 <b>Safety tracking on</b> — shared with your contact only if you press SOS or miss a check‑in. Stops when you end the meetup.</div>` : ''}
@@ -707,7 +813,7 @@ function openMeetup(id) {
 }
 function planText(id) {
   const p = byId(id), m = S.meetups[id], v = VENUES.find(x => x.id === m.venueId);
-  return `Heads up: I'm meeting ${p.name} (Clink) at ${v.name}, ${m.when}. If you don't hear from me, call me.`;
+  return `Heads up: I'm meeting ${p.name} (Clink) at ${v.name}, ${whenLabel(m)}. If you don't hear from me, call me.`;
 }
 function smsLink(phone, text) { return `sms:${encodeURIComponent(phone)}?&body=${encodeURIComponent(text)}`; }
 function sharePlan(id) {
@@ -990,7 +1096,7 @@ function renderMap() {
   const map = $('#map');
   map.querySelectorAll('.dot').forEach(d => d.remove());
   const you = document.createElement('div'); you.className = 'dot you'; you.style.left = '50%'; you.style.top = '50%'; map.appendChild(you);
-  VENUES.forEach(v => {
+  VENUES.filter(v => v.dist < NEAR_M).forEach(v => {
     const d = document.createElement('div'); d.className = 'dot venue'; d.textContent = v.icon; d.style.left = v.x + '%'; d.style.top = v.y + '%';
     d.title = v.name; d.onclick = () => toast(`${v.icon} ${v.name} · ${v.deal || v.type}`); map.appendChild(d);
   });
@@ -1003,8 +1109,8 @@ function renderMap() {
   });
   $('#map-list').innerHTML = `
     <div class="section-title">Venues nearby</div>
-    ${VENUES.map(v => `<div class="row"><div class="av" style="background:var(--surface2)">${v.icon}</div><div class="row-main"><div class="row-title">${esc(v.name)}</div><div class="row-sub">${esc(v.type)}${v.deal ? ' · 🎁 ' + esc(v.deal) : ''}</div></div><div class="row-side">${fmtDist(v.dist)}</div></div>`).join('')}
-    <div class="section-title">People nearby</div>
+    ${VENUES.filter(v => v.dist < NEAR_M).map(v => `<div class="row"><div class="av" style="background:var(--surface2)">${v.icon}</div><div class="row-main"><div class="row-title">${esc(v.name)}</div><div class="row-sub">${esc(v.type)}${v.deal ? ' · 🎁 ' + esc(v.deal) : ''}</div></div><div class="row-side">${fmtDist(v.dist)}</div></div>`).join('')}
+    <div class="section-title">People</div>
     ${visible.slice().sort((a, b) => a.dist - b.dist).map(p => { const t = trust(p); return `
       <div class="row" data-profile="${p.id}"><div class="av" style="${avStyle(p)}">${p.emoji}</div>
       <div class="row-main"><div class="row-title">${esc(p.name)}, ${p.age} ${p.verified ? '<span style="color:var(--green)">✔</span>' : ''}</div><div class="row-sub">${esc(p.drink)} · ${esc(p.when)}</div></div>
@@ -1020,7 +1126,7 @@ function renderMatches() {
   const status = p => {
     const m = S.meetups[p.id], r = S.ratingsGiven[p.id];
     if (m?.status === 'active') return ['🟢 Live now', 'meetup'];
-    if (m?.status === 'planned') return ['📅 ' + esc(m.when), 'meetup'];
+    if (m?.status === 'planned') return ['📅 ' + esc(whenLabel(m)), 'meetup'];
     if (m?.status === 'done' && (!r || r.meetupAt !== m.startedAt)) return ['⭐ Rate meetup', 'rate'];
     if (r) return ['✔ Rated', 'plan'];
     return ['📍 Plan meetup', 'plan'];
