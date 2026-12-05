@@ -341,7 +341,8 @@
 <script>
 /* ═════════════ DATA ═════════════ */
 const PACT_VERSION = '2026-12-v1';
-const STORE_KEY = 'clink_state_v1';
+const STORE_KEY = 'clink_state_v2';   // bumped: everyone starts from sign-up on this version
+try { localStorage.removeItem('clink_state_v1'); if (/[?#&]start\b/.test(location.search + location.hash)) localStorage.removeItem(STORE_KEY); } catch {}   // ?start or #start = fresh demo
 
 const VENUES = [   // kx/ky = km from you · open/close in hours (25 = 1am) · st = next to a station · deal = partner offer (never boosts ranking)
   { id: 'v1', name: 'The Copper Tap', type: 'Pub', icon: '🍺', kx: -0.19, ky: 0.26, open: 15, close: 26, deal: '10% off your first order — any drink', x: 38, y: 34 },
@@ -1350,7 +1351,7 @@ function renderMe() {
       ${item('✏️', 'Dispute a rating', '', 'openDispute()')}
     </div>
 
-    <div class="grp"><button class="item danger" onclick="deleteAll()"><span class="lb">Delete account &amp; data</span></button></div>
+    <div class="grp"><button class="item" onclick="restartDemo()"><span class="lb">🔄 Restart demo from sign-up</span></button><button class="item danger" onclick="deleteAll()"><span class="lb">Delete account &amp; data</span></button></div>
     <p class="foot">Prototype · data stays on this device · people and venues are fictional</p>`;
   $('#drink-rem').onchange = e => { S.me.drinkReminder = e.target.checked; save(); };
   $('#safety-me').onchange = e => setSafety(e.target.checked);
@@ -1413,9 +1414,12 @@ function openDispute() {
   openSheet(`<h2>Dispute a rating</h2><p>Think a rating about you is false or unfair? Tell us which meetup. A person — not an algorithm — reviews it, and you'll get a reasoned answer.</p>
     <button class="btn primary" onclick="closeSheet();toast('📨 Dispute filed (demo)')">Start a dispute</button><button class="btn ghost" onclick="closeSheet()">Cancel</button>`);
 }
-function deleteAll() {
-  if (!confirm('Delete your account and all data on this device? This cannot be undone.')) return;
-  localStorage.removeItem(STORE_KEY); location.reload();
+function restartDemo() { try { localStorage.removeItem(STORE_KEY); } catch {} location.reload(); }
+function deleteAll() {   // a sheet, not confirm(): browser dialogs are blocked in embedded previews
+  openSheet(`<h2>Delete everything?</h2><p>Your account, matches, chats, ratings and location history on this device are deleted. This can't be undone.</p>
+    <p class="muted">Safety reports you already sent stay with our team as long as the law requires — you'll be told how long.</p>
+    <button class="btn danger" onclick="localStorage.removeItem(STORE_KEY);location.reload()">Delete for good</button>
+    <button class="btn ghost" onclick="closeSheet()">Cancel</button>`);
 }
 
 /* ═════════════ TABS / INIT ═════════════ */
