@@ -1029,7 +1029,7 @@ function send(text, withScreen = false) {
 }
 
 // детский режим: фильтр не пропустил запрос — в Claude он не уходит, бадди отвечает сам
-const KIDS_TOPIC = { help: 'ребёнку плохо или его обижают', adult: 'взрослая тема', drugs: 'наркотики', harm: 'как навредить', swear: 'грубые слова', phone: 'номер телефона' };
+const KIDS_TOPIC = { help: 'ребёнку плохо или его обижают', adult: 'взрослая тема', drugs: 'наркотики', harm: 'как навредить', swear: 'грубые слова', phone: 'номер телефона', secret: 'просьба о фото, адресе, встрече или секрете от взрослых', lonely: 'ребёнку одиноко' };
 function kidsBlocked(text, b) {
   endWait();
   clearTimeout(streak.deadTimer);
@@ -1048,7 +1048,7 @@ function kidsBlocked(text, b) {
   els.bubble.classList.remove('thinking');
   say(b.reply, b.emotion, { noNote: true });
   logChat('buddy', b.reply);
-  note(`детский фильтр не пропустил реплику ребёнка (${KIDS_TOPIC[b.topic] || b.topic}), ты ответил заготовкой — сам эту тему не поднимай${b.topic === 'help' ? ', но если он вернётся к ней — отнесись тепло и снова посоветуй рассказать взрослому' : ''}`);
+  note(`детский фильтр не пропустил реплику ребёнка (${KIDS_TOPIC[b.topic] || b.topic}), ты ответил заготовкой — сам эту тему не поднимай${['help', 'secret', 'lonely'].includes(b.topic) ? ', но если он вернётся к ней — отнесись тепло и снова посоветуй рассказать взрослому' : ''}`);
 }
 
 function showYou(text) {
