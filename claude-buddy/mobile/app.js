@@ -34,7 +34,12 @@ let unlocked = false; // звук на iOS — только после перв�
 const SOUND_HINT = '🔊 тапни меня — включу голос';
 function unlockAudio(e) {
   // WebKit считает жестом только touchend/click/клавишу — pointerdown от пальца звук не откроет
-  if (unlocked || (e?.type === 'pointerdown' && e.pointerType !== 'mouse')) return;
+  if (e?.type === 'pointerdown' && e.pointerType !== 'mouse') return;
+  // после звонка/Siri/фона iOS «прерывает» AudioContext — лепет живёт на нём, будим на каждом жесте
+  if (unlocked) {
+    if (!settings.muted) sfx.ready();
+    return;
+  }
   unlocked = true;
   try {
     // iOS даёт голос, только если первый speak() был внутри жеста; дальше — можно и после ответа Claude

@@ -371,7 +371,7 @@ function setupIpc() {
     patch = { ...(patch || {}) };
     // секреты, адреса и хоткеи меняются только из окна настроек
     if (!trusted(e, 'settings.html')) {
-      const allowed = ['muted'];
+      const allowed = ['muted', 'voiceMode']; // voiceMode — кнопка «бла/Аа» в углу оверлея
       Object.keys(patch).forEach((k) => {
         if (!allowed.includes(k)) delete patch[k];
       });

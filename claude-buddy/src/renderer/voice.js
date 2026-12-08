@@ -298,12 +298,11 @@ export class Voice {
   // «бла-бла»: на каждый слог — короткий писк нужной высоты и открытие рта в такт
   babble(item, text, finish) {
     const P = BABBLE[item.emotion] || BABBLE.neutral;
-    let syl = syllables(text);
+    const syl = syllables(text).slice(0, 140); // сначала режем, потом считаем темп — иначе тараторит зря
     const micro = item.micro;
     let per = (micro ? 0.06 : 0.085) / P.speed / Math.max(0.6, Math.min(1.6, this.cfg.voiceRate || 1));
     // очень длинная фраза — тараторит, но не дольше ~9 с
     if (syl.length * per > 9) per = 9 / syl.length;
-    if (syl.length > 140) syl = syl.slice(0, 140);
     const base = (micro ? 620 : 300) * 2 ** (((this.cfg.voicePitch || 1.3) - 1.3) * 1.5);
     const vol = Math.min(1.2, (this.cfg.voiceVolume ?? 1) * P.vol) * (micro ? 0.8 : 1);
     const q = /\?["»)]?$/.test(text);
