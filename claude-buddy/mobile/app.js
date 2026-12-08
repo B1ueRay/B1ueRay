@@ -1374,7 +1374,9 @@ function logChat(who, text) {
   els.log.scrollTop = els.log.scrollHeight;
 }
 function renderLog() {
+  const was = els.log.hidden;
   els.log.hidden = !settings.showLog || !els.log.firstElementChild || explainer.open;
+  if (was && !els.log.hidden) els.log.scrollTop = els.log.scrollHeight; // пока лента пряталась, скролл не работал
   els.logBtn.classList.toggle('off', !settings.showLog);
 }
 // объяснялка: окошко-шторка с 3D-сценкой над строкой ввода (рисует Claude через show_explainer)
@@ -1742,6 +1744,9 @@ els.forgetBtn.addEventListener('click', () => {
   voice.stop();
   memEpoch += 1;
   turns = [];
+  explainer.close();
+  els.log.replaceChildren();
+  renderLog();
   // вопрос из памяти и всё, что о нём знает контекст, — тоже стираем
   endWait(); // и ожидание ответа на стёртый вопрос
   cb.asked = cb.sent = null;

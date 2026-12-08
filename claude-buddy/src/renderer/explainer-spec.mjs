@@ -100,7 +100,6 @@ export function explainerSpec(input, mask = (t) => t) {
     if (!o || typeof o !== 'object' || !KINDS.has(o.kind)) continue;
     let id = str(o.id, 24) || `o${objs.length}`;
     while (ids.has(id)) id += '_';
-    ids.add(id);
     const x = {
       id,
       kind: o.kind,
@@ -128,6 +127,7 @@ export function explainerSpec(input, mask = (t) => t) {
     if (o.orbit && typeof o.orbit === 'object' && typeof o.orbit.around === 'string') {
       x.orbit = { around: str(o.orbit.around, 24), radius: clampN(o.orbit.radius, 0.3, 6, 2), speed: clampN(o.orbit.speed, -1, 1, 0.15) };
     }
+    ids.add(id); // только годные: ссылки orbit/focus/show на отсеянный объект иначе роняют окошко
     objs.push(x);
   }
   if (!objs.length) throw new Error('в сцене нет ни одного годного объекта (kind: sphere/box/…/emoji/text/arrow)');

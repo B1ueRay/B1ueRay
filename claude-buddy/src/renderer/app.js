@@ -1058,7 +1058,10 @@ function kidsBlocked(text, b) {
   touch();
   ensureShown();
   voice.stop();
-  if (reply && !reply.done && reply.ctx) restoreNotes(reply.ctx.consumed);
+  if (reply && !reply.done) {
+    if (reply.ctx) restoreNotes(reply.ctx.consumed);
+    api.abortChat(); // ответ, которого ребёнок не увидит, в историю и память не пускаем
+  }
   reply = null; // идущий ответ бросаем: его события дальше не показываем
   els.input.value = '';
   showYou(kidsShown(text, b));
@@ -1897,6 +1900,8 @@ els.menu.addEventListener('click', async (e) => {
 function resetChat() {
   api.resetChat?.();
   voice.stop();
+  explainer.close();
+  els.log.replaceChildren(); // чистый лист — и в ленте тоже
   reply = null;
   say('Всё, я всё забыл. Начнём с чистого листа!', 'wink');
 }
@@ -1916,6 +1921,7 @@ api.onCommand(({ name, forceShow }) => {
 });
 api.onConfig((c) => {
   const gotKey = !cfg.has_apiKey && c.has_apiKey;
+  if (cfg && Boolean(cfg.kidsMode) !== Boolean(c.kidsMode)) api.resetChat?.(); // сменился характер — старый разговор не тянем
   cfg = c;
   voice.configure(c);
   sfx.setMuted(c.muted);
@@ -2139,8 +2145,18 @@ function positionBubble() {
   if (els.logBtn.hidden !== vmHidden) els.logBtn.hidden = vmHidden;
   if (vmHidden && explainer.open) explainer.close(); // спрятался — окошко уходит вместе с ним
   const logHidden = vmHidden || !cfg.showLog || !els.log.firstElementChild || explainer.open;
-  if (els.log.hidden !== logHidden) els.log.hidden = logHidden;
+  if (els.log.hidden !== logHidden) {
+    els.log.hidden = logHidden;
+    if (!logHidden) els.log.scrollTop = els.log.scrollHeight; // пока лента пряталась, скролл не работал
+  }
   const h = scene.headScreen();
+  // невысокий экран: окошко объяснялки не опускается ниже, чем нужно облачку над головой (~3 строки)
+  if (explainer.open && h.visible) {
+    const eh = `${Math.round(Math.max(200, Math.min(340, window.innerHeight * 0.36, h.y - 140)))}px`;
+    if (explainer.root.style.height !== eh) explainer.root.style.height = eh;
+  }
+  // совсем мало места (голова у самого окошка) — облачко с ответом поверх окошка, а не под ним
+  els.bubble.classList.toggle('over', explainer.open && h.visible && h.y - 140 < 200);
   const show = h.visible && (state.visible || scene.mode === 'peeking' || scene.mode === 'hanging' || scene.mode === 'descending');
   els.bubble.classList.toggle('hidden', !show);
   if (!show || bubbleIdle()) return;
