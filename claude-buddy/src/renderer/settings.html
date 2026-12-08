@@ -64,6 +64,17 @@
       </section>
 
       <section>
+        <h2>Детский режим</h2>
+        <label class="check"><input id="kidsMode" type="checkbox" /> Включить: бадди говорит с ребёнком 6–12 лет</label>
+        <p class="hint">Без мата и тем 18+, не решает домашку целиком, не выспрашивает адрес и телефон, честно говорит, что он ИИ. Запросы ребёнка проверяются до отправки: про взрослое, наркотики и «как навредить» бадди отвечает сам и не отправляет их в Claude. Если ребёнок пишет, что ему плохо или его обижают, бадди советует рассказать взрослому и даёт телефон доверия. В ответах мат и «18+» закрываются звёздочками.</p>
+        <div class="row">
+          <label>Новый ПИН родителя <input id="kidsPin" type="password" inputmode="numeric" autocomplete="new-password" placeholder="4–8 цифр" /><small id="kidsPinState"></small></label>
+          <label>Текущий ПИН <input id="kidsPinCheck" type="password" inputmode="numeric" autocomplete="off" placeholder="чтобы выключить или сменить" /></label>
+        </div>
+        <label class="check"><input id="showLog" type="checkbox" /> Маленький прозрачный чат поверх экрана (твои вопросы и его ответы)</label>
+      </section>
+
+      <section>
         <h2>Уши (распознавание речи)</h2>
         <p class="hint">Любой OpenAI-совместимый сервис <code>/audio/transcriptions</code>: OpenAI (<code>whisper-1</code>), Groq (<code>https://api.groq.com/openai/v1</code>, <code>whisper-large-v3-turbo</code>) или свой локальный whisper-сервер. Без этого можно диктовать через <b>Win+H</b> прямо в поле чата.</p>
         <label>Адрес API <input id="sttBaseUrl" type="text" /></label>

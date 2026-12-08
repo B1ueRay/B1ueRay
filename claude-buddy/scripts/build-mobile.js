@@ -38,6 +38,7 @@ const js = [
   asModule(read('src/renderer/scene.js'), ['BuddyScene'], sceneFix),
   asModule(read('src/renderer/voice.js'), ['Voice']),
   asModule(read('src/renderer/sfx.js'), ['Sfx']),
+  asModule(read('src/renderer/kids.mjs'), ['KIDS_PROMPT', 'kidsInput', 'kidsMask', 'kidsShown']),
   read('mobile/app.js'),
 ].join('\n');
 

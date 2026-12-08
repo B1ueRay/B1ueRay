@@ -3,13 +3,14 @@
 // аккаунта пользователя (capability `sample`), фото с камеры и память в `db`.
 // Собирается в один HTML скриптом scripts/build-mobile.js.
 
-/* global BuddyScene, Voice, Sfx */
+/* global BuddyScene, Voice, Sfx, KIDS_PROMPT, kidsInput, kidsMask, kidsShown */
 const $ = (id) => document.getElementById(id);
 const els = {
   canvas: $('scene'), bubble: $('bubble'), bubbleText: $('bubbleText'), status: $('status'),
   fx: $('fx'), toast: $('toast'), form: $('chat'), input: $('chatInput'), send: $('sendBtn'),
   photo: $('photoInput'), photoBtn: $('photoBtn'), preview: $('photoPreview'), menuBtn: $('menuBtn'), voiceModeBtn: $('voiceModeBtn'),
   menu: $('menu'), muteBtn: $('muteBtn'), smartBtn: $('smartBtn'), forgetBtn: $('forgetBtn'), memList: $('memList'),
+  log: $('log'), logBtn: $('logBtn'), kidsBtn: $('kidsBtn'), pinRow: $('pinRow'), pinHint: $('pinHint'), pinInput: $('pinInput'), pinOk: $('pinOk'), pinSkip: $('pinSkip'),
 };
 
 const scene = new BuddyScene(els.canvas);
@@ -56,11 +57,15 @@ for (const ev of ['pointerdown', 'touchend', 'click', 'keydown']) document.addEv
 
 function loadSettings() {
   try {
-    const s = { muted: false, smart: false, ...JSON.parse(localStorage.getItem('buddy.settings') || '{}') };
+    // детский режим на телефоне включён по умолчанию: это демо «Детского Claude»
+    const s = { muted: false, smart: false, kids: true, showLog: true, kidsPin: '', ...JSON.parse(localStorage.getItem('buddy.settings') || '{}') };
     s.voiceMode = s.voiceMode === 'tts' ? 'tts' : 'babble';
+    s.kids = s.kids !== false;
+    s.showLog = s.showLog !== false;
+    s.kidsPin = typeof s.kidsPin === 'string' ? s.kidsPin : '';
     return s;
   } catch {
-    return { muted: false, smart: false, voiceMode: 'babble' };
+    return { muted: false, smart: false, voiceMode: 'babble', kids: true, showLog: true, kidsPin: '' };
   }
 }
 function saveSettings() {
@@ -316,7 +321,10 @@ function zzz() {
 
 // ---------------- речь ----------------
 const STAGE_RE = /(^|\s)\*[^*\n]{1,60}\*(?=\s|[.,!?…]|$)/g;
-const cleanBubble = (t) => t.replace(STAGE_RE, '$1').replace(/\s+/g, ' ').trim();
+const cleanBubble = (t) => {
+  const c = t.replace(STAGE_RE, '$1').replace(/\s+/g, ' ').trim();
+  return settings.kids ? kidsMask(c).text : c; // детский режим: мат и «18+» из ответа — звёздочками
+};
 const cleanSpeech = (t) =>
   cleanBubble(t).replace(/&/g, ' и ').replace(/[<>]/g, ' ').replace(/[[\]`#~|]/g, '').replace(/(^|\s)[*_]+|[*_]+(?=\s|$)/g, '$1').replace(/\s+/g, ' ').trim();
 
@@ -1227,6 +1235,8 @@ const DEAD = new Set(['not_granted', 'sampling_disabled', 'not_declared', 'capab
 async function send(text, photo) {
   text = (text || '').trim();
   if (!text && !photo) return;
+  const blocked = settings.kids && text ? kidsInput(text) : null;
+  if (blocked) return kidsBlocked(text, blocked);
   endWait();
   // «мёртвый» не отвечает лёжа: любое общее дело сбрасывает серию тычков
   clearTimeout(streak.deadTimer);
@@ -1244,6 +1254,7 @@ async function send(text, photo) {
   }
   ctl?.abort();
   voice.stop();
+  logChat('you', text || (photo ? '📷 фото' : ''));
   const r = { raw: '', pos: 0, seen: 0, shown: '', sent: '', emotion: 'neutral', done: false };
   reply = r;
   const header = `[контекст, не зачитывай: ${contextNotes()}]\n`;
@@ -1264,7 +1275,8 @@ async function send(text, photo) {
   ctl = new AbortController();
   const myCtl = ctl;
   try {
-    const { text: full } = await sample([{ role: 'user', content: `${RULES}\n\n${memoryBlock()}` }, ...turns], {
+    const rules = settings.kids ? `${RULES}\n\n${KIDS_PROMPT}` : RULES;
+    const { text: full } = await sample([{ role: 'user', content: `${rules}\n\n${memoryBlock()}` }, ...turns], {
       cache: false,
       signal: myCtl.signal,
       modelTier: settings.smart ? 'default' : 'quick',
@@ -1283,6 +1295,7 @@ async function send(text, photo) {
     if (r.pos < r.raw.length) pushText(r, r.raw.slice(r.pos));
     flushSentence(r);
     turns.push({ role: 'assistant', content: full });
+    logChat('buddy', cleanBubble(r.shown));
     if (cb.sent && cb.asked === cb.sent) cb.asked = null; // [15] на вопрос ответили — дальше в контекст не тащим
     if (!cleanBubble(r.shown)) hideBubble();
     else showBubble(cleanBubble(r.shown), { sticky: voice.active });
@@ -1326,6 +1339,45 @@ async function send(text, photo) {
     }
   }
 }
+// детский режим: фильтр не пропустил реплику — в Claude она не уходит, бадди отвечает заготовкой
+const KIDS_TOPIC = { help: 'ребёнку плохо или его обижают', adult: 'взрослая тема', drugs: 'наркотики', harm: 'как навредить', swear: 'грубые слова', phone: 'номер телефона' };
+function kidsBlocked(text, b) {
+  if (reply && !reply.done) ctl?.abort();
+  reply = null; // события брошенного ответа дальше не показываем
+  state.busy = false;
+  scene.setActivity({ thinking: false, looking: false });
+  setStatus('');
+  voice.stop();
+  logChat('you', kidsShown(text, b));
+  say(b.reply, b.emotion, { noNote: true });
+  logChat('buddy', b.reply);
+  note(`детский фильтр не пропустил реплику ребёнка (${KIDS_TOPIC[b.topic] || b.topic}), ты ответил заготовкой — сам эту тему не поднимай${b.topic === 'help' ? ', но если он вернётся к ней — отнесись тепло и снова посоветуй рассказать взрослому' : ''}`);
+}
+
+// маленький прозрачный чат над строкой ввода: твои вопросы и его ответы (только эта вкладка, никуда не пишем)
+const LOG_MAX = 40;
+function logChat(who, text) {
+  text = String(text || '').replace(/\s+/g, ' ').trim();
+  if (!text) return;
+  const row = document.createElement('div');
+  row.className = `msg ${who}`;
+  row.textContent = who === 'you' && settings.kids ? kidsMask(text).text : text;
+  els.log.appendChild(row);
+  while (els.log.children.length > LOG_MAX) els.log.firstElementChild.remove();
+  renderLog();
+  els.log.scrollTop = els.log.scrollHeight;
+}
+function renderLog() {
+  els.log.hidden = !settings.showLog || !els.log.firstElementChild;
+  els.logBtn.classList.toggle('off', !settings.showLog);
+}
+els.logBtn.addEventListener('click', () => {
+  settings.showLog = !settings.showLog;
+  saveSettings();
+  renderLog();
+  touch();
+});
+
 voice.onIdle = () => {
   if (reply?.done && !state.busy) {
     clearTimeout(bubbleTimer);
@@ -1512,7 +1564,75 @@ els.menuBtn.addEventListener('click', () => {
 function renderSettings() {
   els.muteBtn.textContent = settings.muted ? 'Включить голос' : 'Без голоса';
   els.smartBtn.textContent = settings.smart ? 'Режим: умный (медленнее)' : 'Режим: быстрый';
+  els.kidsBtn.textContent = settings.kids ? `Детский режим: вкл${settings.kidsPin ? ' 🔒' : ''}` : 'Детский режим: выкл';
 }
+
+// детский режим: выключить — только с ПИНом родителя (если задан). Храним хэш, не сам ПИН.
+async function pinHash(pin) {
+  const data = new TextEncoder().encode(`claude-buddy:${pin}`);
+  try {
+    const buf = await crypto.subtle.digest('SHA-256', data);
+    return [...new Uint8Array(buf)].map((b) => b.toString(16).padStart(2, '0')).join('');
+  } catch {
+    // без crypto.subtle (не https) — простой хэш: от случайного тыка хватит
+    let h = 2166136261;
+    for (const b of data) h = Math.imul(h ^ b, 16777619) >>> 0;
+    return `f${h.toString(16)}`;
+  }
+}
+let pinMode = null; // 'off' — ждём ПИН, чтобы выключить; 'set' — предлагаем задать ПИН
+function askPin(mode) {
+  pinMode = mode;
+  els.pinHint.textContent = mode === 'off' ? 'Введи ПИН родителя, чтобы выключить детский режим.' : 'Детский режим включён. Задай ПИН (4–8 цифр), чтобы ребёнок не выключил его сам.';
+  els.pinSkip.hidden = mode !== 'set';
+  els.pinRow.hidden = false;
+  els.pinInput.value = '';
+  els.pinInput.focus();
+}
+function closePin() {
+  pinMode = null;
+  els.pinRow.hidden = true;
+  els.pinInput.value = '';
+}
+function setKids(on) {
+  settings.kids = on;
+  saveSettings();
+  renderSettings();
+  turns = []; // правила поменялись — старый разговор (с матом или без) не тащим
+  toast(on ? 'Детский режим включён' : 'Детский режим выключен');
+}
+els.kidsBtn.addEventListener('click', () => {
+  if (!settings.kids) {
+    setKids(true);
+    if (!settings.kidsPin) askPin('set');
+  } else if (settings.kidsPin) askPin('off');
+  else setKids(false);
+});
+els.pinOk.addEventListener('click', async () => {
+  const pin = els.pinInput.value.trim();
+  if (!/^\d{4,8}$/.test(pin)) {
+    toast('ПИН — от 4 до 8 цифр');
+    return;
+  }
+  const h = await pinHash(pin);
+  if (pinMode === 'off') {
+    if (h !== settings.kidsPin) {
+      toast('Неверный ПИН');
+      els.pinInput.value = '';
+      return;
+    }
+    settings.kidsPin = ''; // выключили — ПИН больше не нужен, при следующем включении зададут новый
+    closePin();
+    setKids(false);
+  } else if (pinMode === 'set') {
+    settings.kidsPin = h;
+    saveSettings();
+    closePin();
+    renderSettings();
+    toast('ПИН сохранён');
+  }
+});
+els.pinSkip.addEventListener('click', closePin);
 els.muteBtn.addEventListener('click', () => {
   settings.muted = !settings.muted;
   voice.configure({ muted: settings.muted });
@@ -1585,6 +1705,7 @@ els.forgetBtn.addEventListener('click', () => {
   say('Всё, чистый лист. Будем знакомы!', 'wink');
 });
 renderSettings();
+renderLog();
 
 // ---------------- тач: тычки, свайп островка, тряска у носа ----------------
 // [A] сцена настроена на монитор (atan2(dx, 600px)) — на телефоне всё близко, усиливаем ×3

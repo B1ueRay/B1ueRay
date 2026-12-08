@@ -144,6 +144,23 @@ body {
 .zzz { font-size: 22px; color: #fff; animation: zzz 2.6s ease-out forwards; }
 @keyframes note { 0% { transform: scale(.4) rotate(-10deg); opacity: 0; } 20% { opacity: 1; } 100% { transform: translate(-20px,-110px) scale(1.2) rotate(12deg); opacity: 0; } }
 @keyframes zzz { 0% { transform: scale(.5); opacity: 0; } 20% { opacity: 1; } 100% { transform: translate(34px,-80px) scale(1.3) rotate(15deg); opacity: 0; } }
+/* маленький прозрачный чат: над строкой ввода, кликается насквозь, листается пальцем */
+.logBtn { left: calc(max(12px, env(safe-area-inset-left, 0px)) + 60px); }
+.logBtn.off { text-decoration: line-through; opacity: .7; }
+.log {
+  position: fixed; z-index: 1; left: max(12px, env(safe-area-inset-left, 0px)); right: max(12px, env(safe-area-inset-right, 0px));
+  bottom: calc(72px + env(safe-area-inset-bottom, 0px)); max-height: 26vh; overflow-y: auto; overscroll-behavior: contain;
+  display: flex; flex-direction: column; gap: 4px; padding: 8px; border-radius: 14px;
+  background: rgba(30,18,14,.34); border: 1px solid rgba(255,255,255,.2); backdrop-filter: blur(8px); -webkit-backdrop-filter: blur(8px);
+  font: 600 13px/1.35 system-ui, -apple-system, sans-serif; color: #fff6ef;
+  -webkit-mask-image: linear-gradient(to bottom, transparent 0, #000 18px); mask-image: linear-gradient(to bottom, transparent 0, #000 18px);
+}
+.log .msg { max-width: 86%; padding: 4px 9px; border-radius: 11px; overflow-wrap: anywhere; text-shadow: 0 1px 2px rgba(0,0,0,.45); }
+.log .msg.you { align-self: flex-end; background: rgba(255,255,255,.16); border-bottom-right-radius: 4px; }
+.log .msg.buddy { align-self: flex-start; background: rgba(217,119,87,.45); border-bottom-left-radius: 4px; }
+.pinRow { padding: 0 8px 8px; }
+.pinLine { display: flex; gap: 6px; align-items: center; }
+.pinLine input { flex: 1; min-width: 0; font: inherit; font-size: 16px; padding: 9px 10px; border-radius: 10px; border: 2px solid var(--line); background: #fff; color: var(--ink); }
 .toast {
   position: fixed; left: 50%; top: calc(12px + env(safe-area-inset-top, 0px)); transform: translate(-50%,-20px);
   max-width: calc(100vw - 150px); padding: 8px 12px; border-radius: 12px; background: rgba(42,23,18,.9); color: #fff3ea;
@@ -161,10 +178,17 @@ body {
 <div id="toast" class="toast" role="status"></div>
 
 <button id="voiceModeBtn" class="voiceModeBtn" type="button" aria-label="Как он говорит">бла</button>
+<button id="logBtn" class="voiceModeBtn logBtn" type="button" aria-label="Показать или спрятать чат">чат</button>
+<div id="log" class="log" aria-live="polite" hidden></div>
 <button id="menuBtn" class="menuBtn" type="button" aria-label="Меню"><svg viewBox="0 0 24 24"><circle cx="5" cy="12" r="2.2"/><circle cx="12" cy="12" r="2.2"/><circle cx="19" cy="12" r="2.2"/></svg></button>
 <div id="menu" class="menu" hidden>
   <button id="muteBtn" class="item" type="button">Без голоса</button>
   <button id="smartBtn" class="item" type="button">Режим: быстрый</button>
+  <button id="kidsBtn" class="item" type="button">Детский режим: вкл</button>
+  <div id="pinRow" class="pinRow" hidden>
+    <p id="pinHint" class="hint"></p>
+    <div class="pinLine"><input id="pinInput" type="password" inputmode="numeric" autocomplete="off" maxlength="8" placeholder="ПИН родителя"><button id="pinOk" class="item" type="button">OK</button><button id="pinSkip" class="item" type="button">Без ПИНа</button></div>
+  </div>
   <h3>Что я помню</h3>
   <ul id="memList"></ul>
   <button id="forgetBtn" class="item" type="button">Стереть память и разговор</button>

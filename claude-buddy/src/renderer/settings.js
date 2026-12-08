@@ -2,7 +2,7 @@
 const $ = (id) => document.getElementById(id);
 const FIELDS = ['model', 'effort', 'userName', 'language', 'voiceName', 'voicePitch', 'voiceRate', 'sttBaseUrl', 'sttModel', 'sleepAfterMin', 'size'];
 const PICKS = ['voiceMode']; // меняются и снаружи (кнопка «бла» в оверлее) — шлём только если тронули тут
-const CHECKS = ['muted', 'allowScreen', 'peekWhileHidden', 'freeWill', 'launchAtLogin'];
+const CHECKS = ['muted', 'allowScreen', 'peekWhileHidden', 'freeWill', 'launchAtLogin', 'kidsMode', 'showLog'];
 
 function fillVoices(selected) {
   const sel = $('voiceName');
@@ -42,6 +42,7 @@ async function load() {
   $('hk_look').value = short(cfg.hotkeys?.look);
   $('apiKeyState').textContent = cfg.has_apiKey ? 'ключ сохранён (оставь поле пустым, чтобы не менять)' : '';
   $('sttKeyState').textContent = cfg.has_sttApiKey ? 'ключ сохранён' : '';
+  $('kidsPinState').textContent = cfg.has_kidsPin ? 'ПИН задан' : 'ПИН не задан — выключить режим сможет кто угодно';
   fillVoices(cfg.voiceName);
   savedVoice = cfg.voiceName;
   outputs();
@@ -79,7 +80,24 @@ async function save() {
   if (now.hotkeys !== shown.hotkeys) patch.hotkeys = { talk: $('hk_talk').value.trim(), toggle: $('hk_toggle').value.trim(), look: $('hk_look').value.trim() };
   if ($('apiKey').value.trim()) patch.apiKey = $('apiKey').value.trim();
   if ($('sttApiKey').value.trim()) patch.sttApiKey = $('sttApiKey').value.trim();
-  await buddy.setConfig(patch);
+  if ($('kidsPin').value.trim()) {
+    if (!/^\d{4,8}$/.test($('kidsPin').value.trim())) {
+      $('saved').textContent = 'ПИН — от 4 до 8 цифр';
+      return;
+    }
+    patch.kidsPin = $('kidsPin').value.trim();
+  }
+  if ($('kidsPinCheck').value.trim()) patch.kidsPinCheck = $('kidsPinCheck').value.trim();
+  try {
+    await buddy.setConfig(patch);
+  } catch (err) {
+    // ПИН проверяет main: неверный — не сохраняем ничего
+    $('saved').textContent = /kids_pin/.test(String(err?.message)) ? 'Неверный ПИН родителя — ничего не сохранено' : `Не сохранилось: ${err?.message || err}`;
+    return;
+  } finally {
+    $('kidsPin').value = '';
+    $('kidsPinCheck').value = '';
+  }
   $('apiKey').value = '';
   $('sttApiKey').value = '';
   $('saved').textContent = 'Сохранено ✓';

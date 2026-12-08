@@ -275,6 +275,10 @@ function registerHotkeys() {
   if (failed.length) send('notice', { text: `Не смог занять горячие клавиши: ${failed.join(', ')}` });
 }
 
+function pinHash(pin) {
+  return require('crypto').createHash('sha256').update(`claude-buddy:${String(pin || '')}`).digest('hex');
+}
+
 function applyConfig(patch) {
   const prev = cfg;
   const prevSize = cfg.size;
@@ -369,9 +373,22 @@ function setupIpc() {
   ipcMain.handle('config:get', () => config.publicView(cfg));
   ipcMain.handle('config:set', (e, patch) => {
     patch = { ...(patch || {}) };
+    // детский режим: ПИН родителя проверяем здесь, а не в окне — хэш наружу не отдаём
+    const pinOk = !cfg.kidsPinHash || pinHash(patch.kidsPinCheck) === cfg.kidsPinHash;
+    const pinTouch = 'kidsPin' in patch || patch.clear_kidsPin;
+    if (cfg.kidsMode && !pinOk && ((('kidsMode' in patch) && !patch.kidsMode) || pinTouch)) {
+      throw new Error('kids_pin');
+    }
+    if (pinTouch && cfg.kidsPinHash && !pinOk) throw new Error('kids_pin');
+    if (typeof patch.kidsPin === 'string' && /^\d{4,8}$/.test(patch.kidsPin)) patch.kidsPinHash = pinHash(patch.kidsPin);
+    if (patch.clear_kidsPin) patch.kidsPinHash = '';
+    delete patch.kidsPin;
+    delete patch.kidsPinCheck;
+    delete patch.clear_kidsPin;
+    if (!trusted(e, 'settings.html')) delete patch.kidsPinHash;
     // секреты, адреса и хоткеи меняются только из окна настроек
     if (!trusted(e, 'settings.html')) {
-      const allowed = ['muted', 'voiceMode']; // voiceMode — кнопка «бла/Аа» в углу оверлея
+      const allowed = ['muted', 'voiceMode', 'showLog']; // кнопки «бла/Аа» и «чат» в углу оверлея
       Object.keys(patch).forEach((k) => {
         if (!allowed.includes(k)) delete patch[k];
       });

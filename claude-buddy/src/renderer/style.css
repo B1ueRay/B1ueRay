@@ -481,3 +481,26 @@ body.dragging * {
 .voice-mode:hover { opacity: 1; }
 .voice-mode:active { transform: scale(0.94); }
 .voice-mode[hidden], .chat.on ~ .voice-mode { display: none; }
+
+/* ---------- маленький прозрачный чат поверх экрана ---------- */
+.log-btn { left: 56px; }
+.log-btn.off { text-decoration: line-through; }
+.log {
+  position: fixed; top: 10px; left: 10px; right: 10px; z-index: 2;
+  max-height: min(34vh, 320px); overflow-y: auto; overscroll-behavior: contain;
+  display: flex; flex-direction: column; gap: 4px; padding: 8px;
+  border-radius: 14px; border: 1px solid rgba(255, 255, 255, 0.28);
+  background: rgba(30, 18, 14, 0.32); backdrop-filter: blur(8px); -webkit-backdrop-filter: blur(8px);
+  font: 500 12px/1.35 system-ui, sans-serif; color: #fff6ef;
+  pointer-events: none; /* кликается насквозь; листать — когда открыт чат (.ui) */
+  scrollbar-width: thin;
+  /* старые сообщения тают кверху */
+  mask-image: linear-gradient(to bottom, transparent 0, #000 22px);
+  -webkit-mask-image: linear-gradient(to bottom, transparent 0, #000 22px);
+}
+.log.ui { pointer-events: auto; }
+.log[hidden] { display: none; }
+.log .msg { max-width: 88%; padding: 4px 9px; border-radius: 11px; text-shadow: 0 1px 2px rgba(0, 0, 0, 0.45); overflow-wrap: anywhere; }
+.log .msg.you { align-self: flex-end; background: rgba(255, 255, 255, 0.16); border-bottom-right-radius: 4px; }
+.log .msg.buddy { align-self: flex-start; background: rgba(217, 119, 87, 0.42); border-bottom-left-radius: 4px; }
+.log-btn[hidden], .chat.on ~ .log-btn { display: none; }

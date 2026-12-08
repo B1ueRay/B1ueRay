@@ -3,6 +3,8 @@
 // История строго append-only: так не ломаются thinking-блоки и лучше работает кэш промпта.
 const AnthropicMod = require('@anthropic-ai/sdk');
 const memory = require('./memory');
+// общий с окном и мобилкой модуль (ESM): Node 22 в Electron умеет require() для .mjs
+const { KIDS_PROMPT } = require('../renderer/kids.mjs');
 
 const Anthropic = AnthropicMod.default || AnthropicMod;
 
@@ -195,6 +197,8 @@ class Brain {
       system: [
         // своя точка кэша: правка памяти не заставляет заново писать инструменты и сам промпт
         { type: 'text', text: SYSTEM_PROMPT, cache_control: { type: 'ephemeral', ttl: '1h' } },
+        // детский режим — отдельным блоком после промпта: его правила главнее и промпта, и памяти ниже
+        ...(cfg.kidsMode ? [{ type: 'text', text: KIDS_PROMPT }] : []),
         { type: 'text', text: this.memoryBlock(cfg), cache_control: { type: 'ephemeral', ttl: '1h' } },
       ],
       // авто-кэш последнего блока: старые реплики и скриншоты читаются по цене кэша

@@ -2,6 +2,7 @@
 import { BuddyScene } from './scene.js';
 import { Voice, Mic } from './voice.js';
 import { Sfx } from './sfx.js';
+import { kidsInput, kidsMask, kidsShown } from './kids.mjs';
 
 const api = window.buddy || (await import('./mock-bridge.js')).createMock();
 const $ = (id) => document.getElementById(id);
@@ -19,6 +20,8 @@ const els = {
   toast: $('toast'),
   you: $('you'),
   voiceMode: $('voiceModeBtn'),
+  log: $('log'),
+  logBtn: $('logBtn'),
   fx: $('fx'),
 };
 
@@ -48,6 +51,29 @@ els.voiceMode.addEventListener('click', async (e) => {
     say(mode === 'tts' ? 'Всё, теперь говорю словами.' : 'Бла-бла-бла! Так веселее.', mode === 'tts' ? 'smug' : 'laugh', { noNote: true });
   }
 });
+// маленький прозрачный чат поверх экрана: твои вопросы и его ответы (только эта сессия, на диск не пишем)
+const LOG_MAX = 40;
+function logChat(who, text) {
+  text = String(text || '').replace(/\s+/g, ' ').trim();
+  if (!text) return;
+  const row = document.createElement('div');
+  row.className = `msg ${who}`;
+  row.textContent = who === 'you' && cfg.kidsMode ? kidsMask(text).text : text;
+  els.log.appendChild(row);
+  while (els.log.children.length > LOG_MAX) els.log.firstElementChild.remove();
+  els.log.scrollTop = els.log.scrollHeight;
+}
+function renderLogBtn() {
+  els.logBtn.classList.toggle('off', !cfg.showLog);
+  els.logBtn.title = cfg.showLog ? 'Спрятать чат' : 'Показать чат: твои вопросы и его ответы';
+}
+renderLogBtn();
+els.logBtn.addEventListener('click', async (e) => {
+  e.stopPropagation();
+  cfg = await api.setConfig({ showLog: !cfg.showLog });
+  renderLogBtn();
+});
+
 // звуки сцены
 scene.onImpact = () => sfx.boing();
 scene.onSnap = () => sfx.tink();
@@ -102,7 +128,9 @@ function emoFx(emo) {
 // *ремарки* — только когда звёздочки стоят отдельно от слов (2*3 + 4*5 не трогаем)
 const STAGE_RE = /(^|\s)\*[^*\n]{1,60}\*(?=\s|[.,!?…]|$)/g;
 function cleanBubble(text) {
-  return text.replace(STAGE_RE, '$1').replace(/\s+/g, ' ').trim();
+  const t = text.replace(STAGE_RE, '$1').replace(/\s+/g, ' ').trim();
+  // детский режим: мат и «18+», проскочившие мимо правил, закрываем звёздочками (и в облачке, и в голосе)
+  return cfg?.kidsMode ? kidsMask(t).text : t;
 }
 // для синтезатора: ещё и символы, которые он прочитал бы вслух как мусор
 function cleanSpeech(text) {
@@ -965,6 +993,8 @@ function newReply() {
 function send(text, withScreen = false) {
   text = (text || '').trim();
   if (!text && !withScreen) return;
+  const blocked = cfg.kidsMode && text ? kidsInput(text) : null;
+  if (blocked) return kidsBlocked(text, blocked);
   endWait();
   // «мёртвый» не отвечает лёжа: любое общее дело сбрасывает серию тычков
   clearTimeout(streak.deadTimer);
@@ -977,13 +1007,39 @@ function send(text, withScreen = false) {
   if (reply && !reply.done && reply.ctx) restoreNotes(reply.ctx.consumed);
   const r = newReply();
   els.input.value = '';
-  if (text) showYou(text);
+  if (text) {
+    showYou(cfg.kidsMode ? kidsMask(text).text : text);
+    logChat('you', text);
+  } else if (withScreen) logChat('you', 'посмотри на экран');
   scene.setActivity({ thinking: true, looking: false });
   setStatus(withScreen ? 'смотрю в экран…' : 'думаю…');
   showBubble('…', { sticky: true });
   els.bubble.classList.add('thinking');
   r.ctx = contextNotes();
   api.chat(r.id, text, withScreen, r.ctx.text);
+}
+
+// детский режим: фильтр не пропустил запрос — в Claude он не уходит, бадди отвечает сам
+const KIDS_TOPIC = { help: 'ребёнку плохо или его обижают', adult: 'взрослая тема', drugs: 'наркотики', harm: 'как навредить', swear: 'грубые слова', phone: 'номер телефона' };
+function kidsBlocked(text, b) {
+  endWait();
+  clearTimeout(streak.deadTimer);
+  streak.n = 0;
+  scene.revive();
+  touch();
+  ensureShown();
+  voice.stop();
+  if (reply && !reply.done && reply.ctx) restoreNotes(reply.ctx.consumed);
+  reply = null; // идущий ответ бросаем: его события дальше не показываем
+  els.input.value = '';
+  showYou(kidsShown(text, b));
+  logChat('you', kidsShown(text, b));
+  scene.setActivity({ thinking: false, looking: false });
+  setStatus('');
+  els.bubble.classList.remove('thinking');
+  say(b.reply, b.emotion, { noNote: true });
+  logChat('buddy', b.reply);
+  note(`детский фильтр не пропустил реплику ребёнка (${KIDS_TOPIC[b.topic] || b.topic}), ты ответил заготовкой — сам эту тему не поднимай${b.topic === 'help' ? ', но если он вернётся к ней — отнесись тепло и снова посоветуй рассказать взрослому' : ''}`);
 }
 
 function showYou(text) {
@@ -1141,6 +1197,7 @@ api.onChatEvent((ev) => {
         setStatus('');
         els.bubble.classList.remove('thinking');
         say('Не, вот на это я отвечать не буду. Давай что-нибудь другое?', 'embarrassed', { noNote: true });
+        logChat('buddy', 'Не, вот на это я отвечать не буду. Давай что-нибудь другое?');
         note('на прошлый вопрос ответа не было (отказ) — сам не поднимай эту тему');
         break;
       }
@@ -1148,6 +1205,7 @@ api.onChatEvent((ev) => {
       if (r.pos < r.raw.length) pushText(r, r.raw.slice(r.pos));
       flushSentence(r);
       if (r.segs.length) renderReplyBubble(r);
+      logChat('buddy', r.segs.join(' '));
       scene.setActivity({ thinking: false, looking: false });
       setStatus('');
       els.bubble.classList.remove('thinking');
@@ -1253,6 +1311,7 @@ function openChat() {
   state.chatOpen = true;
   answerStarts(); // [16] спросил по памяти — открыл чат: «о!»
   els.chat.classList.add('on');
+  els.log.classList.add('ui'); // пока чат открыт — лог можно листать; в остальное время он прозрачен для кликов
   api.requestFocus();
   setTimeout(() => els.input.focus(), 30);
   touch();
@@ -1261,6 +1320,7 @@ function closeChat() {
   const wasOpen = state.chatOpen;
   state.chatOpen = false;
   els.chat.classList.remove('on');
+  els.log.classList.remove('ui');
   els.input.blur();
   if (wasOpen) api.releaseFocus?.(); // клавиатуру — обратно твоему окну
 }
@@ -1828,6 +1888,7 @@ api.onConfig((c) => {
   voice.configure(c);
   sfx.setMuted(c.muted);
   renderVoiceMode();
+  renderLogBtn();
   // только что вставили ключ — он "оживает" и коротко рассказывает, что умеет
   if (gotKey && state.visible) {
     whenFree(async () => {
@@ -2043,6 +2104,9 @@ function positionBubble() {
   // кнопка «бла/Аа» — только пока он на месте (спрятан — в углу пусто)
   const vmHidden = !state.visible;
   if (els.voiceMode.hidden !== vmHidden) els.voiceMode.hidden = vmHidden;
+  if (els.logBtn.hidden !== vmHidden) els.logBtn.hidden = vmHidden;
+  const logHidden = vmHidden || !cfg.showLog || !els.log.firstElementChild;
+  if (els.log.hidden !== logHidden) els.log.hidden = logHidden;
   const h = scene.headScreen();
   const show = h.visible && (state.visible || scene.mode === 'peeking' || scene.mode === 'hanging' || scene.mode === 'descending');
   els.bubble.classList.toggle('hidden', !show);
@@ -2054,7 +2118,9 @@ function positionBubble() {
   // облачко не уезжает за верх экрана: ограничиваем высоту и показываем хвост текста
   const t = els.bubbleText;
   const lh = parseFloat(getComputedStyle(t).lineHeight) || 20;
-  const avail = Math.max(40, Math.min(window.innerHeight * 0.46, h.y - 16) - 30);
+  // облачко не залезает на чат-лог сверху
+  const logBottom = els.log.hidden ? 0 : els.log.offsetTop + els.log.offsetHeight + 8;
+  const avail = Math.max(40, Math.min(window.innerHeight * 0.46, h.y - 16 - logBottom) - 30);
   // голова качается при речи примерно на строку — берём место по самой высокой точке качания:
   // сжимаемся сразу, а растём медленно (за несколько секунд), чтобы высота облачка не прыгала
   // пока облачко скрыто — подстраиваемся мгновенно; медленный рост — только когда оно на экране

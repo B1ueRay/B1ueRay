@@ -6,7 +6,8 @@ export function createMock() {
   const cfg = {
     has_apiKey: true, has_sttApiKey: false, sttReady: false, muted: true, model: 'claude-opus-5-5', effort: 'low',
     language: 'ru', voicePitch: 1.3, voiceRate: 1.08, voiceVolume: 1, allowScreen: true, peekWhileHidden: true, freeWill: true,
-    sleepAfterMin: 5, size: 1, userName: '', hotkeys: {},
+    sleepAfterMin: 5, size: 1, userName: '', hotkeys: {}, kidsMode: false, showLog: true,
+    ...(window.__mockCfg || {}), // для тестов: детский режим и прочее до старта
   };
   const replies = [
     '[happy] Привет! Я тут, на своём грибе. [wink] Удобно, кстати.',
@@ -53,7 +54,8 @@ export function createMock() {
     transcribe: async () => ({ ok: false, code: 'stt_not_configured', message: 'превью' }),
     chat: (id, _text, withScreen, notes) => {
       window.__mockLastNotes = notes; // для тестов: что ушло в [контекст, не зачитывай: …]
-      const text = withScreen ? '[surprised] Ого, сколько окон! [laugh] Вкладок больше, чем у меня мыслей.' : replies[n++ % replies.length];
+      window.__mockChats = (window.__mockChats || 0) + 1; // для тестов: сколько ушло «в Claude»
+      const text = window.__mockReply ? window.__mockReply : withScreen ? '[surprised] Ого, сколько окон! [laugh] Вкладок больше, чем у меня мыслей.' : replies[n++ % replies.length];
       const chunks = text.match(/.{1,6}/gs);
       let i = 0;
       if (withScreen) emit('chat', { id, type: 'tool', name: 'look_at_screen', input: {} });
