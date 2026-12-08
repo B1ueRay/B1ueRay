@@ -1,6 +1,7 @@
 /* global buddy */
 const $ = (id) => document.getElementById(id);
 const FIELDS = ['model', 'effort', 'userName', 'language', 'voiceName', 'voicePitch', 'voiceRate', 'sttBaseUrl', 'sttModel', 'sleepAfterMin', 'size'];
+const PICKS = ['voiceMode']; // меняются и снаружи (кнопка «бла» в оверлее) — шлём только если тронули тут
 const CHECKS = ['muted', 'allowScreen', 'peekWhileHidden', 'freeWill', 'launchAtLogin'];
 
 function fillVoices(selected) {
@@ -28,7 +29,7 @@ speechSynthesis.addEventListener('voiceschanged', () => fillVoices($('voiceName'
 
 async function load() {
   const cfg = await buddy.getConfig();
-  FIELDS.forEach((f) => {
+  [...FIELDS, ...PICKS].forEach((f) => {
     if ($(f) && cfg[f] !== undefined) $(f).value = cfg[f];
   });
   CHECKS.forEach((f) => {
@@ -52,6 +53,9 @@ function formState() {
   CHECKS.forEach((f) => {
     st[f] = $(f).checked;
   });
+  PICKS.forEach((f) => {
+    st[f] = $(f).value;
+  });
   st.hotkeys = JSON.stringify([$('hk_talk').value.trim(), $('hk_toggle').value.trim(), $('hk_look').value.trim()]);
   return st;
 }
@@ -65,6 +69,9 @@ async function save() {
   const now = formState();
   CHECKS.forEach((f) => {
     if (now[f] !== shown[f]) patch[f] = $(f).checked;
+  });
+  PICKS.forEach((f) => {
+    if (now[f] !== shown[f]) patch[f] = now[f];
   });
   ['voicePitch', 'voiceRate', 'sleepAfterMin', 'size'].forEach((f) => {
     patch[f] = Number(patch[f]);

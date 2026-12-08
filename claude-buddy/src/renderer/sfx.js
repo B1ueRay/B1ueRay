@@ -162,4 +162,55 @@ export class Sfx {
     src.start(t0);
     src.stop(t0 + sec + 0.05);
   }
+
+  // один слог «бла-бла»: мягкий писк с лёгким подъёмом высоты в начале — мультяшно, не робот
+  blipVoice(freq, dur, offset = 0, vol = 1) {
+    if (!this.ready()) return false;
+    const ctx = this.ctx;
+    const t = ctx.currentTime + offset;
+    const end = t + dur;
+    const o1 = ctx.createOscillator();
+    const o2 = ctx.createOscillator();
+    o1.type = 'triangle';
+    o2.type = 'square';
+    o1.frequency.setValueAtTime(freq * 1.08, t);
+    o1.frequency.exponentialRampToValueAtTime(freq, t + dur * 0.5);
+    o2.frequency.setValueAtTime(freq * 1.08, t);
+    o2.frequency.exponentialRampToValueAtTime(freq, t + dur * 0.5);
+    const mix = ctx.createGain();
+    mix.gain.value = 0.25; // чуть «квадрата» для разборчивости
+    const lp = ctx.createBiquadFilter();
+    lp.type = 'lowpass';
+    lp.frequency.value = Math.min(6000, freq * 5);
+    const env = ctx.createGain();
+    const peak = 0.16 * vol;
+    env.gain.setValueAtTime(0.0001, t);
+    env.gain.exponentialRampToValueAtTime(peak, t + 0.008);
+    env.gain.setValueAtTime(peak, t + dur * 0.55);
+    env.gain.exponentialRampToValueAtTime(0.0001, end);
+    o1.connect(lp);
+    o2.connect(mix).connect(lp);
+    // свой мини-канал: hushVoice() рвёт его, и уже запланированные слоги не доигрывают после «стоп»
+    if (!this.voiceBus) {
+      this.voiceBus = ctx.createGain();
+      this.voiceBus.connect(this.master);
+    }
+    lp.connect(env).connect(this.voiceBus);
+    o1.start(t);
+    o2.start(t);
+    o1.stop(end + 0.02);
+    o2.stop(end + 0.02);
+    return true;
+  }
+
+  hushVoice() {
+    if (!this.voiceBus) return;
+    try {
+      this.voiceBus.gain.setValueAtTime(0, this.ctx.currentTime);
+      this.voiceBus.disconnect();
+    } catch {
+      /* контекст уже закрыт */
+    }
+    this.voiceBus = null;
+  }
 }

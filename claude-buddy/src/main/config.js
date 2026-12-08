@@ -14,6 +14,7 @@ const DEFAULTS = {
   // голос
   muted: false,
   voiceName: '',
+  voiceMode: 'babble', // 'babble' — «бла-бла» писками, 'tts' — голос системы
   voicePitch: 1.3,
   voiceRate: 1.08,
   voiceVolume: 1,
@@ -111,6 +112,7 @@ function merge(current, patch) {
     delete next[`clear_${k}`];
   }
   next.size = Math.min(1.6, Math.max(0.6, Number(next.size) || 1));
+  next.voiceMode = next.voiceMode === 'tts' ? 'tts' : 'babble';
   next.voicePitch = Math.min(2, Math.max(0.1, Number(next.voicePitch) || 1));
   next.voiceRate = Math.min(2, Math.max(0.5, Number(next.voiceRate) || 1));
   next.sleepAfterMin = Math.max(0, Number(next.sleepAfterMin) || 0);

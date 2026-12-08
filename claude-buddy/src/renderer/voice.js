@@ -55,11 +55,52 @@ function pauseAfter(text, emotion) {
   return emotion === 'sleepy' || emotion === 'sad' ? ms * 1.5 : ms;
 }
 
+// ---------- «бла-бла»: мультяшная речь слогами вместо синтезатора ----------
+// semi — сдвиг высоты в полутонах, speed — темп, vol — громкость
+const BABBLE = {
+  neutral: { semi: 0, speed: 1, vol: 1 },
+  happy: { semi: 2, speed: 1.05, vol: 1 },
+  laugh: { semi: 4, speed: 1.2, vol: 1 },
+  surprised: { semi: 5, speed: 1, vol: 1 },
+  sad: { semi: -4, speed: 0.8, vol: 0.75 },
+  angry: { semi: -2, speed: 1.2, vol: 1.1 },
+  thinking: { semi: -1, speed: 0.85, vol: 0.85 },
+  love: { semi: 2, speed: 0.9, vol: 0.85 },
+  smug: { semi: -1, speed: 0.9, vol: 1 },
+  sleepy: { semi: -5, speed: 0.7, vol: 0.6 },
+  scared: { semi: 5, speed: 1.25, vol: 0.9 },
+  embarrassed: { semi: 2, speed: 1, vol: 0.7 },
+  wink: { semi: 2, speed: 1, vol: 1 },
+};
+// гласная задаёт «цвет» слога: а/о повыше и шире рот, у/ы пониже
+const VOWEL_SEMI = { а: 1, я: 2, a: 1, о: 0, ё: 1, o: 0, у: -2, ю: -1, u: -2, э: 1, е: 2, e: 2, и: 3, ы: -1, i: 3, y: 1 };
+function syllables(text) {
+  const out = [];
+  const words = text.match(/[\p{L}\p{N}'-]+|[,;:—–]/gu) || [];
+  for (const w of words) {
+    if (/^[,;:—–]$/.test(w)) {
+      if (out.length) out[out.length - 1].gap += 0.12; // запятая — короткая пауза
+      continue;
+    }
+    const before = out.length;
+    for (const ch of w.toLowerCase()) {
+      if (VOWEL_OPEN[ch]) out.push({ open: VOWEL_OPEN[ch][0], round: VOWEL_OPEN[ch][1], semi: VOWEL_SEMI[ch] || 0, gap: 0 });
+    }
+    // слово без гласных (цифры, «хм», «пф») — один слог
+    if (out.length === before) out.push({ open: 0.35, round: 0, semi: 0, gap: 0 });
+    out[out.length - 1].gap += 0.05; // между словами
+  }
+  return out;
+}
+
 export class Voice {
   constructor() {
     this.synth = window.speechSynthesis || null;
     this.voices = [];
-    this.cfg = { muted: false, voiceName: '', voicePitch: 1.3, voiceRate: 1.08, voiceVolume: 1, language: 'ru' };
+    // mode: 'babble' — «бла-бла» писками (по умолчанию), 'tts' — настоящий голос системы
+    this.cfg = { muted: false, mode: 'babble', voiceName: '', voicePitch: 1.3, voiceRate: 1.08, voiceVolume: 1, language: 'ru' };
+    this.babbler = null; // (freq, dur, offsetSec, vol) => boolean — ставит один писк в WebAudio (см. Sfx.blipVoice)
+    this.hush = null; // () => void — глушит уже запланированные писки (см. Sfx.hushVoice)
     this.queue = [];
     this.busy = false;
     this.speaking = false;
@@ -84,6 +125,7 @@ export class Voice {
 
   configure(cfg) {
     Object.assign(this.cfg, cfg);
+    if (cfg.voiceMode === 'babble' || cfg.voiceMode === 'tts') this.cfg.mode = cfg.voiceMode; // имя поля в настройках компа
   }
 
   pickVoice(text = '') {
@@ -131,6 +173,7 @@ export class Voice {
       c.done?.();
     }
     if (this.synth) this.synth.cancel();
+    this.hush?.();
     this.busy = false;
     this.speaking = false;
     this.timeline = [];
@@ -169,6 +212,11 @@ export class Voice {
         if (gen === this.gen) this.next();
       }, item.micro ? 60 : pauseAfter(text, item.emotion));
     };
+
+    if (this.cfg.mode === 'babble' && !this.cfg.muted && text) {
+      this.babble(item, text, finish);
+      return;
+    }
 
     const voice = this.pickVoice(text);
     const estimate = 0.4 + text.length * 0.075;
@@ -245,6 +293,49 @@ export class Voice {
       this.safety = setTimeout(finish, Math.min(12, estimate * 0.85) * 1000);
     }, 2000);
     this.synth.speak(u);
+  }
+
+  // «бла-бла»: на каждый слог — короткий писк нужной высоты и открытие рта в такт
+  babble(item, text, finish) {
+    const P = BABBLE[item.emotion] || BABBLE.neutral;
+    let syl = syllables(text);
+    const micro = item.micro;
+    let per = (micro ? 0.06 : 0.085) / P.speed / Math.max(0.6, Math.min(1.6, this.cfg.voiceRate || 1));
+    // очень длинная фраза — тараторит, но не дольше ~9 с
+    if (syl.length * per > 9) per = 9 / syl.length;
+    if (syl.length > 140) syl = syl.slice(0, 140);
+    const base = (micro ? 620 : 300) * 2 ** (((this.cfg.voicePitch || 1.3) - 1.3) * 1.5);
+    const vol = Math.min(1.2, (this.cfg.voiceVolume ?? 1) * P.vol) * (micro ? 0.8 : 1);
+    const q = /\?["»)]?$/.test(text);
+    const ex = /!["»)]?$/.test(text);
+    const now = performance.now() / 1000;
+    const g = 0.55 + 0.45 * Math.min(1, P.vol);
+    this.timeline = [];
+    let off = 0.03;
+    syl.forEach((s, i) => {
+      const last = syl.length - 1 - i; // сколько слогов до конца
+      // интонация: вопрос — вверх в конце, восклицание — выше в начале, точка — чуть вниз
+      let into = 0;
+      if (q && last < 3) into = (3 - last) * 1.6;
+      else if (ex && i < 3) into = 2;
+      else if (!q && last === 0) into = -2;
+      const semi = P.semi + s.semi * 0.6 + into + (Math.random() * 3 - 1.5);
+      const dur = per * (0.75 + Math.random() * 0.3);
+      this.babbler?.(base * 2 ** (semi / 12), dur, off, vol);
+      this.timeline.push({ t: now + off, open: Math.min(1, s.open * g + 0.1), round: s.round });
+      this.timeline.push({ t: now + off + dur * 0.7, open: 0.06, round: 0 });
+      off += per + s.gap;
+    });
+    this.mouthGain = P.vol;
+    this.speaking = true;
+    this.gotBoundary = true; // рот ведёт таймлайн слогов, без «немой» болтанки
+    this.uttStart = now;
+    this.fakeUntil = 0;
+    // лепет быстрее речи, а облачко-караоке листается по фразам — держим паузу, чтобы успели прочитать
+    const hold = micro ? 0 : Math.min(9, 0.3 + text.length * 0.05);
+    const gen = this.gen;
+    clearTimeout(this.safety);
+    this.safety = setTimeout(() => gen === this.gen && finish(), (Math.max(off, hold) + 0.05) * 1000);
   }
 
   // вызывается каждый кадр: считаем открытие рта

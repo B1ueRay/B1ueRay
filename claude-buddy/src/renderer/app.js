@@ -18,6 +18,7 @@ const els = {
   menu: $('menu'),
   toast: $('toast'),
   you: $('you'),
+  voiceMode: $('voiceModeBtn'),
   fx: $('fx'),
 };
 
@@ -28,6 +29,25 @@ let cfg = await api.getConfig();
 voice.configure(cfg);
 const sfx = new Sfx();
 sfx.setMuted(cfg.muted);
+voice.babbler = (freq, dur, off, vol) => sfx.blipVoice(freq, dur, off, vol); // «бла-бла» звучит через общий WebAudio
+voice.hush = () => sfx.hushVoice();
+// прозрачная кнопка в уголке: «бла-бла» писками ↔ настоящий голос
+function renderVoiceMode() {
+  const tts = cfg.voiceMode === 'tts';
+  els.voiceMode.textContent = tts ? 'Аа' : 'бла';
+  els.voiceMode.title = tts ? 'Говорит словами. Нажми — будет «бла-бла»' : 'Говорит «бла-бла». Нажми — будет словами';
+}
+renderVoiceMode();
+els.voiceMode.addEventListener('click', async (e) => {
+  e.stopPropagation();
+  const mode = cfg.voiceMode === 'tts' ? 'babble' : 'tts';
+  cfg = await api.setConfig({ voiceMode: mode });
+  voice.configure(cfg);
+  renderVoiceMode();
+  if (state.visible && !state.seq && !(reply && !reply.done)) {
+    say(mode === 'tts' ? 'Всё, теперь говорю словами.' : 'Бла-бла-бла! Так веселее.', mode === 'tts' ? 'smug' : 'laugh', { noNote: true });
+  }
+});
 // звуки сцены
 scene.onImpact = () => sfx.boing();
 scene.onSnap = () => sfx.tink();
@@ -1807,6 +1827,7 @@ api.onConfig((c) => {
   cfg = c;
   voice.configure(c);
   sfx.setMuted(c.muted);
+  renderVoiceMode();
   // только что вставили ключ — он "оживает" и коротко рассказывает, что умеет
   if (gotKey && state.visible) {
     whenFree(async () => {
@@ -2019,6 +2040,9 @@ function bubbleIdle() {
   return false;
 }
 function positionBubble() {
+  // кнопка «бла/Аа» — только пока он на месте (спрятан — в углу пусто)
+  const vmHidden = !state.visible;
+  if (els.voiceMode.hidden !== vmHidden) els.voiceMode.hidden = vmHidden;
   const h = scene.headScreen();
   const show = h.visible && (state.visible || scene.mode === 'peeking' || scene.mode === 'hanging' || scene.mode === 'descending');
   els.bubble.classList.toggle('hidden', !show);

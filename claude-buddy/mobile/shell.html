@@ -109,6 +109,11 @@ body {
   display: grid; place-items: center; cursor: pointer;
 }
 .menuBtn svg { width: 22px; height: 22px; fill: currentColor; }
+.voiceModeBtn {
+  position: fixed; top: calc(10px + env(safe-area-inset-top, 0px)); left: max(12px, env(safe-area-inset-left, 0px)); z-index: 2;
+  min-width: 48px; height: 42px; padding: 0 12px; border-radius: 21px; border: 0; background: rgba(255,250,245,.14); color: #ffe9dc;
+  font: 700 15px/1 system-ui, -apple-system, sans-serif; letter-spacing: .02em; cursor: pointer;
+}
 .menu {
   position: fixed; top: calc(58px + env(safe-area-inset-top, 0px)); right: max(12px, env(safe-area-inset-right, 0px));
   width: min(320px, calc(100vw - 24px)); max-height: 70vh; overflow: auto;
@@ -155,6 +160,7 @@ body {
 <div id="fx"></div>
 <div id="toast" class="toast" role="status"></div>
 
+<button id="voiceModeBtn" class="voiceModeBtn" type="button" aria-label="Как он говорит">бла</button>
 <button id="menuBtn" class="menuBtn" type="button" aria-label="Меню"><svg viewBox="0 0 24 24"><circle cx="5" cy="12" r="2.2"/><circle cx="12" cy="12" r="2.2"/><circle cx="19" cy="12" r="2.2"/></svg></button>
 <div id="menu" class="menu" hidden>
   <button id="muteBtn" class="item" type="button">Без голоса</button>

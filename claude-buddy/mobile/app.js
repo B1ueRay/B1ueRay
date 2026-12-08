@@ -8,7 +8,7 @@ const $ = (id) => document.getElementById(id);
 const els = {
   canvas: $('scene'), bubble: $('bubble'), bubbleText: $('bubbleText'), status: $('status'),
   fx: $('fx'), toast: $('toast'), form: $('chat'), input: $('chatInput'), send: $('sendBtn'),
-  photo: $('photoInput'), photoBtn: $('photoBtn'), preview: $('photoPreview'), menuBtn: $('menuBtn'),
+  photo: $('photoInput'), photoBtn: $('photoBtn'), preview: $('photoPreview'), menuBtn: $('menuBtn'), voiceModeBtn: $('voiceModeBtn'),
   menu: $('menu'), muteBtn: $('muteBtn'), smartBtn: $('smartBtn'), forgetBtn: $('forgetBtn'), memList: $('memList'),
 };
 
@@ -26,7 +26,9 @@ scene.resize();
 const voice = new Voice();
 const sfx = new Sfx();
 const settings = loadSettings();
-voice.configure({ muted: settings.muted, voicePitch: 1.25, voiceRate: 1.0, language: 'ru' });
+voice.configure({ muted: settings.muted, voiceMode: settings.voiceMode, voicePitch: 1.25, voiceRate: 1.0, language: 'ru' });
+voice.babbler = (freq, dur, off, vol) => sfx.blipVoice(freq, dur, off, vol);
+voice.hush = () => sfx.hushVoice();
 sfx.setMuted(settings.muted);
 let unlocked = false; // звук на iOS — только после первого касания
 const SOUND_HINT = '🔊 тапни меня — включу голос';
@@ -49,9 +51,11 @@ for (const ev of ['pointerdown', 'touchend', 'click', 'keydown']) document.addEv
 
 function loadSettings() {
   try {
-    return { muted: false, smart: false, ...JSON.parse(localStorage.getItem('buddy.settings') || '{}') };
+    const s = { muted: false, smart: false, ...JSON.parse(localStorage.getItem('buddy.settings') || '{}') };
+    s.voiceMode = s.voiceMode === 'tts' ? 'tts' : 'babble';
+    return s;
   } catch {
-    return { muted: false, smart: false };
+    return { muted: false, smart: false, voiceMode: 'babble' };
   }
 }
 function saveSettings() {
@@ -1511,6 +1515,24 @@ els.muteBtn.addEventListener('click', () => {
   if (settings.muted) voice.stop();
   saveSettings();
   renderSettings();
+});
+function renderVoiceMode() {
+  const tts = settings.voiceMode === 'tts';
+  els.voiceModeBtn.textContent = tts ? 'Аа' : 'бла';
+  els.voiceModeBtn.setAttribute('aria-label', tts ? 'Говорит словами — переключить на бла-бла' : 'Говорит бла-бла — переключить на слова');
+}
+renderVoiceMode();
+els.voiceModeBtn.addEventListener('click', () => {
+  unlockAudio();
+  settings.voiceMode = settings.voiceMode === 'tts' ? 'babble' : 'tts';
+  voice.configure({ voiceMode: settings.voiceMode });
+  saveSettings();
+  renderVoiceMode();
+  touch();
+  if (!state.busy && !state.seq) {
+    if (settings.voiceMode === 'tts') say('Всё, теперь говорю словами.', 'smug', { noNote: true });
+    else say('Бла-бла-бла! Так веселее.', 'laugh', { noNote: true });
+  }
 });
 els.smartBtn.addEventListener('click', () => {
   settings.smart = !settings.smart;
