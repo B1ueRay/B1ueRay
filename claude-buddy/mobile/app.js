@@ -348,6 +348,7 @@ const EMOTE = {
 let lastVoiceEmo = '';
 let lastEmoteAt = 0;
 voice.onSentenceStart = (item) => {
+  explainerOnSentence(item.r);
   if (item.emotion) {
     scene.setEmotion(item.emotion, 6);
     emoFx(item.emotion);
@@ -1133,7 +1134,7 @@ function flushSentence(r) {
 }
 function enqueue(r, t) {
   const c = cleanSpeech(t);
-  if (c) voice.enqueue({ text: c, emotion: r.emotion });
+  if (c) voice.enqueue({ text: c, emotion: r.emotion, r });
 }
 
 let memEpoch = 0; // растёт при «стереть всё»: инструменты из старого запроса уже ничего не запишут
@@ -1377,7 +1378,24 @@ function renderLog() {
   els.logBtn.classList.toggle('off', !settings.showLog);
 }
 // объяснялка: окошко-шторка с 3D-сценкой над строкой ввода (рисует Claude через show_explainer)
-const explainer = new Explainer($('explainer'), { onClose: () => { layoutExplainer(); renderLog(); touch(); } });
+const GLANCE_Y = -0.6; // шторка ниже головы
+const explainer = new Explainer($('explainer'), { onClose: () => { layoutExplainer(); renderLog(); touch(); scene.setEmotion('wink', 1.5); }, onStep: (i, n) => onExplainerStep(i, n) });
+// шаг объяснялки: колобок бросает взгляд на окошко; когда он молчит (листают кнопками или по таймеру) — ещё и рожица под шаг
+const STEP_EMO = (i, n) => (i === 0 ? 'thinking' : i === n - 1 ? 'smug' : i % 2 ? 'surprised' : 'happy');
+function onExplainerStep(i, n) {
+  scene.glance = { x: 0, y: GLANCE_Y, until: scene.time + 1.6 };
+  scene.nextGlance = scene.time + 3;
+  if (i > 0 && !voice.active) {
+    scene.setEmotion(STEP_EMO(i, n), 2.5);
+    if (i === n - 1) sfx.tink?.();
+  }
+}
+// шаги идут в такт речи: каждое новое предложение того же ответа — следующий шаг (таймер остаётся запасным)
+function explainerOnSentence(r) {
+  if (!explainer.open || explainer.manual || !r || r !== explainer.r) return;
+  if (explainer.heard++ > 0 && explainer.step < explainer.spec.steps.length - 1) explainer.go(explainer.step + 1);
+}
+
 function layoutExplainer() {
   document.body.classList.toggle('explaining', explainer.open);
   scene.resize();
@@ -1391,6 +1409,8 @@ function explainerTool(r) {
       if (!settings.explainers) throw new Error('пользователь выключил объяснялки — объясни словами');
       if (reply !== r) throw new Error('ответ уже отменён');
       const spec = explainerSpec(input, settings.kids ? (t) => kidsMask(t).text : undefined);
+      explainer.r = r;
+      explainer.heard = 0;
       explainer.show(spec);
       layoutExplainer();
       renderLog();

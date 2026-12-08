@@ -70,9 +70,28 @@ function renderLogBtn() {
 }
 renderLogBtn();
 // объяснялка: окошко с 3D-сценкой, которое рисует Claude (show_explainer); пока оно открыто — чат-лог под ним спрятан
-const explainer = new Explainer($('explainer'), { onClose: () => touch() });
+const GLANCE_Y = 0.8; // окошко сверху
+const explainer = new Explainer($('explainer'), { onClose: () => { touch(); scene.setEmotion('wink', 1.5); }, onStep: (i, n) => onExplainerStep(i, n) });
+// шаг объяснялки: колобок бросает взгляд на окошко; когда он молчит (листают кнопками или по таймеру) — ещё и рожица под шаг
+const STEP_EMO = (i, n) => (i === 0 ? 'thinking' : i === n - 1 ? 'smug' : i % 2 ? 'surprised' : 'happy');
+function onExplainerStep(i, n) {
+  scene.glance = { x: 0, y: GLANCE_Y, until: scene.time + 1.6 };
+  scene.nextGlance = scene.time + 3;
+  if (i > 0 && !voice.active) {
+    scene.setEmotion(STEP_EMO(i, n), 2.5);
+    if (i === n - 1) sfx.tink?.();
+  }
+}
+// шаги идут в такт речи: каждое новое предложение того же ответа — следующий шаг (таймер остаётся запасным)
+function explainerOnSentence(r) {
+  if (!explainer.open || explainer.manual || !r || r !== explainer.r) return;
+  if (explainer.heard++ > 0 && explainer.step < explainer.spec.steps.length - 1) explainer.go(explainer.step + 1);
+}
+
 function showExplainer(spec) {
   if (cfg.explainers === false) return;
+  explainer.r = reply;
+  explainer.heard = 0;
   explainer.show(spec);
   logChat('buddy', `📺 ${spec.title}`);
   sfx.tink?.();
@@ -472,6 +491,7 @@ const EMOTE = {
 let lastVoiceEmo = '';
 let lastEmoteAt = 0;
 voice.onSentenceStart = (item) => {
+  explainerOnSentence(item.r);
   if (item.r && item.r === karaoke.r) {
     karaoke.cur = item.seg;
     markSeg();

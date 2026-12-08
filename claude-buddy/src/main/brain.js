@@ -95,7 +95,7 @@ const TOOLS = [
     },
   },
   // объяснялка: окошко с 3D-сценкой и подписями по шагам (рисует окно, тут только проверка)
-  { name: EXPLAINER_NAME, description: EXPLAINER_DESC, input_schema: EXPLAINER_SCHEMA },
+  { name: EXPLAINER_NAME, description: EXPLAINER_DESC, eager_input_streaming: true, input_schema: EXPLAINER_SCHEMA },
 ];
 
 // Модели, у которых есть серверный refusal-fallback (fallbacks: "default").

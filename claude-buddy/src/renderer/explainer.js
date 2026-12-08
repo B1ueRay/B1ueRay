@@ -349,7 +349,7 @@ export class Explainer {
     this.focusId = st.focus;
     if (st.focus) this.byId.get(st.focus).userData.pop = 1;
     this.fit(snap);
-    this.onStep?.(this.step, st.text);
+    this.onStep?.(this.step, n);
   }
 
   // камера: по центру видимых объектов (или фокуса) и так, чтобы всё влезло
