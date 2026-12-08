@@ -214,7 +214,7 @@ function buildObject(o, i) {
 
 function disposeTree(root) {
   root.traverse((n) => {
-    n.geometry?.dispose?.();
+    if (!n.isSprite) n.geometry?.dispose?.(); // у спрайтов геометрия общая на весь three.js — её не трогаем
     const m = n.material;
     if (m) {
       if (m.map && m.map !== glowTex) m.map.dispose();
@@ -268,6 +268,7 @@ export class Explainer {
     };
     c.addEventListener('pointerup', up);
     c.addEventListener('pointercancel', up);
+    c.addEventListener('lostpointercapture', up);
   }
 
   ensureRenderer() {
@@ -306,6 +307,10 @@ export class Explainer {
     this.userYaw = 0;
     this.pitch = 0.42;
     this.t = 0;
+    this.swayT = 0;
+    this.drag = null;
+    clearTimeout(this.closeTimer);
+    this.closingUntil = 0;
     this.root.classList.remove('closing');
     this.root.hidden = false;
     this.open = true;
@@ -323,6 +328,7 @@ export class Explainer {
     if (byUser) this.manual = true;
     const st = this.spec.steps[this.step];
     const vis = st.show ? new Set(st.show) : null;
+    if (vis && st.focus) vis.add(st.focus); // камера не должна смотреть в пустоту
     // объект на орбите тянет за собой центр — его тоже показываем
     if (vis) for (const id of [...vis]) {
       const o = this.byId.get(id)?.userData.o;
@@ -414,7 +420,8 @@ export class Explainer {
     this.center.lerp(this.centerTo, 1 - Math.exp(-dt * 3));
     this.dist += (this.distTo - this.dist) * (1 - Math.exp(-dt * 3));
     // лёгкое покачивание, чтобы было видно, что это 3D; тянешь пальцем — крутишь сам
-    this.yaw = this.userYaw + (this.manual && this.drag ? 0 : Math.sin(this.t * 0.35) * 0.45);
+    if (!this.drag) this.swayT += dt; // пока держишь — покачивание замирает, а не обнуляется (без рывка)
+    this.yaw = this.userYaw + Math.sin(this.swayT * 0.35) * 0.45;
     const cp = Math.cos(this.pitch);
     this.camera.position.set(
       this.center.x + Math.sin(this.yaw) * cp * this.dist,
@@ -468,7 +475,8 @@ export class Explainer {
     this.open = false;
     this.root.classList.add('closing');
     this.closingUntil = performance.now() + 240;
-    setTimeout(() => {
+    clearTimeout(this.closeTimer);
+    this.closeTimer = setTimeout(() => {
       this.closingUntil = 0;
       if (this.open) return; // успели открыть заново
       this.root.hidden = true;

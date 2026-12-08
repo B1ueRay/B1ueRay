@@ -8,7 +8,7 @@ export const EXPLAINER_DESC =
   '(почему день и ночь, как растёт растение, из чего атом, как летает самолёт, круговорот воды, дроби на пицце). ' +
   'Вызывай, когда вопрос «почему/как/что такое» про мир, природу, науку, технику или учёбу и картинка реально поможет; ' +
   'не для болтовни и не для каждого ответа. Объекты — простые фигуры и эмодзи-картинки (🌍 🌱 ✈️ 🐝 💧), ' +
-  'координаты в пределах −5…5, y — вверх. Шаги — 2–5 коротких подписей, каждая показывает нужные объекты. ' +
+  'координаты в пределах −5…5, y — вверх, камера смотрит спереди (с +z) чуть сверху. Орбиты не замыкай в круг. Шаги — 2–5 коротких подписей, каждая показывает нужные объекты. ' +
   'Говори как обычно: окошко дополняет ответ, а не заменяет его.';
 
 const VEC = { type: 'array', items: { type: 'number' }, minItems: 3, maxItems: 3 };
@@ -26,7 +26,7 @@ export const EXPLAINER_SCHEMA = {
           id: { type: 'string', description: 'Короткое имя: sun, earth, seed…' },
           kind: { type: 'string', enum: ['sphere', 'box', 'cylinder', 'cone', 'torus', 'ring', 'emoji', 'text', 'arrow'] },
           color: { type: 'string', description: 'CSS-цвет: #ffcc33 или red.' },
-          size: { type: 'number', description: '0.2–4, по умолчанию 1.' },
+          size: { type: 'number', description: '0.2–4, по умолчанию 1 (≈ диаметр). Для ring — радиус кольца: ставь равным orbit.radius, чтобы нарисовать орбиту.' },
           pos: { ...VEC, description: '[x, y, z]' },
           to: { ...VEC, description: 'Только для arrow: куда указывает стрелка.' },
           emoji: { type: 'string', description: 'Для kind=emoji: один эмодзи-картинка.' },
@@ -36,7 +36,7 @@ export const EXPLAINER_SCHEMA = {
           orbit: {
             type: 'object',
             description: 'Летать по кругу вокруг другого объекта.',
-            properties: { around: { type: 'string' }, radius: { type: 'number' }, speed: { type: 'number', description: 'оборотов в секунду' } },
+            properties: { around: { type: 'string' }, radius: { type: 'number', description: '0.3–6' }, speed: { type: 'number', description: 'оборотов в секунду, −1…1, обычно 0.1–0.3' } },
             required: ['around'],
           },
           bounce: { type: 'number', description: 'Подпрыгивать, высота 0–2.' },
@@ -93,7 +93,8 @@ export function explainerSpec(input, mask = (t) => t) {
   const title = m(str(input.title, 48)) || 'Смотри';
   const objs = [];
   const ids = new Set();
-  for (const o of Array.isArray(input.objects) ? input.objects.slice(0, 16) : []) {
+  for (const o of Array.isArray(input.objects) ? input.objects.slice(0, 64) : []) {
+    if (objs.length >= 16) break;
     if (!o || typeof o !== 'object' || !KINDS.has(o.kind)) continue;
     let id = str(o.id, 24) || `o${objs.length}`;
     while (ids.has(id)) id += '_';
@@ -129,6 +130,18 @@ export function explainerSpec(input, mask = (t) => t) {
   }
   if (!objs.length) throw new Error('в сцене нет ни одного годного объекта (kind: sphere/box/…/emoji/text/arrow)');
   for (const o of objs) if (o.orbit && (!ids.has(o.orbit.around) || o.orbit.around === o.id)) delete o.orbit;
+  // цепочка орбит не должна замыкаться (Земля вокруг Луны, Луна вокруг Земли — улетят в бесконечность)
+  const byId = new Map(objs.map((o) => [o.id, o]));
+  for (const o of objs) {
+    let cur = o;
+    for (let k = 0; k < 17 && cur?.orbit; k++) {
+      cur = byId.get(cur.orbit.around);
+      if (cur === o) {
+        delete o.orbit;
+        break;
+      }
+    }
+  }
   const steps = [];
   for (const s of Array.isArray(input.steps) ? input.steps.slice(0, 6) : []) {
     const text = m(str(s?.text, 160));

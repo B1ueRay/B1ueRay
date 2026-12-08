@@ -506,4 +506,4 @@ body.dragging * {
 .log-btn[hidden], .chat.on ~ .log-btn { display: none; }
 
 /* ---------- объяснялка: окошко с 3D-сценкой (содержимое и вид — explainer.js) ---------- */
-.explainer-box { position: fixed; top: 10px; left: 10px; right: 10px; height: min(36vh, 340px); z-index: 4; }
+.explainer-box { position: fixed; top: 10px; left: 10px; right: 10px; height: clamp(290px, 36vh, 340px); z-index: 4; }

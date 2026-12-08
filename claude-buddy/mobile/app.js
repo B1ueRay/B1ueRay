@@ -1286,7 +1286,7 @@ async function send(text, photo) {
       signal: myCtl.signal,
       modelTier: settings.smart ? 'default' : 'quick',
       images: photo ? [photo] : undefined,
-      tools: canTools ? [...(memOk ? memoryTools(sawPhoto) : []), explainerTool(r)] : undefined,
+      tools: canTools && (memOk || settings.explainers) ? [...(memOk ? memoryTools(sawPhoto) : []), ...(settings.explainers ? [explainerTool(r)] : [])] : undefined,
       onText: ({ text: t }) => {
         if (reply !== r) return;
         scene.setActivity({ thinking: false, looking: false });
