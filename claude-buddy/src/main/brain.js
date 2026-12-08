@@ -4,7 +4,8 @@
 const AnthropicMod = require('@anthropic-ai/sdk');
 const memory = require('./memory');
 // общий с окном и мобилкой модуль (ESM): Node 22 в Electron умеет require() для .mjs
-const { KIDS_PROMPT } = require('../renderer/kids.mjs');
+const { KIDS_PROMPT, kidsMask } = require('../renderer/kids.mjs');
+const { EXPLAINER_NAME, EXPLAINER_DESC, EXPLAINER_SCHEMA, EXPLAINER_PROMPT, explainerSpec } = require('../renderer/explainer-spec.mjs');
 
 const Anthropic = AnthropicMod.default || AnthropicMod;
 
@@ -93,13 +94,15 @@ const TOOLS = [
       additionalProperties: false,
     },
   },
+  // объяснялка: окошко с 3D-сценкой и подписями по шагам (рисует окно, тут только проверка)
+  { name: EXPLAINER_NAME, description: EXPLAINER_DESC, input_schema: EXPLAINER_SCHEMA },
 ];
 
 // Модели, у которых есть серверный refusal-fallback (fallbacks: "default").
 const FALLBACK_MODELS = new Set(['claude-opus-5-5', 'claude-sonnet-5-5', 'claude-fable-5-2', 'claude-fable-5-1', 'claude-opus-5']);
 const MAX_HISTORY = 40;
 // "Тихие" инструменты: если ответ уже содержит реплику, второй запрос к API ради них не делаем.
-const SILENT_TOOLS = new Set(['remember', 'forget']);
+const SILENT_TOOLS = new Set(['remember', 'forget', EXPLAINER_NAME]);
 
 // Эхо после mid-output fallback: до ПОСЛЕДНЕГО блока fallback выкидываем thinking, redacted_thinking, tool_use,
 // непарные server_tool_use и прочие модельные внутренности. text, все блоки fallback и парные серверные
@@ -196,7 +199,7 @@ class Brain {
       // 1) статичный промпт, 2) память — фиксируется на всю сессию разговора, чтобы не ломать кэш
       system: [
         // своя точка кэша: правка памяти не заставляет заново писать инструменты и сам промпт
-        { type: 'text', text: SYSTEM_PROMPT, cache_control: { type: 'ephemeral', ttl: '1h' } },
+        { type: 'text', text: `${SYSTEM_PROMPT}\n\n${EXPLAINER_PROMPT}`, cache_control: { type: 'ephemeral', ttl: '1h' } },
         // детский режим — отдельным блоком после промпта: его правила главнее и промпта, и памяти ниже
         ...(cfg.kidsMode ? [{ type: 'text', text: KIDS_PROMPT }] : []),
         { type: 'text', text: this.memoryBlock(cfg), cache_control: { type: 'ephemeral', ttl: '1h' } },
@@ -432,6 +435,13 @@ class Brain {
         const n = memory.forget(input.query);
         emit({ type: 'memory', kind: 'forget', text: input.query, removed: n });
         return { type: 'tool_result', tool_use_id: tu.id, content: `Удалено записей: ${n}.` };
+      }
+      if (tu.name === EXPLAINER_NAME) {
+        const cfg = this.getConfig();
+        if (cfg.explainers === false) throw new Error('пользователь выключил объяснялки в настройках — объясни словами');
+        const spec = explainerSpec(input, cfg.kidsMode ? (t) => kidsMask(t).text : undefined);
+        emit({ type: 'explainer', spec });
+        return { type: 'tool_result', tool_use_id: tu.id, content: `Окошко показано: ${spec.objects.length} объектов, шагов: ${spec.steps.length}.` };
       }
       return { type: 'tool_result', tool_use_id: tu.id, is_error: true, content: `Нет такого инструмента: ${tu.name}` };
     } catch (err) {

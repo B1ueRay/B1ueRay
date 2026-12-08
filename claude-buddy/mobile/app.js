@@ -3,14 +3,14 @@
 // аккаунта пользователя (capability `sample`), фото с камеры и память в `db`.
 // Собирается в один HTML скриптом scripts/build-mobile.js.
 
-/* global BuddyScene, Voice, Sfx, KIDS_PROMPT, kidsInput, kidsMask, kidsShown */
+/* global BuddyScene, Voice, Sfx, KIDS_PROMPT, kidsInput, kidsMask, kidsShown, Explainer, EXPLAINER_NAME, EXPLAINER_DESC, EXPLAINER_SCHEMA, EXPLAINER_PROMPT, explainerSpec */
 const $ = (id) => document.getElementById(id);
 const els = {
   canvas: $('scene'), bubble: $('bubble'), bubbleText: $('bubbleText'), status: $('status'),
   fx: $('fx'), toast: $('toast'), form: $('chat'), input: $('chatInput'), send: $('sendBtn'),
   photo: $('photoInput'), photoBtn: $('photoBtn'), preview: $('photoPreview'), menuBtn: $('menuBtn'), voiceModeBtn: $('voiceModeBtn'),
   menu: $('menu'), muteBtn: $('muteBtn'), smartBtn: $('smartBtn'), forgetBtn: $('forgetBtn'), memList: $('memList'),
-  log: $('log'), logBtn: $('logBtn'), kidsBtn: $('kidsBtn'), pinRow: $('pinRow'), pinHint: $('pinHint'), pinInput: $('pinInput'), pinOk: $('pinOk'), pinSkip: $('pinSkip'),
+  log: $('log'), logBtn: $('logBtn'), explBtn: $('explBtn'), kidsBtn: $('kidsBtn'), pinRow: $('pinRow'), pinHint: $('pinHint'), pinInput: $('pinInput'), pinOk: $('pinOk'), pinSkip: $('pinSkip'),
 };
 
 const scene = new BuddyScene(els.canvas);
@@ -57,20 +57,24 @@ for (const ev of ['pointerdown', 'touchend', 'click', 'keydown']) document.addEv
 
 function loadSettings() {
   try {
-    // детский режим на телефоне включён по умолчанию: это демо «Детского Claude»
-    const s = { muted: false, smart: false, kids: true, showLog: true, kidsPin: '', ...JSON.parse(localStorage.getItem('buddy.settings') || '{}') };
+    // детский режим на телефоне включён по умолчанию для НОВЫХ (это демо «Детского Claude»);
+    // у тех, кто уже пользовался, после обновления он сам не включается — характер не меняем молча
+    const saved = JSON.parse(localStorage.getItem('buddy.settings') || 'null');
+    const s = { muted: false, smart: false, kids: !saved, showLog: true, explainers: true, kidsPin: '', ...(saved || {}) };
+    s.fresh = !saved;
+    s.explainers = s.explainers !== false;
     s.voiceMode = s.voiceMode === 'tts' ? 'tts' : 'babble';
     s.kids = s.kids !== false;
     s.showLog = s.showLog !== false;
     s.kidsPin = typeof s.kidsPin === 'string' ? s.kidsPin : '';
     return s;
   } catch {
-    return { muted: false, smart: false, voiceMode: 'babble', kids: true, showLog: true, kidsPin: '' };
+    return { muted: false, smart: false, voiceMode: 'babble', kids: true, showLog: true, explainers: true, kidsPin: '' };
   }
 }
 function saveSettings() {
   try {
-    localStorage.setItem('buddy.settings', JSON.stringify(settings));
+    localStorage.setItem('buddy.settings', JSON.stringify({ ...settings, fresh: undefined }));
   } catch {
     /* приватный режим — живём без запоминания */
   }
@@ -1275,13 +1279,14 @@ async function send(text, photo) {
   ctl = new AbortController();
   const myCtl = ctl;
   try {
-    const rules = settings.kids ? `${RULES}\n\n${KIDS_PROMPT}` : RULES;
+    const base = canTools && settings.explainers ? `${RULES}\n\n${EXPLAINER_PROMPT}` : RULES;
+    const rules = settings.kids ? `${base}\n\n${KIDS_PROMPT}` : base;
     const { text: full } = await sample([{ role: 'user', content: `${rules}\n\n${memoryBlock()}` }, ...turns], {
       cache: false,
       signal: myCtl.signal,
       modelTier: settings.smart ? 'default' : 'quick',
       images: photo ? [photo] : undefined,
-      tools: canTools && memOk ? memoryTools(sawPhoto) : undefined,
+      tools: canTools ? [...(memOk ? memoryTools(sawPhoto) : []), explainerTool(r)] : undefined,
       onText: ({ text: t }) => {
         if (reply !== r) return;
         scene.setActivity({ thinking: false, looking: false });
@@ -1368,8 +1373,32 @@ function logChat(who, text) {
   els.log.scrollTop = els.log.scrollHeight;
 }
 function renderLog() {
-  els.log.hidden = !settings.showLog || !els.log.firstElementChild;
+  els.log.hidden = !settings.showLog || !els.log.firstElementChild || explainer.open;
   els.logBtn.classList.toggle('off', !settings.showLog);
+}
+// объяснялка: окошко-шторка с 3D-сценкой над строкой ввода (рисует Claude через show_explainer)
+const explainer = new Explainer($('explainer'), { onClose: () => { layoutExplainer(); renderLog(); touch(); } });
+function layoutExplainer() {
+  document.body.classList.toggle('explaining', explainer.open);
+  scene.resize();
+}
+function explainerTool(r) {
+  return {
+    name: EXPLAINER_NAME,
+    description: EXPLAINER_DESC,
+    inputSchema: EXPLAINER_SCHEMA,
+    execute(input) {
+      if (!settings.explainers) throw new Error('пользователь выключил объяснялки — объясни словами');
+      if (reply !== r) throw new Error('ответ уже отменён');
+      const spec = explainerSpec(input, settings.kids ? (t) => kidsMask(t).text : undefined);
+      explainer.show(spec);
+      layoutExplainer();
+      renderLog();
+      logChat('buddy', `📺 ${spec.title}`);
+      sfx.tink?.();
+      return `окошко показано: ${spec.objects.length} объектов, шагов: ${spec.steps.length}`;
+    },
+  };
 }
 els.logBtn.addEventListener('click', () => {
   settings.showLog = !settings.showLog;
@@ -1564,6 +1593,7 @@ els.menuBtn.addEventListener('click', () => {
 function renderSettings() {
   els.muteBtn.textContent = settings.muted ? 'Включить голос' : 'Без голоса';
   els.smartBtn.textContent = settings.smart ? 'Режим: умный (медленнее)' : 'Режим: быстрый';
+  els.explBtn.textContent = settings.explainers ? 'Объяснялки 3D: вкл' : 'Объяснялки 3D: выкл';
   els.kidsBtn.textContent = settings.kids ? `Детский режим: вкл${settings.kidsPin ? ' 🔒' : ''}` : 'Детский режим: выкл';
 }
 
@@ -1664,6 +1694,12 @@ els.smartBtn.addEventListener('click', () => {
   saveSettings();
   renderSettings();
 });
+els.explBtn.addEventListener('click', () => {
+  settings.explainers = !settings.explainers;
+  if (!settings.explainers) explainer.close();
+  saveSettings();
+  renderSettings();
+});
 let forgetArmed = false;
 els.forgetBtn.addEventListener('click', () => {
   // подтверждение прямо в кнопке: confirm() в артефакте не работает
@@ -1706,6 +1742,11 @@ els.forgetBtn.addEventListener('click', () => {
 });
 renderSettings();
 renderLog();
+// первый запуск с детским режимом: подсказываем родителю закрыть его ПИНом, иначе ребёнок выключит одним тапом
+if (settings.fresh && settings.kids && !settings.kidsPin) {
+  setTimeout(() => toast('Родителям: детский режим включён. Задайте ПИН в меню «…» → «Детский режим».', 7000), 9000);
+  saveSettings();
+}
 
 // ---------------- тач: тычки, свайп островка, тряска у носа ----------------
 // [A] сцена настроена на монитор (atan2(dx, 600px)) — на телефоне всё близко, усиливаем ×3
@@ -2056,7 +2097,8 @@ function positionBubble() {
   const left = Math.max(12, Math.min(W - bw - 12, h.x - bw / 2));
   els.bubble.style.left = `${left}px`;
   els.bubble.style.bottom = `${window.innerHeight - h.y + 8}px`;
-  els.bubbleText.style.maxHeight = `${Math.max(60, h.y - 70)}px`;
+  // с объяснялкой колобок выше — облачко не залезает на кнопки «бла/чат/…» сверху
+  els.bubbleText.style.maxHeight = `${Math.max(60, h.y - (explainer.open ? 112 : 70))}px`;
   els.bubbleText.classList.toggle('clip', els.bubbleText.scrollHeight > els.bubbleText.clientHeight + 2);
   els.bubble.style.setProperty('--tail', `${Math.max(18, Math.min(bw - 18, h.x - left))}px`);
   els.status.style.left = `${Math.max(70, Math.min(window.innerWidth - 70, h.x))}px`; // лёжа голова у края — плашка не вылезает

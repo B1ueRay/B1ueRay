@@ -33,6 +33,7 @@ const DEFAULTS = {
   kidsMode: false,
   kidsPinHash: '',
   showLog: true, // маленький прозрачный чат поверх экрана
+  explainers: true, // объяснялки: окошко с 3D-анимацией, когда он что-то объясняет
   hotkeys: {
     // с Shift — чтобы не отнимать у IDE Ctrl+Alt+L (Reformat), Ctrl+Alt+H, Ctrl+Alt+K
     talk: 'CommandOrControl+Alt+Shift+K',
@@ -121,6 +122,7 @@ function merge(current, patch) {
   next.voiceMode = next.voiceMode === 'tts' ? 'tts' : 'babble';
   next.kidsMode = Boolean(next.kidsMode);
   next.showLog = next.showLog !== false;
+  next.explainers = next.explainers !== false;
   next.voicePitch = Math.min(2, Math.max(0.1, Number(next.voicePitch) || 1));
   next.voiceRate = Math.min(2, Math.max(0.5, Number(next.voiceRate) || 1));
   next.sleepAfterMin = Math.max(0, Number(next.sleepAfterMin) || 0);

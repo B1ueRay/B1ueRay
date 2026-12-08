@@ -147,6 +147,10 @@ body {
 /* маленький прозрачный чат: над строкой ввода, кликается насквозь, листается пальцем */
 .logBtn { left: calc(max(12px, env(safe-area-inset-left, 0px)) + 60px); }
 .logBtn.off { text-decoration: line-through; opacity: .7; }
+.explainerBox { position: fixed; z-index: 2; left: max(10px, env(safe-area-inset-left, 0px)); right: max(10px, env(safe-area-inset-right, 0px));
+  bottom: calc(72px + env(safe-area-inset-bottom, 0px)); height: min(40vh, 340px); }
+/* пока открыта объяснялка — сцена с колобком ужимается над ней, чтобы он не прятался под шторкой */
+body.explaining #scene { bottom: auto; height: calc(100% - 82px - min(40vh, 340px) - env(safe-area-inset-bottom, 0px)); }
 .log {
   position: fixed; z-index: 1; left: max(12px, env(safe-area-inset-left, 0px)); right: max(12px, env(safe-area-inset-right, 0px));
   bottom: calc(72px + env(safe-area-inset-bottom, 0px)); max-height: 26vh; overflow-y: auto; overscroll-behavior: contain;
@@ -162,8 +166,8 @@ body {
 .pinLine { display: flex; gap: 6px; align-items: center; }
 .pinLine input { flex: 1; min-width: 0; font: inherit; font-size: 16px; padding: 9px 10px; border-radius: 10px; border: 2px solid var(--line); background: #fff; color: var(--ink); }
 .toast {
-  position: fixed; left: 50%; top: calc(12px + env(safe-area-inset-top, 0px)); transform: translate(-50%,-20px);
-  max-width: calc(100vw - 150px); padding: 8px 12px; border-radius: 12px; background: rgba(42,23,18,.9); color: #fff3ea;
+  position: fixed; left: 50%; top: calc(56px + env(safe-area-inset-top, 0px)); transform: translate(-50%,-20px);
+  max-width: calc(100vw - 40px); padding: 8px 12px; border-radius: 12px; background: rgba(42,23,18,.9); color: #fff3ea;
   font-size: 13px; font-weight: 700; opacity: 0; transition: opacity .2s, transform .2s; pointer-events: none; text-align: center;
 }
 .toast.on { opacity: 1; transform: translate(-50%, 0); }
@@ -180,10 +184,12 @@ body {
 <button id="voiceModeBtn" class="voiceModeBtn" type="button" aria-label="Как он говорит">бла</button>
 <button id="logBtn" class="voiceModeBtn logBtn" type="button" aria-label="Показать или спрятать чат">чат</button>
 <div id="log" class="log" aria-live="polite" hidden></div>
+<div id="explainer" class="explainerBox" hidden></div>
 <button id="menuBtn" class="menuBtn" type="button" aria-label="Меню"><svg viewBox="0 0 24 24"><circle cx="5" cy="12" r="2.2"/><circle cx="12" cy="12" r="2.2"/><circle cx="19" cy="12" r="2.2"/></svg></button>
 <div id="menu" class="menu" hidden>
   <button id="muteBtn" class="item" type="button">Без голоса</button>
   <button id="smartBtn" class="item" type="button">Режим: быстрый</button>
+  <button id="explBtn" class="item" type="button">Объяснялки 3D: вкл</button>
   <button id="kidsBtn" class="item" type="button">Детский режим: вкл</button>
   <div id="pinRow" class="pinRow" hidden>
     <p id="pinHint" class="hint"></p>

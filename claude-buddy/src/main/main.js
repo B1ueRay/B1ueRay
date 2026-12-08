@@ -373,6 +373,7 @@ function setupIpc() {
   ipcMain.handle('config:get', () => config.publicView(cfg));
   ipcMain.handle('config:set', (e, patch) => {
     patch = { ...(patch || {}) };
+    delete patch.kidsPinHash; // хэш считаем только здесь, из kidsPin — готовый снаружи не принимаем
     // детский режим: ПИН родителя проверяем здесь, а не в окне — хэш наружу не отдаём
     const pinOk = !cfg.kidsPinHash || pinHash(patch.kidsPinCheck) === cfg.kidsPinHash;
     const pinTouch = 'kidsPin' in patch || patch.clear_kidsPin;
@@ -385,7 +386,7 @@ function setupIpc() {
     delete patch.kidsPin;
     delete patch.kidsPinCheck;
     delete patch.clear_kidsPin;
-    if (!trusted(e, 'settings.html')) delete patch.kidsPinHash;
+    if (!trusted(e, 'settings.html')) delete patch.kidsPinHash; // ПИН меняет только окно настроек
     // секреты, адреса и хоткеи меняются только из окна настроек
     if (!trusted(e, 'settings.html')) {
       const allowed = ['muted', 'voiceMode', 'showLog']; // кнопки «бла/Аа» и «чат» в углу оверлея

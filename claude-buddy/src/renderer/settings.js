@@ -2,7 +2,7 @@
 const $ = (id) => document.getElementById(id);
 const FIELDS = ['model', 'effort', 'userName', 'language', 'voiceName', 'voicePitch', 'voiceRate', 'sttBaseUrl', 'sttModel', 'sleepAfterMin', 'size'];
 const PICKS = ['voiceMode']; // меняются и снаружи (кнопка «бла» в оверлее) — шлём только если тронули тут
-const CHECKS = ['muted', 'allowScreen', 'peekWhileHidden', 'freeWill', 'launchAtLogin', 'kidsMode', 'showLog'];
+const CHECKS = ['muted', 'allowScreen', 'peekWhileHidden', 'freeWill', 'launchAtLogin', 'kidsMode', 'showLog', 'explainers'];
 
 function fillVoices(selected) {
   const sel = $('voiceName');

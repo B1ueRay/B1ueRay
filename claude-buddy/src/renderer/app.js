@@ -3,6 +3,7 @@ import { BuddyScene } from './scene.js';
 import { Voice, Mic } from './voice.js';
 import { Sfx } from './sfx.js';
 import { kidsInput, kidsMask, kidsShown } from './kids.mjs';
+import { Explainer } from './explainer.js';
 
 const api = window.buddy || (await import('./mock-bridge.js')).createMock();
 const $ = (id) => document.getElementById(id);
@@ -68,6 +69,14 @@ function renderLogBtn() {
   els.logBtn.title = cfg.showLog ? 'Спрятать чат' : 'Показать чат: твои вопросы и его ответы';
 }
 renderLogBtn();
+// объяснялка: окошко с 3D-сценкой, которое рисует Claude (show_explainer); пока оно открыто — чат-лог под ним спрятан
+const explainer = new Explainer($('explainer'), { onClose: () => touch() });
+function showExplainer(spec) {
+  if (cfg.explainers === false) return;
+  explainer.show(spec);
+  logChat('buddy', `📺 ${spec.title}`);
+  sfx.tink?.();
+}
 els.logBtn.addEventListener('click', async (e) => {
   e.stopPropagation();
   cfg = await api.setConfig({ showLog: !cfg.showLog });
@@ -1166,6 +1175,9 @@ api.onChatEvent((ev) => {
         }
       }
       break;
+    case 'explainer':
+      showExplainer(ev.spec);
+      break;
     case 'memory':
       if (ev.kind === 'self' && !ev.duplicate) pop('урок усвоен', 'small');
       else if (ev.kind === 'user' && !ev.duplicate) pop('запомнил!', 'small');
@@ -2105,7 +2117,8 @@ function positionBubble() {
   const vmHidden = !state.visible;
   if (els.voiceMode.hidden !== vmHidden) els.voiceMode.hidden = vmHidden;
   if (els.logBtn.hidden !== vmHidden) els.logBtn.hidden = vmHidden;
-  const logHidden = vmHidden || !cfg.showLog || !els.log.firstElementChild;
+  if (vmHidden && explainer.open) explainer.close(); // спрятался — окошко уходит вместе с ним
+  const logHidden = vmHidden || !cfg.showLog || !els.log.firstElementChild || explainer.open;
   if (els.log.hidden !== logHidden) els.log.hidden = logHidden;
   const h = scene.headScreen();
   const show = h.visible && (state.visible || scene.mode === 'peeking' || scene.mode === 'hanging' || scene.mode === 'descending');
@@ -2119,7 +2132,8 @@ function positionBubble() {
   const t = els.bubbleText;
   const lh = parseFloat(getComputedStyle(t).lineHeight) || 20;
   // облачко не залезает на чат-лог сверху
-  const logBottom = els.log.hidden ? 0 : els.log.offsetTop + els.log.offsetHeight + 8;
+  const top = explainer.open ? explainer.root : els.log.hidden ? null : els.log;
+  const logBottom = top ? top.offsetTop + top.offsetHeight + 8 : 0;
   const avail = Math.max(40, Math.min(window.innerHeight * 0.46, h.y - 16 - logBottom) - 30);
   // голова качается при речи примерно на строку — берём место по самой высокой точке качания:
   // сжимаемся сразу, а растём медленно (за несколько секунд), чтобы высота облачка не прыгала
@@ -2185,4 +2199,4 @@ requestAnimationFrame(loop);
 setTimeout(() => appear({ kuku: true }), 600);
 
 // для отладки и превью
-window.__buddy = { scene, voice, say, send, hide, appear, peek, toggle, state, doTrick, wiggle: onWiggle, cb };
+window.__buddy = { scene, voice, say, send, hide, appear, peek, toggle, state, doTrick, wiggle: onWiggle, cb, explainer, showExplainer };

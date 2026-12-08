@@ -1,0 +1,142 @@
+// Объяснялка: Claude рисует маленькую 3D-сценку с подписями по шагам («почему день и ночь», «как растёт цветок»).
+// Здесь только описание инструмента и проверка входа — без three.js, чтобы main-процесс тоже мог это подключить.
+
+export const EXPLAINER_NAME = 'show_explainer';
+
+export const EXPLAINER_DESC =
+  'Показать рядом с собой окошко с маленькой 3D-анимацией и подписями по шагам — наглядно объяснить, как что-то устроено ' +
+  '(почему день и ночь, как растёт растение, из чего атом, как летает самолёт, круговорот воды, дроби на пицце). ' +
+  'Вызывай, когда вопрос «почему/как/что такое» про мир, природу, науку, технику или учёбу и картинка реально поможет; ' +
+  'не для болтовни и не для каждого ответа. Объекты — простые фигуры и эмодзи-картинки (🌍 🌱 ✈️ 🐝 💧), ' +
+  'координаты в пределах −5…5, y — вверх. Шаги — 2–5 коротких подписей, каждая показывает нужные объекты. ' +
+  'Говори как обычно: окошко дополняет ответ, а не заменяет его.';
+
+const VEC = { type: 'array', items: { type: 'number' }, minItems: 3, maxItems: 3 };
+
+export const EXPLAINER_SCHEMA = {
+  type: 'object',
+  properties: {
+    title: { type: 'string', description: 'Заголовок окошка, 2–5 слов.' },
+    objects: {
+      type: 'array',
+      description: 'До 16 объектов сцены.',
+      items: {
+        type: 'object',
+        properties: {
+          id: { type: 'string', description: 'Короткое имя: sun, earth, seed…' },
+          kind: { type: 'string', enum: ['sphere', 'box', 'cylinder', 'cone', 'torus', 'ring', 'emoji', 'text', 'arrow'] },
+          color: { type: 'string', description: 'CSS-цвет: #ffcc33 или red.' },
+          size: { type: 'number', description: '0.2–4, по умолчанию 1.' },
+          pos: { ...VEC, description: '[x, y, z]' },
+          to: { ...VEC, description: 'Только для arrow: куда указывает стрелка.' },
+          emoji: { type: 'string', description: 'Для kind=emoji: один эмодзи-картинка.' },
+          text: { type: 'string', description: 'Для kind=text: надпись.' },
+          label: { type: 'string', description: 'Подпись над объектом, 1–3 слова.' },
+          spin: { type: 'number', description: 'Вращение вокруг себя, оборотов в секунду (−2…2).' },
+          orbit: {
+            type: 'object',
+            description: 'Летать по кругу вокруг другого объекта.',
+            properties: { around: { type: 'string' }, radius: { type: 'number' }, speed: { type: 'number', description: 'оборотов в секунду' } },
+            required: ['around'],
+          },
+          bounce: { type: 'number', description: 'Подпрыгивать, высота 0–2.' },
+          pulse: { type: 'boolean', description: 'Плавно пульсировать (сердце, свет).' },
+          glow: { type: 'boolean', description: 'Светиться (солнце, лампа, огонь).' },
+          grow: { type: 'boolean', description: 'Вырасти из нуля, когда появится (росток, пузырь).' },
+          move: { ...VEC, description: 'Плавно ехать туда и обратно до этой точки (капля, машина).' },
+        },
+        required: ['id', 'kind'],
+      },
+    },
+    steps: {
+      type: 'array',
+      description: '2–5 шагов: подпись и какие объекты видны.',
+      items: {
+        type: 'object',
+        properties: {
+          text: { type: 'string', description: 'Подпись шага, одно короткое предложение.' },
+          show: { type: 'array', items: { type: 'string' }, description: 'id видимых объектов; нет — видны все.' },
+          focus: { type: 'string', description: 'id объекта, на который смотрит камера.' },
+        },
+        required: ['text'],
+      },
+    },
+  },
+  required: ['title', 'objects', 'steps'],
+};
+
+export const EXPLAINER_PROMPT =
+  'Объяснялка. У тебя есть show_explainer — окошко с 3D-анимацией. Когда спрашивают, как что-то устроено или почему так бывает, ' +
+  'и картинка поможет понять, — покажи её (одну на ответ) и коротко расскажи то же словами. Делай сцену простой и понятной: ' +
+  '3–10 объектов, крупные эмодзи вместо сложных фигур, движение там, где оно и есть суть (орбита, капля падает, росток растёт).';
+
+const KINDS = new Set(['sphere', 'box', 'cylinder', 'cone', 'torus', 'ring', 'emoji', 'text', 'arrow']);
+const clampN = (v, lo, hi, d) => (typeof v === 'number' && Number.isFinite(v) ? Math.min(hi, Math.max(lo, v)) : d);
+const str = (v, n) => (typeof v === 'string' ? v.replace(/[\u0000-\u001f<>]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, n) : '');
+const vec = (v, d) => (Array.isArray(v) && v.length === 3 && v.every((x) => typeof x === 'number' && Number.isFinite(x)) ? v.map((x) => clampN(x, -6, 6, 0)) : d);
+// цвет — только безопасные формы: #rgb/#rrggbb или слово
+const color = (v) => (typeof v === 'string' && /^(#[0-9a-f]{3}|#[0-9a-f]{6}|[a-z]{3,20})$/i.test(v.trim()) ? v.trim() : '');
+// один эмодзи-«символ»: до 16 кодовых точек, без букв и цифр
+const emoji = (v) => {
+  const s = typeof v === 'string' ? v.trim() : '';
+  if (!s || [...s].length > 16 || /[\p{L}\p{N}<>]/u.test(s)) return '';
+  return s;
+};
+
+/**
+ * Проверка и подрезка входа инструмента. Кидает Error с понятной причиной (уходит в tool_result).
+ * mask(text) — необязательный фильтр подписей (детский режим).
+ */
+export function explainerSpec(input, mask = (t) => t) {
+  if (!input || typeof input !== 'object') throw new Error('нужен объект {title, objects, steps}');
+  const m = (t) => (t ? mask(t) : t);
+  const title = m(str(input.title, 48)) || 'Смотри';
+  const objs = [];
+  const ids = new Set();
+  for (const o of Array.isArray(input.objects) ? input.objects.slice(0, 16) : []) {
+    if (!o || typeof o !== 'object' || !KINDS.has(o.kind)) continue;
+    let id = str(o.id, 24) || `o${objs.length}`;
+    while (ids.has(id)) id += '_';
+    ids.add(id);
+    const x = {
+      id,
+      kind: o.kind,
+      color: color(o.color),
+      size: clampN(o.size, 0.2, 4, 1),
+      pos: vec(o.pos, [0, 0, 0]),
+      label: m(str(o.label, 28)),
+      spin: clampN(o.spin, -2, 2, 0),
+      bounce: clampN(o.bounce, 0, 2, 0),
+      pulse: o.pulse === true,
+      glow: o.glow === true,
+      grow: o.grow === true,
+    };
+    if (o.kind === 'arrow') x.to = vec(o.to, [x.pos[0] + 1, x.pos[1], x.pos[2]]);
+    if (o.kind === 'emoji') {
+      x.emoji = emoji(o.emoji);
+      if (!x.emoji) continue;
+    }
+    if (o.kind === 'text') {
+      x.text = m(str(o.text, 40));
+      if (!x.text) continue;
+    }
+    const mv = vec(o.move, null);
+    if (mv) x.move = mv;
+    if (o.orbit && typeof o.orbit === 'object' && typeof o.orbit.around === 'string') {
+      x.orbit = { around: str(o.orbit.around, 24), radius: clampN(o.orbit.radius, 0.3, 6, 2), speed: clampN(o.orbit.speed, -1, 1, 0.15) };
+    }
+    objs.push(x);
+  }
+  if (!objs.length) throw new Error('в сцене нет ни одного годного объекта (kind: sphere/box/…/emoji/text/arrow)');
+  for (const o of objs) if (o.orbit && (!ids.has(o.orbit.around) || o.orbit.around === o.id)) delete o.orbit;
+  const steps = [];
+  for (const s of Array.isArray(input.steps) ? input.steps.slice(0, 6) : []) {
+    const text = m(str(s?.text, 160));
+    if (!text) continue;
+    const show = Array.isArray(s.show) ? s.show.map((v) => str(v, 24)).filter((v) => ids.has(v)) : null;
+    const focus = ids.has(str(s.focus, 24)) ? str(s.focus, 24) : '';
+    steps.push({ text, show: show && show.length ? show : null, focus });
+  }
+  if (!steps.length) steps.push({ text: title, show: null, focus: '' });
+  return { title, objects: objs, steps };
+}
