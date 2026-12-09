@@ -1811,6 +1811,15 @@ window.addEventListener('mousemove', (e) => {
       down.dragging = true;
       api.dragStart();
       document.body.classList.add('dragging');
+      Object.assign(down, { lx: e.screenX, lt: performance.now() });
+      clearTimeout(hoverTimer);
+      if (!state.sleeping) scene.setEmotion('surprised', 1.2); // «эй, куда?!»
+    }
+    if (down.dragging) {
+      const now = performance.now();
+      scene.setDrag((e.screenX - down.lx) / Math.max(8, now - down.lt));
+      down.lx = e.screenX;
+      down.lt = now;
     }
     return;
   }
@@ -1841,6 +1850,15 @@ function hoverStart() {
     }, 3500);
   }, 2500);
 }
+// поставили на новое место: далеко увезли — иногда комментирует (не чаще раза в 10 минут, не мешая разговору)
+const LANDED_LINES = ['Фух, приехали!', 'Ух, с ветерком!', 'Новое место? Мне нравится.', 'Предупреждать надо, я чуть кофе не пролил!'];
+function landed(dist) {
+  const now = performance.now();
+  if (dist < 300 || state.sleeping || state.chatOpen || state.seq || voice.active || (reply && !reply.done)) return;
+  if (now - (state.landedAt || -1e9) < 10 * 60 * 1000 || Math.random() > 0.5) return;
+  state.landedAt = now;
+  say(LANDED_LINES[Math.floor(Math.random() * LANDED_LINES.length)], 'laugh', { noNote: true });
+}
 window.addEventListener('mouseleave', () => {
   if (!down) setIgnore(true);
 });
@@ -1858,7 +1876,9 @@ window.addEventListener('mouseup', (e) => {
   if (d.dragging) {
     api.dragEnd();
     document.body.classList.remove('dragging');
+    scene.setDrag(null);
     touch();
+    landed(Math.abs(e.screenX - d.x));
     return;
   }
   if (e.button !== 0) return;

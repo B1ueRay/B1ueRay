@@ -1232,6 +1232,17 @@ const ERR_LINES = {
 };
 
 const CTX_HEAD_RE = /^\[контекст, не зачитывай: [^\n]*\]\n/;
+// кэша промпта у sample нет — каждый ход оплачивает всю историю. Старые реплики (кроме 4 последних) ужимаем:
+// у его ответов убираем теги эмоций и режем до 400 знаков; свежие не трогаем, чтобы он не разучился ставить теги
+function trimTurns(list) {
+  const keep = list.length - 4;
+  return list.map((t, i) => {
+    if (i >= keep || typeof t.content !== 'string') return t;
+    let c = t.role === 'assistant' ? t.content.replace(/\[[a-z_]+\]\s*/gi, '') : t.content;
+    if (c.length > 400) c = `${c.slice(0, 400)}…`;
+    return c === t.content ? t : { ...t, content: c };
+  });
+}
 const PHOTO_NOW = '[Пользователь прислал фото с камеры телефона — оно приложено.]';
 const PHOTO_OLD = '[Тут пользователь присылал фото — сейчас оно уже не приложено.]';
 let sampleDead = null; // постоянный отказ Claude в этом просмотре: [фраза, эмоция]
@@ -1284,7 +1295,7 @@ async function send(text, photo) {
     const wantsExpl = canTools && settings.explainers && (explainer.open || Boolean(photo) || EXPLAIN_RE.test(text || ''));
     const base = wantsExpl ? `${RULES}\n\n${EXPLAINER_PROMPT}` : RULES;
     const rules = settings.kids ? `${base}\n\n${KIDS_PROMPT}` : base;
-    const { text: full } = await sample([{ role: 'user', content: `${rules}\n\n${memoryBlock()}` }, ...turns], {
+    const { text: full } = await sample([{ role: 'user', content: `${rules}\n\n${memoryBlock()}` }, ...trimTurns(turns)], {
       cache: false,
       signal: myCtl.signal,
       modelTier: settings.smart ? 'default' : 'quick',

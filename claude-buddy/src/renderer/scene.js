@@ -209,6 +209,9 @@ export class BuddyScene {
     this.idleBag = [];
     this.steamT = 0;
     this.glance = null;
+    this.dragV = 0; // скорость перетаскивания островка (px/мс), тело кренится против движения
+    this.dragLean = 0;
+    this.dropT = 9; // с момента, как поставили на место
     this.wave = 0;
     this.pokeT = -10;
     this.dizzyUntil = 0;
@@ -715,6 +718,16 @@ export class BuddyScene {
     this.dust = [];
   }
 
+  // перетаскивание островка: v — скорость в px/мс (знак — направление), null — поставили на место
+  setDrag(v) {
+    if (v == null) {
+      this.dropT = 0;
+      this.squashT = 0.1;
+      return;
+    }
+    this.dragV = v;
+  }
+
   // ---------- размеры ----------
   resize() {
     const w = window.innerWidth;
@@ -1112,7 +1125,7 @@ export class BuddyScene {
   // само что-то быстро движется — нужен полный кадр
   get lively() {
     const t = this.time;
-    return Boolean(this.anims.length || this.trick || this.mode !== 'sitting' || t < this.dizzyUntil || t - this.crownT < 0.8 || this.treeShakeT < 1.6 || this.wave > 0 || t - this.pokeT < 1.2 || (this.squashT ?? 9) < 0.9 || this.face.shake > 0.1 || this.face.bounce > 0.1);
+    return Boolean(this.anims.length || this.trick || this.mode !== 'sitting' || t < this.dizzyUntil || t - this.crownT < 0.8 || this.treeShakeT < 1.6 || this.wave > 0 || t - this.pokeT < 1.2 || (this.squashT ?? 9) < 0.9 || this.dropT < 1.2 || Math.abs(this.dragLean) > 0.01 || this.face.shake > 0.1 || this.face.bounce > 0.1);
   }
 
   frame(dtIn) {
@@ -1468,6 +1481,14 @@ export class BuddyScene {
     }
     if (trick === 'stretch') leanX -= 0.18;
     if (this.idleAct?.name === 'fidget') rollZ += Math.sin(t * 3) * 0.12;
+    // тащат островок — кренится против движения, отпустили — пару раз качнулся и встал
+    this.dragV *= Math.exp(-dt * 6);
+    this.dragLean += (Math.max(-0.3, Math.min(0.3, this.dragV * 0.35)) - this.dragLean) * (1 - Math.exp(-dt * 10));
+    rollZ += this.dragLean;
+    if (this.dropT < 1.2) {
+      this.dropT += dt;
+      rollZ += Math.sin(this.dropT * 14) * 0.1 * Math.exp(-this.dropT * 4);
+    }
     if (t < this.dizzyUntil) {
       const w = Math.min(1, this.dizzyUntil - t);
       rollZ += Math.sin(t * 6) * 0.16 * w;
