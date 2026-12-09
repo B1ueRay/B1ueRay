@@ -1666,6 +1666,17 @@ function setKids(on) {
   saveSettings();
   renderSettings();
   turns = []; // правила поменялись — старый разговор (с матом или без) не тащим
+  // и ответ, который пишется по старым правилам, до ребёнка не доходит
+  if (reply && !reply.done) ctl?.abort();
+  reply = null;
+  state.busy = false;
+  scene.setActivity({ thinking: false, looking: false });
+  setStatus('');
+  voice.stop();
+  explainer.close();
+  els.log.replaceChildren();
+  renderLog();
+  hideBubble();
   toast(on ? 'Детский режим включён' : 'Детский режим выключен');
 }
 els.kidsBtn.addEventListener('click', () => {

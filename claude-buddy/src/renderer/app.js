@@ -1837,9 +1837,18 @@ window.addEventListener('mousemove', (e) => {
 // курсор задержался на нём: через пару секунд смущается, а если пялиться дальше — спрашивает, в чём дело
 const STARE_LINES = ['Ты чего уставился?', 'Эй, у меня что, крошки на лице?', 'Гляделки? Ладно, я первый моргну.', 'Ну смотри-смотри, я не стесняюсь… почти.'];
 let hoverTimer = 0;
+function stareOff() {
+  clearTimeout(hoverTimer); // курсор ушёл за окно рывком — «уставился» уже не про него
+  document.body.dataset.hover = '';
+}
+// у window mouseleave в Chromium не всегда приходит — уход за край окна ловим так
+document.addEventListener('mouseout', (e) => {
+  if (!e.relatedTarget && !down) stareOff();
+});
 function hoverStart() {
   clearTimeout(hoverTimer);
-  const calm = () => document.body.dataset.hover === 'buddy' && state.visible && !state.seq && !state.sleeping && !state.chatOpen && !voice.active && !(reply && !reply.done) && !down;
+  const onHim = () => !lastCursor || scene.hitTest(lastCursor.x, lastCursor.y) === 'buddy';
+  const calm = () => document.body.dataset.hover === 'buddy' && onHim() && state.visible && !state.seq && !state.sleeping && !state.chatOpen && !voice.active && !(reply && !reply.done) && !down;
   hoverTimer = setTimeout(() => {
     if (!calm()) return;
     scene.setEmotion('embarrassed', 2);
@@ -1861,6 +1870,7 @@ function landed(dist) {
 }
 window.addEventListener('mouseleave', () => {
   if (!down) setIgnore(true);
+  stareOff();
 });
 window.addEventListener('mousedown', (e) => {
   if (e.button !== 0 || overUi(e.target)) return;
