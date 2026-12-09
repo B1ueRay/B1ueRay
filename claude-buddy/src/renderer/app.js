@@ -1820,8 +1820,26 @@ window.addEventListener('mousemove', (e) => {
     scene.setEmotion('happy', 1.5);
   }
   if (hit === 'buddy') state.lastHover = performance.now();
+  if (hit === 'buddy' && document.body.dataset.hover !== 'buddy') hoverStart();
+  if (hit !== 'buddy') clearTimeout(hoverTimer);
   document.body.dataset.hover = hit || '';
 });
+// курсор задержался на нём: через пару секунд смущается, а если пялиться дальше — спрашивает, в чём дело
+const STARE_LINES = ['Ты чего уставился?', 'Эй, у меня что, крошки на лице?', 'Гляделки? Ладно, я первый моргну.', 'Ну смотри-смотри, я не стесняюсь… почти.'];
+let hoverTimer = 0;
+function hoverStart() {
+  clearTimeout(hoverTimer);
+  const calm = () => document.body.dataset.hover === 'buddy' && state.visible && !state.seq && !state.sleeping && !state.chatOpen && !voice.active && !(reply && !reply.done) && !down;
+  hoverTimer = setTimeout(() => {
+    if (!calm()) return;
+    scene.setEmotion('embarrassed', 2);
+    hoverTimer = setTimeout(() => {
+      if (!calm() || performance.now() - (state.staredAt || -1e9) < 30 * 60 * 1000) return;
+      state.staredAt = performance.now();
+      say(STARE_LINES[Math.floor(Math.random() * STARE_LINES.length)], 'embarrassed', { noNote: true });
+    }, 3500);
+  }, 2500);
+}
 window.addEventListener('mouseleave', () => {
   if (!down) setIgnore(true);
 });

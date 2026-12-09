@@ -1280,14 +1280,16 @@ async function send(text, photo) {
   ctl = new AbortController();
   const myCtl = ctl;
   try {
-    const base = canTools && settings.explainers ? `${RULES}\n\n${EXPLAINER_PROMPT}` : RULES;
+    // схема объяснялки весит ~1 тыс. токенов на КАЖДЫЙ ход (кэша промпта у sample нет) — шлём её, только когда вопрос похож на «почему/как устроено»
+    const wantsExpl = canTools && settings.explainers && (explainer.open || Boolean(photo) || EXPLAIN_RE.test(text || ''));
+    const base = wantsExpl ? `${RULES}\n\n${EXPLAINER_PROMPT}` : RULES;
     const rules = settings.kids ? `${base}\n\n${KIDS_PROMPT}` : base;
     const { text: full } = await sample([{ role: 'user', content: `${rules}\n\n${memoryBlock()}` }, ...turns], {
       cache: false,
       signal: myCtl.signal,
       modelTier: settings.smart ? 'default' : 'quick',
       images: photo ? [photo] : undefined,
-      tools: canTools && (memOk || settings.explainers) ? [...(memOk ? memoryTools(sawPhoto) : []), ...(settings.explainers ? [explainerTool(r)] : [])] : undefined,
+      tools: canTools && (memOk || wantsExpl) ? [...(memOk ? memoryTools(sawPhoto) : []), ...(wantsExpl ? [explainerTool(r)] : [])] : undefined,
       onText: ({ text: t }) => {
         if (reply !== r) return;
         scene.setActivity({ thinking: false, looking: false });
@@ -1402,6 +1404,7 @@ function layoutExplainer() {
   document.body.classList.toggle('explaining', explainer.open);
   scene.resize();
 }
+const EXPLAIN_RE = /почему|зачем|отчего|откуда|как\s+(?:устро|работа|появ|получа|раст|лета|плава|делают|сделан|выгляд|образ)|объясни|расскажи\s+(?:как|про|о)|что\s+(?:такое|будет|если)|из\s+чего|покажи|нарисуй|сколько|где\s+живут|why|how\s|what\s+is|explain|show\s+me/i;
 function explainerTool(r) {
   return {
     name: EXPLAINER_NAME,
