@@ -83,6 +83,7 @@ function onExplainerStep(i, n) {
   }
 }
 // шаги идут в такт речи: каждое новое предложение того же ответа — следующий шаг (таймер остаётся запасным)
+explainer.hold = () => voice.active && Boolean(explainer.r) && explainer.r === reply && !explainer.manual;
 function explainerOnSentence(r) {
   if (!explainer.open || explainer.manual || !r || r !== explainer.r) return;
   if (explainer.heard++ > 0 && explainer.step < explainer.spec.steps.length - 1) explainer.go(explainer.step + 1);
@@ -1915,13 +1916,18 @@ els.menu.addEventListener('click', async (e) => {
   if (act === 'quit') api.quit();
 });
 
-function resetChat() {
+function resetChat(silent = false) {
   api.resetChat?.();
   voice.stop();
   explainer.close();
   els.log.replaceChildren(); // чистый лист — и в ленте тоже
   reply = null;
-  say('Всё, я всё забыл. Начнём с чистого листа!', 'wink');
+  // брошенный ответ уже не придёт — «думаю…» и позу раздумья убираем сами
+  scene.setActivity({ thinking: false, looking: false });
+  setStatus('');
+  els.bubble.classList.remove('thinking');
+  if (!silent) say('Всё, я всё забыл. Начнём с чистого листа!', 'wink');
+  else hideBubble();
 }
 
 // ---------------- команды из main ----------------
@@ -1939,12 +1945,13 @@ api.onCommand(({ name, forceShow }) => {
 });
 api.onConfig((c) => {
   const gotKey = !cfg.has_apiKey && c.has_apiKey;
-  if (cfg && Boolean(cfg.kidsMode) !== Boolean(c.kidsMode)) api.resetChat?.(); // сменился характер — старый разговор не тянем
+  const kidsFlip = cfg && Boolean(cfg.kidsMode) !== Boolean(c.kidsMode); // сменился характер — старый разговор не тянем
   cfg = c;
   voice.configure(c);
   sfx.setMuted(c.muted);
   renderVoiceMode();
   renderLogBtn();
+  if (kidsFlip) resetChat(true);
   // только что вставили ключ — он "оживает" и коротко рассказывает, что умеет
   if (gotKey && state.visible) {
     whenFree(async () => {
@@ -2170,11 +2177,11 @@ function positionBubble() {
   const h = scene.headScreen();
   // невысокий экран: окошко объяснялки не опускается ниже, чем нужно облачку над головой (~3 строки)
   if (explainer.open && h.visible) {
-    const eh = `${Math.round(Math.max(200, Math.min(340, window.innerHeight * 0.36, h.y - 140)))}px`;
+    const eh = `${Math.round(Math.max(270, Math.min(340, window.innerHeight * 0.36, h.y - 140)))}px`;
     if (explainer.root.style.height !== eh) explainer.root.style.height = eh;
   }
   // совсем мало места (голова у самого окошка) — облачко с ответом поверх окошка, а не под ним
-  els.bubble.classList.toggle('over', explainer.open && h.visible && h.y - 140 < 200);
+  els.bubble.classList.toggle('over', explainer.open && h.visible && h.y - 140 < 270);
   const show = h.visible && (state.visible || scene.mode === 'peeking' || scene.mode === 'hanging' || scene.mode === 'descending');
   els.bubble.classList.toggle('hidden', !show);
   if (!show || bubbleIdle()) return;

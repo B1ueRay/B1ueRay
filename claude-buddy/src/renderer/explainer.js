@@ -24,7 +24,7 @@ const CSS = `
   border-radius: 999px; min-width: 32px; height: 32px; padding: 0 10px; -webkit-tap-highlight-color: transparent; }
 .explainer button:active { transform: scale(0.94); }
 .explainer button:disabled { opacity: 0.35; }
-.explainer .ex-stage { position: relative; flex: 1; min-height: 120px; }
+.explainer .ex-stage { position: relative; flex: 1; min-height: 80px; }
 .explainer canvas { position: absolute; inset: 0; width: 100%; height: 100%; touch-action: none; cursor: grab; }
 .explainer .ex-cap { padding: 6px 14px 4px; min-height: 2.7em; font-size: 15px; }
 .explainer .ex-cap.swap { animation: capIn 0.3s ease-out; }
@@ -408,7 +408,9 @@ export class Explainer {
     this.last = now;
     this.t += dt;
     this.resize();
-    if (!this.manual && this.spec.steps.length > 1 && now - this.stepAt > this.stepMs) {
+    // пока он рассказывает этот же ответ, шаги листает речь (hold), а таймер ждёт — иначе убегает вперёд
+    if (this.hold?.()) this.stepAt = now;
+    else if (!this.manual && this.spec.steps.length > 1 && now - this.stepAt > this.stepMs) {
       if (this.step < this.spec.steps.length - 1) this.go(this.step + 1);
       else this.manual = true; // показали всё — дальше листает сам ребёнок
     }

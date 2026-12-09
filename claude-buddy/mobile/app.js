@@ -1395,6 +1395,7 @@ function onExplainerStep(i, n) {
   }
 }
 // шаги идут в такт речи: каждое новое предложение того же ответа — следующий шаг (таймер остаётся запасным)
+explainer.hold = () => voice.active && Boolean(explainer.r) && explainer.r === reply && !explainer.manual;
 function explainerOnSentence(r) {
   if (!explainer.open || explainer.manual || !r || r !== explainer.r) return;
   if (explainer.heard++ > 0 && explainer.step < explainer.spec.steps.length - 1) explainer.go(explainer.step + 1);
