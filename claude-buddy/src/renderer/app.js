@@ -1870,7 +1870,7 @@ function hoverStart() {
 const LANDED_LINES = ['Фух, приехали!', 'Ух, с ветерком!', 'Новое место? Мне нравится.', 'Предупреждать надо, я чуть кофе не пролил!'];
 function landed(dist) {
   const now = performance.now();
-  if (dist < 300 || state.sleeping || state.chatOpen || state.seq || voice.active || (reply && !reply.done)) return;
+  if (dist < 300 || scene.dead || state.sleeping || state.chatOpen || state.seq || voice.active || (reply && !reply.done)) return;
   if (now - (state.landedAt || -1e9) < 10 * 60 * 1000 || Math.random() > 0.5) return;
   state.landedAt = now;
   say(LANDED_LINES[Math.floor(Math.random() * LANDED_LINES.length)], 'laugh', { noNote: true });
@@ -2007,6 +2007,7 @@ api.onPower?.(({ away }) => {
     state.awayAt = Date.now(); // [1]
     markSeen(); // [16]
     endWait();
+    if (explainer.open) explainer.close(); // экран заблокирован — сценку никто не смотрит, а рисовала бы на полной частоте
   }
   if (!away) {
     scene.onWake?.();

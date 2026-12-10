@@ -404,6 +404,11 @@ export class Explainer {
   frame(now) {
     this.raf = 0;
     if (!this.open && !this.closingUntil) return;
+    // всё показано и никто не крутит — хватит 30 кадров (окно оверлея не тормозится браузером в фоне)
+    if (this.manual && !this.drag && now - this.last < 1000 / 31) {
+      this.raf = requestAnimationFrame((t) => this.frame(t));
+      return;
+    }
     const dt = Math.min(0.05, (now - this.last) / 1000);
     this.last = now;
     this.t += dt;

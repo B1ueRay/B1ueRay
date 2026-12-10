@@ -1246,7 +1246,7 @@ function trimTurns(list) {
   return list.map((t, i) => {
     if (i >= keep || typeof t.content !== 'string') return t;
     let c = t.role === 'assistant' ? t.content.replace(/\[[a-z_]+\]\s*/gi, '') : t.content;
-    if (c.length > 400) c = `${c.slice(0, 400)}…`;
+    if (c.length > 400) c = `${Array.from(c).slice(0, 400).join('')}…`; // по символам: эмодзи пополам не режем
     return c === t.content ? t : { ...t, content: c };
   });
 }
