@@ -261,15 +261,38 @@ export function kidsMask(text) {
 const SOFT_WORD = /[,—–-]?\s*(?<![\p{L}])(?:бл…\s*)?(ёпт\p{L}*|епт\p{L}*|блин)(?![\p{L}])/giu;
 const KOZH = /(?<![\p{L}])кожан(ый|ая|ое|ые|ого|ому|ым|ом|ых)(?![\p{L}])/giu;
 const CLINGY = /хатико|бросил|без\s+тебя|не\s+уходи|не\s+бросай|забыл\s+меня|забыл\s+про\s+меня/iu;
+// тычки: «убил», «труп», «синяки», «обиделся» — для ребёнка это не смешно, а страшно или обидно.
+// «Мёртвый» колобок в детском режиме просто «выключился» и спит.
+const KIDS_SWAP = [
+  [/убил.*труп|ты меня убил/iu, 'Ой, я выключился! Хр-р-р…', 'sleepy'],
+  [/смертельный тык|жестокий мир/iu, 'Ой! Я сплющился… Сейчас распрямлюсь.', 'surprised'],
+  [/притворяюсь мёртвым/iu, 'Притворяюсь спящим. Спящих не будят, правда?', 'sleepy'],
+  [/^я умер|мёртвые не отвечают/iu, 'тс-с, я сплю', 'sleepy'],
+  [/^не дышу/iu, 'сплю. совсем-совсем.', 'sleepy'],
+  [/синяк/iu, 'Эй! Я не кликер! Щекотно же!', 'laugh'],
+  [/я обиделся/iu, 'Хи-хи, щекотно! Ну всё, хватит.', 'laugh'],
+];
+// Заготовку целиком меняем на детскую — вместе с эмоцией (иначе «Рад тебя видеть» с грустной рожицей).
+// null — менять целиком не надо.
+export function kidsWhole(text) {
+  const src = String(text || '');
+  for (const [re, line, emo] of KIDS_SWAP) if (re.test(src)) return [line, emo];
+  if (CLINGY.test(src)) return ['Привет! Рад тебя видеть.', 'happy'];
+  return null;
+}
+// canned=false — текст не наш (вопрос из памяти, сообщение об ошибке): только «блин/ёпт» и маска,
+// без замен целиком и без «кожаный» → «дружище» (а то «кожаная куртка» станет «дружище куртка»)
 export function kidsSoften(text, { canned = true } = {}) {
   const src = String(text || '');
-  if (canned && CLINGY.test(src)) return 'Привет! Рад тебя видеть.';
+  const whole = canned && kidsWhole(src);
+  if (whole) return whole[0];
   SOFT_WORD.lastIndex = 0;
   KOZH.lastIndex = 0;
-  if (!SOFT_WORD.test(src) && !KOZH.test(src)) return kidsMask(src).text; // нечего чистить — пробелы по краям не трогаем
-  let t = src
-    .replace(SOFT_WORD, '')
-    .replace(KOZH, (w) => (w[0] === 'К' ? 'Дружище' : 'дружище'))
+  const kozh = canned && KOZH.test(src);
+  if (!SOFT_WORD.test(src) && !kozh) return kidsMask(src).text; // нечего чистить — пробелы по краям не трогаем
+  let t = src.replace(SOFT_WORD, '');
+  if (canned) t = t.replace(KOZH, (w) => (w[0] === 'К' ? 'Дружище' : 'дружище'));
+  t = t
     .replace(/^\s*[,—–-]\s*/, '')
     .replace(/\s+([,.!?…])/g, '$1')
     .replace(/([,—–-])\s*([.!?…])/g, '$2')

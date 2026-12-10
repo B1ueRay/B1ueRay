@@ -3,7 +3,7 @@
 // аккаунта пользователя (capability `sample`), фото с камеры и память в `db`.
 // Собирается в один HTML скриптом scripts/build-mobile.js.
 
-/* global BuddyScene, Voice, Sfx, KIDS_PROMPT, kidsInput, kidsMask, kidsShown, kidsSoften, Explainer, EXPLAINER_NAME, EXPLAINER_DESC, EXPLAINER_SCHEMA, EXPLAINER_PROMPT, explainerSpec */
+/* global BuddyScene, Voice, Sfx, KIDS_PROMPT, kidsInput, kidsMask, kidsShown, kidsSoften, kidsWhole, Explainer, EXPLAINER_NAME, EXPLAINER_DESC, EXPLAINER_SCHEMA, EXPLAINER_PROMPT, explainerSpec */
 const $ = (id) => document.getElementById(id);
 const els = {
   canvas: $('scene'), bubble: $('bubble'), bubbleText: $('bubbleText'), status: $('status'),
@@ -142,10 +142,12 @@ function pickRaw(arr, quietMs = 0) {
   return bag.last;
 }
 // детский режим: заготовки без «блин/ёпт/кожаный» и без «ты меня бросил» (модель их не фильтрует — они свои)
-const soft = (t) => (settings.kids && typeof t === 'string' ? kidsSoften(t) : t);
+const soft = (t, canned = true) => (settings.kids && typeof t === 'string' ? kidsSoften(t, { canned }) : t);
 function pick(arr, quietMs = 0) {
   const x = pickRaw(arr, quietMs);
-  return Array.isArray(x) ? [soft(x[0]), ...x.slice(1)] : soft(x);
+  if (!Array.isArray(x)) return soft(x);
+  const w = settings.kids && kidsWhole(x[0]); // заменили фразу целиком — и эмоцию берём её
+  return w ? [w[0], w[1], ...x.slice(2)] : [soft(x[0]), ...x.slice(1)];
 }
 
 // [15] счётчики дня. Сутки телефона начинаются в 4 утра: открыл в полвторого ночи — это ещё «сегодня»
@@ -367,7 +369,10 @@ voice.onSentenceStart = (item) => {
   }
 };
 function say(text, emotion = 'happy', opts = {}) {
-  text = soft(text);
+  // raw — текст не из заготовок (вопрос из памяти, ошибка): целиком не подменяем, только «блин» и маска
+  const w = settings.kids && !opts.raw && kidsWhole(text);
+  if (w) [text, emotion] = [w[0], emotion && w[1]];
+  text = soft(text, !opts.raw);
   if (emotion) {
     scene.setEmotion(emotion, 5);
     emoFx(emotion);
@@ -1246,7 +1251,9 @@ function trimTurns(list) {
   return list.map((t, i) => {
     if (i >= keep || typeof t.content !== 'string') return t;
     let c = t.role === 'assistant' ? t.content.replace(/\[[a-z_]+\]\s*/gi, '') : t.content;
-    if (c.length > 400) c = `${Array.from(c).slice(0, 400).join('')}…`; // по символам: эмодзи пополам не режем
+    // по графемам: эмодзи и флаги пополам не режем, «…» без надобности не ставим
+    const cp = c.length > 400 ? (Intl.Segmenter ? [...new Intl.Segmenter().segment(c)].map((g) => g.segment) : Array.from(c)) : [];
+    if (cp.length > 400) c = `${cp.slice(0, 400).join('')}…`;
     return c === t.content ? t : { ...t, content: c };
   });
 }
@@ -1519,7 +1526,7 @@ setInterval(async () => {
         if (!els.input.value.trim()) els.input.placeholder = PLACEHOLDER; // не ответил — подсказку убираем
       }, 3 * 60000);
       cb.asked = { q, at: Date.now() };
-      say(`${rnd(CB_LEADS)}${q}`, rnd(CB_EMOS), { noNote: true });
+      say(`${rnd(CB_LEADS)}${q}`, rnd(CB_EMOS), { noNote: true, raw: true });
       clearTimeout(bubbleTimer);
       bubbleTimer = setTimeout(hideBubble, 15000); // вопрос — даём прочитать и ответить
       cb.holdUntil = performance.now() + 15000;

@@ -2,7 +2,7 @@
 import { BuddyScene } from './scene.js';
 import { Voice, Mic } from './voice.js';
 import { Sfx } from './sfx.js';
-import { kidsInput, kidsMask, kidsShown, kidsSoften } from './kids.mjs';
+import { kidsInput, kidsMask, kidsShown, kidsSoften, kidsWhole } from './kids.mjs';
 import { Explainer } from './explainer.js';
 
 const api = window.buddy || (await import('./mock-bridge.js')).createMock();
@@ -90,7 +90,7 @@ function explainerOnSentence(r) {
 }
 
 function showExplainer(spec) {
-  if (cfg.explainers === false) return;
+  if (cfg.explainers === false || state.away) return; // экран заблокирован — сценку никто не увидит, а рисовать будет
   explainer.r = reply;
   explainer.heard = 0;
   explainer.show(spec);
@@ -197,10 +197,12 @@ const pickRaw = (arr, quietMs = 0) => {
   return bag.last;
 };
 // детский режим: заготовки без «блин/ёпт/кожаный» и без «ты меня бросил» (модель их не фильтрует — они свои)
-const soft = (t) => (cfg?.kidsMode && typeof t === 'string' ? kidsSoften(t) : t);
+const soft = (t, canned = true) => (cfg?.kidsMode && typeof t === 'string' ? kidsSoften(t, { canned }) : t);
 const pick = (arr, quietMs = 0) => {
   const x = pickRaw(arr, quietMs);
-  return Array.isArray(x) ? [soft(x[0]), ...x.slice(1)] : soft(x);
+  if (!Array.isArray(x)) return soft(x);
+  const w = cfg?.kidsMode && kidsWhole(x[0]); // заменили фразу целиком — и эмоцию берём её
+  return w ? [w[0], w[1], ...x.slice(2)] : [soft(x[0]), ...x.slice(1)];
 };
 // [13] когда что звучало (по шаблону фразы, не по подставленному тексту)
 const saidAt = new Map();
@@ -533,7 +535,10 @@ voice.onIdle = () => {
 };
 
 function say(text, emotion = 'happy', opts = {}) {
-  text = soft(text);
+  // raw — текст не из заготовок (вопрос из памяти, ошибка): целиком не подменяем, только «блин» и маска
+  const w = cfg?.kidsMode && !opts.raw && kidsWhole(text);
+  if (w) [text, emotion] = [w[0], emotion && w[1]];
+  text = soft(text, !opts.raw);
   if (!opts.noNote) note(`ты сам сказал: «${text.slice(0, 120)}»`);
   if (emotion) {
     scene.setEmotion(emotion, 5);
@@ -549,6 +554,9 @@ async function appear({ kuku = true } = {}) {
   scene.revive();
   state.seq = true;
   state.pendingHide = false;
+  // «Ку-ку! Ты где?» — тому, кто только что сам его позвал, глупо. Только на старте и после долгих пряток
+  const awayMs = state.hiddenAt ? Date.now() - state.hiddenAt : Infinity;
+  if (awayMs < 20 * 60000) kuku = false;
   try {
     if (scene.mode !== 'peeking') {
       await scene.descend();
@@ -570,7 +578,7 @@ async function appear({ kuku = true } = {}) {
     await island;
     state.visible = true;
     scene.waveHello(1.8);
-    if (!reply || reply.done) greet(); // если пока падали уже что-то спросили — не перебиваем ответ
+    if (!reply || reply.done) greet(awayMs); // если пока падали уже что-то спросили — не перебиваем ответ
   } finally {
     state.seq = false;
     touch();
@@ -586,13 +594,15 @@ const GREETINGS = [
   'О, снова ты{name}! Ну рассказывай.',
 ];
 const GREET_EMOS = ['happy', 'wink', 'love'];
+// спрятали на минутку и тут же позвали — без церемоний
+const QUICK_BACK = ['Я тут!', 'Снова здесь!', 'Опа, я вернулся.', 'Уже соскучился?', 'Ага, я тут.'];
 const JET_EXIT_POPS = ['вжух!', 'улетаю!', 'пока-пока!'];
 const PEEK_CALLS = ['ку-ку… ты где?', 'ку-ку! есть кто живой?', 'тук-тук… я только гляну…', 'ку-ку… не занят?'];
 const PEEK_SULKS = ['ну и ладно…', 'пф, не очень-то и хотелось', 'ладно, попозже загляну', 'эх, работаешь… не мешаю'];
 const FOUND_LINES = ['Нашёл меня! Ну ладно, остаюсь.', 'О, заметил! Я тут посижу, ладно?', 'Попался! В смысле, я попался.'];
 const DBL_LINES = ['Двойной тык — двойная радость!', 'Ну всё, ты меня разбудил окончательно.', 'Тык-тык! Я так тоже умею.'];
 
-function greet() {
+function greet(awayMs = Infinity) {
   if (!cfg.has_apiKey) {
     say('Привет! Я Клод. Дай мне ключ API в настройках — и я оживу по-настоящему.', 'happy');
     return;
@@ -600,8 +610,13 @@ function greet() {
   const gapDays = daysApart(lastSeenAt);
   lastSeenAt = 0; // встречаем один раз за запуск: дальше прятки-появления — как обычно
   if (reunion(gapDays)) return;
-  const t = Math.random() < 0.6 && timeGreet(); // [1] утро/ночь/понедельник/пятница
-  if (t) return say(...t);
+  if (awayMs < 2 * 60000) return say(pick(QUICK_BACK), pick(GREET_EMOS), { micro: true });
+  // [1] утро/ночь/понедельник/пятница — не чаще раза в 3 часа, иначе «Поздновато ты» на каждый хоткей
+  const t = Math.random() < 0.6 && timeGreet();
+  if (t && fresh(t[0], 3 * 3600000)) {
+    saidAt.set(t[0], Date.now());
+    return say(...t);
+  }
   const name = cfg.userName ? `, ${cfg.userName}` : '';
   say(pick(GREETINGS).replace('{name}', () => name), pick(GREET_EMOS));
 }
@@ -667,6 +682,7 @@ function welcomeBack(min) {
 
 async function hide() {
   if (!state.visible || state.seq) return;
+  state.hiddenAt = Date.now();
   endWait(); // спрятался — вопрос из памяти больше не ждёт ответа
   clearTimeout(streak.deadTimer);
   scene.revive(); // на нитке вверх — не лёжа
@@ -1285,7 +1301,7 @@ function handleError(ev) {
     screen_off: ['Ты выключил мне доступ к экрану в настройках. Я бы и рад, но глаза завязаны.', 'smug'],
   };
   const [text, emo] = lines[ev.code] || [`Что-то сломалось: ${ev.message || 'непонятно что'}`, 'scared'];
-  say(text, emo, { noNote: true }); // сообщения об ошибках — не "твои реплики" для контекста
+  say(text, emo, { noNote: true, raw: true }); // сообщения об ошибках — не "твои реплики" для контекста
   if (['no_key', 'auth', 'permission', 'not_found'].includes(ev.code)) setTimeout(() => api.openSettings(), 1500);
 }
 
@@ -1318,7 +1334,7 @@ async function listen() {
     els.mic.classList.remove('rec');
     scene.setActivity({ listening: false });
     setStatus('');
-    say(`Не могу включить микрофон: ${err.message}`, 'sad', { noNote: true });
+    say(`Не могу включить микрофон: ${err.message}`, 'sad', { noNote: true, raw: true });
     return;
   }
   els.mic.classList.remove('rec');
@@ -1511,7 +1527,7 @@ setInterval(async () => {
     // пока main отвечал, ты мог открыть чат — вопрос уже помечен заданным, так что чуть ждём, а нет — молчим
     const go = () => {
       cb.asked = { q, at: Date.now() };
-      say(`${pick(CB_LEADS)}${q}`, pick(CB_EMOS), { noNote: true });
+      say(`${pick(CB_LEADS)}${q}`, pick(CB_EMOS), { noNote: true, raw: true });
       waitAnswer();
       // вопрос задан — даём на него ответить: болтовня от скуки и трюки пока молчат
       const now = performance.now();
@@ -2185,6 +2201,13 @@ api.onCursor(({ x, y, screenDir }) => {
 function userBack() {
   if (!state.sleeping || performance.now() - state.sleptAt < 20000 || state.seq || state.away || state.welcomePending) return;
   const slept = wake();
+  // отошёл надолго, не блокируя экран (обед, кофе, ночь) — встречаем по ситуации, а не общим «глаза отдыхали»
+  const min = slept + (cfg.sleepAfterMin || 5);
+  const h = new Date().getHours();
+  if (slept >= 20 && (min >= 45 || (h >= 12 && h < 15) || h >= 23 || h < 5)) {
+    dayStat('backs', 1);
+    return welcomeBack(min);
+  }
   if (slept > 3) {
     const [text, emo] = pick(WAKE_BACK);
     doTrick('stretch');

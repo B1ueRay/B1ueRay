@@ -405,7 +405,7 @@ export class Explainer {
     this.raf = 0;
     if (!this.open && !this.closingUntil) return;
     // всё показано и никто не крутит — хватит 30 кадров (окно оверлея не тормозится браузером в фоне)
-    if (this.manual && !this.drag && now - this.last < 1000 / 31) {
+    if (this.manual && !this.drag && now - this.last < 1000 / 30 - 4) {
       this.raf = requestAnimationFrame((t) => this.frame(t));
       return;
     }
@@ -415,7 +415,7 @@ export class Explainer {
     this.resize();
     // пока он рассказывает этот же ответ, шаги листает речь (hold), а таймер ждёт — иначе убегает вперёд
     if (this.hold?.()) this.stepAt = now;
-    else if (!this.manual && this.spec.steps.length > 1 && now - this.stepAt > this.stepMs) {
+    else if (!this.manual && (this.spec.steps.length < 2 || now - this.stepAt > this.stepMs)) {
       if (this.step < this.spec.steps.length - 1) this.go(this.step + 1);
       else this.manual = true; // показали всё — дальше листает сам ребёнок
     }
