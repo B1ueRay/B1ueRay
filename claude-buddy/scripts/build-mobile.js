@@ -38,7 +38,7 @@ const js = [
   asModule(read('src/renderer/scene.js'), ['BuddyScene'], sceneFix),
   asModule(read('src/renderer/voice.js'), ['Voice']),
   asModule(read('src/renderer/sfx.js'), ['Sfx']),
-  asModule(read('src/renderer/kids.mjs'), ['KIDS_PROMPT', 'kidsInput', 'kidsMask', 'kidsShown']),
+  asModule(read('src/renderer/kids.mjs'), ['KIDS_PROMPT', 'kidsInput', 'kidsMask', 'kidsShown', 'kidsSoften']),
   asModule(read('src/renderer/explainer-spec.mjs'), ['EXPLAINER_NAME', 'EXPLAINER_DESC', 'EXPLAINER_SCHEMA', 'EXPLAINER_PROMPT', 'explainerSpec']),
   asModule(read('src/renderer/explainer.js'), ['Explainer']),
   read('mobile/app.js'),

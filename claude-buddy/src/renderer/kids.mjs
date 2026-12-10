@@ -254,3 +254,28 @@ export function kidsMask(text) {
   if (!hit) return { text: src, hit: false };
   return { text: res + src.slice(i), hit: true };
 }
+
+// Заготовки самого колобка (приветствия, ворчание во сне, «ку-ку») мимо модели и KIDS_PROMPT не идут —
+// в детском режиме чистим их тут: «блин»/«ёпт» убираем, «кожаный» → «дружище»,
+// а фразы с давлением на привязанность («как Хатико», «ты меня бросил») заменяем нейтральной.
+const SOFT_WORD = /[,—–-]?\s*(?<![\p{L}])(?:бл…\s*)?(ёпт\p{L}*|епт\p{L}*|блин)(?![\p{L}])/giu;
+const KOZH = /(?<![\p{L}])кожан(ый|ая|ое|ые|ого|ому|ым|ом|ых)(?![\p{L}])/giu;
+const CLINGY = /хатико|бросил|без\s+тебя|не\s+уходи|не\s+бросай|забыл\s+меня|забыл\s+про\s+меня/iu;
+export function kidsSoften(text, { canned = true } = {}) {
+  const src = String(text || '');
+  if (canned && CLINGY.test(src)) return 'Привет! Рад тебя видеть.';
+  SOFT_WORD.lastIndex = 0;
+  KOZH.lastIndex = 0;
+  if (!SOFT_WORD.test(src) && !KOZH.test(src)) return kidsMask(src).text; // нечего чистить — пробелы по краям не трогаем
+  let t = src
+    .replace(SOFT_WORD, '')
+    .replace(KOZH, (w) => (w[0] === 'К' ? 'Дружище' : 'дружище'))
+    .replace(/^\s*[,—–-]\s*/, '')
+    .replace(/\s+([,.!?…])/g, '$1')
+    .replace(/([,—–-])\s*([.!?…])/g, '$2')
+    .replace(/\s{2,}/g, ' ')
+    .trim();
+  // «Блин, опять ты» → «Опять ты»: заглавную возвращаем только в начало
+  if (/^\p{Lu}/u.test(src.trim()) && /^\p{Ll}/u.test(t)) t = t[0].toUpperCase() + t.slice(1);
+  return kidsMask(t).text;
+}

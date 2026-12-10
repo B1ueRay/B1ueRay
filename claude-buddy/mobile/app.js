@@ -3,7 +3,7 @@
 // аккаунта пользователя (capability `sample`), фото с камеры и память в `db`.
 // Собирается в один HTML скриптом scripts/build-mobile.js.
 
-/* global BuddyScene, Voice, Sfx, KIDS_PROMPT, kidsInput, kidsMask, kidsShown, Explainer, EXPLAINER_NAME, EXPLAINER_DESC, EXPLAINER_SCHEMA, EXPLAINER_PROMPT, explainerSpec */
+/* global BuddyScene, Voice, Sfx, KIDS_PROMPT, kidsInput, kidsMask, kidsShown, kidsSoften, Explainer, EXPLAINER_NAME, EXPLAINER_DESC, EXPLAINER_SCHEMA, EXPLAINER_PROMPT, explainerSpec */
 const $ = (id) => document.getElementById(id);
 const els = {
   canvas: $('scene'), bubble: $('bubble'), bubbleText: $('bubbleText'), status: $('status'),
@@ -122,7 +122,7 @@ document.addEventListener('visibilitychange', () => document.hidden && saidTimer
 // [15] Из мешка берём то, что давно не звучало (в том числе из других списков); quietMs — строго:
 // всё звучало за quietMs → null, и болтовня от скуки лучше промолчит, чем повторится
 const bags = new WeakMap();
-function pick(arr, quietMs = 0) {
+function pickRaw(arr, quietMs = 0) {
   let bag = bags.get(arr);
   if (!bag || !bag.queue.length) {
     const queue = [...arr].sort(() => Math.random() - 0.5);
@@ -140,6 +140,12 @@ function pick(arr, quietMs = 0) {
   bag.last = bag.queue.splice(i, 1)[0];
   markSaid(keyOf(bag.last));
   return bag.last;
+}
+// детский режим: заготовки без «блин/ёпт/кожаный» и без «ты меня бросил» (модель их не фильтрует — они свои)
+const soft = (t) => (settings.kids && typeof t === 'string' ? kidsSoften(t) : t);
+function pick(arr, quietMs = 0) {
+  const x = pickRaw(arr, quietMs);
+  return Array.isArray(x) ? [soft(x[0]), ...x.slice(1)] : soft(x);
 }
 
 // [15] счётчики дня. Сутки телефона начинаются в 4 утра: открыл в полвторого ночи — это ещё «сегодня»
@@ -361,6 +367,7 @@ voice.onSentenceStart = (item) => {
   }
 };
 function say(text, emotion = 'happy', opts = {}) {
+  text = soft(text);
   if (emotion) {
     scene.setEmotion(emotion, 5);
     emoFx(emotion);

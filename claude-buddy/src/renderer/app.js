@@ -2,7 +2,7 @@
 import { BuddyScene } from './scene.js';
 import { Voice, Mic } from './voice.js';
 import { Sfx } from './sfx.js';
-import { kidsInput, kidsMask, kidsShown } from './kids.mjs';
+import { kidsInput, kidsMask, kidsShown, kidsSoften } from './kids.mjs';
 import { Explainer } from './explainer.js';
 
 const api = window.buddy || (await import('./mock-bridge.js')).createMock();
@@ -176,7 +176,7 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const hk = (k) => (k || '').replace(/CommandOrControl|CmdOrCtrl/g, 'Ctrl');
 // "мешок" без повторов: фраза не вернётся, пока не прозвучат остальные, и не пойдёт дважды подряд
 const bags = new WeakMap();
-const pick = (arr, quietMs = 0) => {
+const pickRaw = (arr, quietMs = 0) => {
   if (arr.length < 3) return arr[Math.floor(Math.random() * arr.length)];
   let bag = bags.get(arr);
   if (!bag || !bag.queue.length) {
@@ -195,6 +195,12 @@ const pick = (arr, quietMs = 0) => {
   bag.last = bag.queue.splice(i, 1)[0];
   saidAt.set(keyOf(bag.last), Date.now());
   return bag.last;
+};
+// детский режим: заготовки без «блин/ёпт/кожаный» и без «ты меня бросил» (модель их не фильтрует — они свои)
+const soft = (t) => (cfg?.kidsMode && typeof t === 'string' ? kidsSoften(t) : t);
+const pick = (arr, quietMs = 0) => {
+  const x = pickRaw(arr, quietMs);
+  return Array.isArray(x) ? [soft(x[0]), ...x.slice(1)] : soft(x);
 };
 // [13] когда что звучало (по шаблону фразы, не по подставленному тексту)
 const saidAt = new Map();
@@ -527,6 +533,7 @@ voice.onIdle = () => {
 };
 
 function say(text, emotion = 'happy', opts = {}) {
+  text = soft(text);
   if (!opts.noNote) note(`ты сам сказал: «${text.slice(0, 120)}»`);
   if (emotion) {
     scene.setEmotion(emotion, 5);
