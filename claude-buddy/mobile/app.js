@@ -2038,7 +2038,7 @@ function poke(wasSleeping = state.sleeping, part = 'face') {
     scene.playDead(6);
     armRevive();
     sfx.boing();
-    note('тебя затыкали — ты притворился мёртвым');
+    note(settings.kids ? 'тебя затыкали — ты «выключился» и задремал' : 'тебя затыкали — ты притворился мёртвым');
     return say(...pick(sleepyMood() ? POKE_FLOP_SLEEPY : POKE_FLOP));
   }
   // [15] юбилей не теряется: прозвучит на ближайшем тычке без своей реплики

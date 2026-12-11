@@ -560,7 +560,7 @@ function say(text, emotion = 'happy', opts = {}) {
 }
 
 // ---------------- появление / прятки ----------------
-async function appear({ kuku = true } = {}) {
+async function appear({ kuku = true, greet: hello = true } = {}) {
   if (state.visible || state.seq) return;
   scene.revive();
   state.seq = true;
@@ -589,7 +589,8 @@ async function appear({ kuku = true } = {}) {
     await island;
     state.visible = true;
     scene.waveHello(1.8);
-    if (!reply || reply.done) greet(awayMs); // если пока падали уже что-то спросили — не перебиваем ответ
+    // позвали делом (вопрос, чат, микрофон) — не здороваемся поверх; и если пока падали уже что-то спросили
+    if (hello && (!reply || reply.done) && !mic.recording) greet(awayMs);
   } finally {
     state.seq = false;
     touch();
@@ -671,17 +672,21 @@ const BACK_LUNCH = [
   ['С возвращением с обеда! Теперь главное — не уснуть. Мне тоже.', 'sleepy'],
 ];
 const BACK_NIGHT = [['Ты чего вернулся в такое время? Иди спать, ёпт. Ладно, посижу с тобой.', 'sleepy']];
-function welcomeBack(min) {
-  if (!state.visible || state.seq || voice.active || (reply && !reply.done)) return;
+function welcomeBack(min, { slept: wasAsleep = false } = {}) {
+  if (!state.visible || state.seq || voice.active || (reply && !reply.done)) return false;
   const h = new Date().getHours();
-  const slept = state.sleeping;
+  const slept = state.sleeping || wasAsleep;
   wake();
   touch();
-  if (min >= 36 * 60 && reunion(daysApart(Date.now() - min * 60000))) return; // [16] экран был заблокирован несколько дней
+  if (min >= 36 * 60 && reunion(daysApart(Date.now() - min * 60000))) return true; // [16] экран был заблокирован несколько дней
   let pool = min >= 45 ? BACK_LONG : BACK_SHORT;
   if (h >= 12 && h < 15 && min >= 20) pool = BACK_LUNCH;
   else if ((h >= 23 || h < 5) && min >= 10) pool = BACK_NIGHT;
-  let [text, emo] = (min >= 240 && timeGreet()) || pick(pool); // утром после ночи — «доброе утро»
+  // утром после ночи — «доброе утро» (и помечаем: хоткей через полчаса не повторит его)
+  const tg = min >= 240 && timeGreet();
+  const useTg = tg && fresh(tg[0], 3 * 3600000);
+  if (useTg) saidAt.set(tg[0], Date.now());
+  let [text, emo] = (useTg && tg) || pick(pool);
   if (pool === BACK_SHORT && dayStat('backs') >= 3 && Math.random() < 0.4 && fresh(BACK_COUNT[0], 3 * 3600000)) {
     saidAt.set(BACK_COUNT[0], Date.now());
     [text, emo] = BACK_COUNT;
@@ -689,6 +694,7 @@ function welcomeBack(min) {
   text = fill(text);
   if (slept || min >= 45) doTrick('stretch');
   say(text, emo);
+  return true;
 }
 
 async function hide() {
@@ -759,7 +765,7 @@ function ensureShown() {
   // спрятан, прячется прямо сейчас или уползает после подглядывания — вернётся, как только освободится
   if (!state.visible || state.hiding) {
     whenFree(() => {
-      if (!state.visible) appear({ kuku: false });
+      if (!state.visible) appear({ kuku: false, greet: false }); // вызван делом — помашет, но не перебьёт приветствием
     });
   }
 }
@@ -1352,7 +1358,8 @@ async function listen() {
   els.mic.classList.remove('rec');
   scene.setActivity({ listening: false });
   scene.micLevel = 0;
-  if (gen !== state.listenGen || !state.visible) {
+  // спрятали — hide() сменил listenGen; «ещё не виден» (он как раз падает на остров) — не повод терять фразу
+  if (gen !== state.listenGen || state.hiding) {
     setStatus('');
     return; // пока слушал — спрятали или начали новую запись
   }
@@ -1364,7 +1371,7 @@ async function listen() {
   setStatus('распознаю…');
   const res = await api.transcribe(await blob.arrayBuffer(), blob.type);
   setStatus('');
-  if (gen !== state.listenGen || !state.visible) return;
+  if (gen !== state.listenGen || state.hiding) return;
   if (!res.ok) {
     say(res.code === 'stt_auth' ? 'Ключ распознавания речи не подходит.' : `Распознавание сломалось: ${res.message}`, 'sad', { noNote: true });
     return;
@@ -1758,7 +1765,7 @@ function poke(part = 'face') {
     scene.playDead(6);
     armRevive();
     sfx.boing();
-    note('тебя затыкали — ты притворился мёртвым');
+    note(cfg.kidsMode ? 'тебя затыкали — ты «выключился» и задремал' : 'тебя затыкали — ты притворился мёртвым');
     return say(...pick(sleepyMood() ? POKE_FLOP_SLEEPY : POKE_FLOP));
   }
   // [15] юбилей не теряется: прозвучит на ближайшем тычке без своей реплики
@@ -2217,8 +2224,11 @@ function userBack() {
   const min = slept + (cfg.sleepAfterMin || 5);
   const h = new Date().getHours();
   if (slept >= 20 && (min >= 45 || (h >= 12 && h < 15) || h >= 23 || h < 5)) {
-    dayStat('backs', 1);
-    return welcomeBack(min);
+    if (!welcomeBack(min, { slept: true })) return;
+    // как при разблокировке: после ночи — новый рабочий день, а не «очередная отлучка»
+    if (min >= 240) startWorkday(true);
+    else dayStat('backs', 1);
+    return;
   }
   if (slept > 3) {
     const [text, emo] = pick(WAKE_BACK);
