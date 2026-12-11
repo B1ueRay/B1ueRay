@@ -509,6 +509,7 @@ function ackSound(withScreen = false) {
   else sfx.hmm();
   ackAt = now;
   lastEmoteAt = now;
+  lastVoiceEmo = 'thinking'; // ответ начнётся с [thinking] через 3+ с — второй «хм» подряд не нужен
 }
 voice.onSentenceStart = (item) => {
   explainerOnSentence(item.r);
@@ -752,17 +753,19 @@ function catchPeek() {
 let queuedTimer = 0;
 function whenFree(fn) {
   clearInterval(queuedTimer);
+  state.hideQueued = false; // прежнее отложенное дело заменено — его «спрячься» больше не ждёт
   if (!state.seq) return fn();
   queuedTimer = setInterval(() => {
     if (state.seq) return;
     clearInterval(queuedTimer);
+    state.hideQueued = false;
     fn();
   }, 200);
   return undefined;
 }
 
 function ensureShown() {
-  if (catchPeek()) return;
+  if (catchPeek() || state.hideQueued) return;
   // спрятан, прячется прямо сейчас или уползает после подглядывания — вернётся, как только освободится
   if (!state.visible || state.hiding) {
     whenFree(() => {
@@ -773,10 +776,18 @@ function ensureShown() {
 
 function toggle(forceShow = false) {
   if (catchPeek()) return;
+  // «спрячься» во время появления: намерение фиксируем сразу — недослушанная фраза никуда не уйдёт,
+  // а send() → ensureShown() не перетрёт отложенное скрытие
+  const wantHide = !forceShow && (state.visible || (state.seq && !state.hiding));
+  if (wantHide) {
+    state.listenGen = (state.listenGen || 0) + 1;
+    if (mic.recording) mic.stop();
+  }
   whenFree(() => {
     if (state.visible && !forceShow) hide();
     else if (!state.visible) appear();
   });
+  if (wantHide && state.seq) state.hideQueued = true; // ждёт в очереди; whenFree сбросит, когда выполнит или заменит
 }
 
 function schedulePeek() {

@@ -364,6 +364,7 @@ function ackSound(withPhoto = false) {
   else sfx.hmm();
   ackAt = now;
   lastEmoteAt = now;
+  lastVoiceEmo = 'thinking'; // ответ начнётся с [thinking] через 3+ с — второй «хм» подряд не нужен
 }
 voice.onSentenceStart = (item) => {
   explainerOnSentence(item.r);
@@ -1311,6 +1312,7 @@ async function send(text, photo) {
   scene.setActivity({ thinking: true });
   setStatus(photo ? 'разглядываю фото…' : 'думаю…');
   thinkingBubble();
+  lastVoiceEmo = ''; // эмоция прошлого ответа к этому не относится
   ackSound(Boolean(photo));
   if (photo) scene.setActivity({ looking: true });
   ctl = new AbortController();

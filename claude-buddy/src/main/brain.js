@@ -146,6 +146,8 @@ class Brain {
     this.abort();
     this.messages = [];
     this.memoryText = null;
+    this.lastSendAt = 0; // пауза старого разговора к новому отношения не имеет
+    this.lastGapMs = 0;
     this.minimal = false; // новый разговор — снова пробуем бета-поля (вдруг аккаунт уже умеет)
   }
 
@@ -285,12 +287,10 @@ class Brain {
   async send(text, { screenshot, emit, tools, notes }) {
     this.abort();
     const now = Date.now();
+    const prevSendAt = this.lastSendAt; // ход упал — паузу считаем от прошлого удачного, а не от провала
     this.lastGapMs = this.lastSendAt ? now - this.lastSendAt : 0;
     this.lastSendAt = now;
-    // скриншот остаётся в истории и на следующих ходах — «видел экран» считаем, пока картинка в контексте.
-    // Свой снимок через look_at_screen лежит внутри tool_result — его тоже ищем
-    const screenInHistory = this.messages.some((m) => hasImage(m.content));
-    const run = { aborted: false, stream: null, hadText: false, sawScreen: Boolean(screenshot) || screenInHistory };
+    const run = { aborted: false, stream: null, hadText: false, sawScreen: Boolean(screenshot), prevSendAt };
     // прерванный ответ тоже должен закончиться событием — иначе окно висит в "думаю…"
     const aborted = () => emit({ type: 'done', stop: 'aborted' });
     this.current = run;
@@ -304,7 +304,10 @@ class Brain {
     }
 
     this.trimHistory();
-    run.tailTtl = this.tailTtl(Boolean(screenshot)); // один на весь ход: шаги с инструментами — с тем же TTL
+    // скриншот остаётся в истории и на следующих ходах — «видел экран» считаем, пока картинка в контексте
+    // (уже после обрезки: срезанный снимок урокам не мешает). Свой снимок через look_at_screen лежит внутри tool_result
+    if (this.messages.some((m) => hasImage(m.content))) run.sawScreen = true;
+    run.tailTtl = this.tailTtl(Boolean(screenshot)); // свой снимок посреди хода переключит на час (см. look_at_screen)
     const content = [];
     if (screenshot) {
       content.push({ type: 'image', source: { type: 'base64', media_type: 'image/jpeg', data: screenshot.data } });
@@ -366,6 +369,7 @@ class Brain {
       emit({ type: 'done', stop: 'too_many_steps' });
     } catch (err) {
       if (run.aborted) return aborted();
+      if (this.lastSendAt === now) this.lastSendAt = run.prevSendAt;
       emit({ type: 'error', ...describeError(err) });
     } finally {
       if (this.current === run) this.current = null;
@@ -425,6 +429,7 @@ class Brain {
         if (typeof input.focus !== 'undefined' && typeof input.focus !== 'string') throw new Error('focus должен быть строкой');
         const shot = await tools.look_at_screen(input);
         run.sawScreen = true;
+        run.tailTtl = '1h'; // картинку в хвосте дорого переписывать — следующий шаг кэширует её на час
         return {
           type: 'tool_result',
           tool_use_id: tu.id,
