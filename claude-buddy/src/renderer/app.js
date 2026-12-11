@@ -535,6 +535,7 @@ voice.onIdle = () => {
     clearTimeout(bubbleTimer);
     const last = karaoke.r.segs.at(-1) || '';
     bubbleTimer = setTimeout(hideBubble, Math.min(6000, 2200 + last.length * 30));
+    waitIfAsked(karaoke.r);
   }
   if (state.pendingHide) {
     state.pendingHide = false;
@@ -1229,6 +1230,11 @@ api.onChatEvent((ev) => {
   switch (ev.type) {
     case 'tool_start':
     case 'tool':
+      // модель пишет сцену объяснялки (5–15 с JSON) — пусть будет видно, что он рисует, а не завис
+      if (ev.type === 'tool_start' && ev.name === 'show_explainer' && cfg.explainers !== false) {
+        setStatus('рисую…');
+        if (!voice.active) scene.setActivity({ thinking: true });
+      }
       if (ev.name === 'look_at_screen') {
         if (!scene.activity.looking) {
           state.lookingSince = performance.now();
@@ -1241,6 +1247,7 @@ api.onChatEvent((ev) => {
       }
       break;
     case 'explainer':
+      setStatus('');
       showExplainer(ev.spec);
       break;
     case 'memory':
@@ -1291,6 +1298,7 @@ api.onChatEvent((ev) => {
         hideBubble();
       } else if (!voice.active) {
         bubbleTimer = setTimeout(hideBubble, 4000);
+        waitIfAsked(r);
       } // иначе облачко уберёт voice.onIdle, когда договорит
       if (state.pendingHide && !voice.active) voice.onIdle();
       break;
@@ -1569,22 +1577,33 @@ setInterval(async () => {
 }, 30000);
 // [16] задал вопрос — ждёт ответа: ~20 с смотрит на тебя (и на место, где выезжает чат) с надеждой.
 // Открыл чат или начал печатать — «о!»; молчишь — «ну ладно, потом расскажешь» (молча, в облачке: не дави)
-const cbWait = { on: false, timer: 0 };
+const cbWait = { on: false, timer: 0, quiet: false };
 const CB_SHRUG = ['ну ладно, потом расскажешь', 'ладно, не горит… потом расскажешь', 'молчишь? значит, секрет. уважаю', 'ок, в другой раз спрошу', 'эх… ну, потом так потом'];
 const CB_OH = ['о!', 'о! слушаю!', 'о-о, рассказывай!', 'ну-ну?'];
-function waitAnswer() {
+function waitAnswer({ quiet = false } = {}) {
   cbWait.on = true;
+  cbWait.quiet = quiet;
   scene.setActivity({ hopeful: true });
   scene.hopeAt = { x: window.innerWidth / 2, y: window.innerHeight - 30 }; // туда, где выезжает строка чата
   clearTimeout(cbWait.timer);
   cbWait.timer = setTimeout(() => {
     if (!cbWait.on) return;
     endWait();
+    if (quiet) return; // ждал на свой вопрос из ответа — молча перестаёт, без «ну ладно…»
     if (state.away || !state.visible || state.seq || voice.active || (reply && !reply.done) || els.input.value.trim()) return;
     showBubble(pick(CB_SHRUG), { micro: true });
     scene.setEmotion('sad', 1.6);
-  }, 22000);
+  }, quiet ? 12000 : 22000);
 }
+// его ответ кончился вопросом — ждёт: голова набок, взгляд на строку чата, ~12 с, молча.
+// Риторическое «круто, да?» тоже даст паузу ожидания — он не давит и не обижается
+function waitIfAsked(r) {
+  if (!r || r !== reply || !r.done || state.pendingHide || explainer.open || cbWait.on) return;
+  if (state.away || !state.visible || state.seq || state.hiding || mic.recording || els.input.value.trim()) return;
+  const last = (r.segs.at(-1) || '').trim();
+  if (last.length >= 6 && /\?[!?…]*["»)]?$/.test(last) && Math.random() < 0.7) waitAnswer({ quiet: true });
+}
+
 function endWait() {
   if (!cbWait.on) return false;
   cbWait.on = false;
@@ -1594,7 +1613,9 @@ function endWait() {
   return true;
 }
 function answerStarts() {
+  const quiet = cbWait.quiet;
   if (!endWait()) return;
+  if (quiet) return scene.setEmotion('happy', 1.2); // начал отвечать — просто радуется, без облачка
   showBubble(pick(CB_OH), { micro: true });
   scene.setEmotion('happy', 2);
   scene.waveHello(0.8);
@@ -1733,7 +1754,10 @@ function poke(part = 'face') {
   }
   if (voice.active && reply && !reply.done) return;
   // [16] спросил по памяти и ждёт — клик по нему открывает чат: это ответ, а не тычок (openChat скажет «о!»)
-  if (cbWait.on) return;
+  if (cbWait.on) {
+    if (!cbWait.quiet) return;
+    endWait(); // ждал на риторический вопрос — тычок его просто отвлекает
+  }
   const now = performance.now();
   if (now < streak.truceUntil) {
     // перемирие после «ты победил»: пищит и сплющивается, раз шепнёт — и всё

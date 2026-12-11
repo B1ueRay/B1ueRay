@@ -1380,6 +1380,7 @@ async function send(text, photo) {
       state.busy = false;
       scene.setActivity({ thinking: false, looking: false });
       setStatus('');
+      if (!voice.active) waitIfAsked(r); // договорил раньше, чем пришёл конец ответа (или звук выключен)
     }
   }
 }
@@ -1458,7 +1459,7 @@ function explainerTool(r) {
       renderLog();
       logChat('buddy', `📺 ${spec.title}`);
       sfx.tink?.();
-      return `окошко показано: ${spec.objects.length} объектов, шагов: ${spec.steps.length}`;
+      return `окошко показано: ${spec.objects.length} объектов, шагов: ${spec.steps.length}. Теперь расскажи по шагам — по короткой фразе на шаг, не повторяя уже сказанное. Второй раз окошко не вызывай.`;
     },
   };
 }
@@ -1473,6 +1474,7 @@ voice.onIdle = () => {
   if (reply?.done && !state.busy) {
     clearTimeout(bubbleTimer);
     bubbleTimer = setTimeout(hideBubble, Math.max(5000, cb.holdUntil - performance.now()));
+    waitIfAsked(reply);
   }
 };
 
@@ -1561,11 +1563,12 @@ setInterval(async () => {
 
 // [16] задал вопрос — ждёт ответа: ~20 с смотрит на поле ввода с надеждой. Начал печатать — «о!»;
 // молчишь — «ну ладно, потом расскажешь» (молча, в облачке: не дави)
-const cbWait = { on: false, timer: 0 };
+const cbWait = { on: false, timer: 0, quiet: false };
 const CB_SHRUG = ['ну ладно, потом расскажешь', 'ладно, не горит… потом расскажешь', 'молчишь? значит, секрет. уважаю', 'ок, в другой раз спрошу', 'эх… ну, потом так потом'];
 const CB_OH = ['о!', 'о! слушаю!', 'о-о, рассказывай!', 'ну-ну?'];
-function waitAnswer() {
+function waitAnswer({ quiet = false } = {}) {
   cbWait.on = true;
+  cbWait.quiet = quiet;
   scene.setActivity({ hopeful: true });
   const r = els.input.getBoundingClientRect();
   const f = scene.faceScreen();
@@ -1575,11 +1578,20 @@ function waitAnswer() {
   cbWait.timer = setTimeout(() => {
     if (!cbWait.on) return;
     endWait();
+    if (quiet) return; // ждал на свой вопрос из ответа — молча перестаёт
     if (document.hidden || !state.visible || state.seq || state.busy || voice.active || els.input.value.trim()) return;
     showBubble(pick(CB_SHRUG), { micro: true });
     scene.setEmotion('sad', 1.6);
-  }, 22000);
+  }, quiet ? 12000 : 22000);
 }
+// его ответ кончился вопросом — ждёт: голова набок, взгляд на строку ввода, ~12 с, молча
+function waitIfAsked(r) {
+  if (!r || r !== reply || !r.done || state.busy || explainer.open || cbWait.on || document.hidden || !state.visible || state.seq) return;
+  if (els.input.value.trim()) return;
+  const last = cleanBubble(r.shown).trim();
+  if (last.length >= 6 && /\?[!?…]*["»)]?$/.test(last) && Math.random() < 0.7) waitAnswer({ quiet: true });
+}
+
 function endWait() {
   if (!cbWait.on) return false;
   cbWait.on = false;
@@ -1590,7 +1602,9 @@ function endWait() {
 }
 els.input.addEventListener('input', () => {
   if (!cbWait.on || !els.input.value.trim()) return;
+  const quiet = cbWait.quiet;
   endWait();
+  if (quiet) return scene.setEmotion('happy', 1.2); // начал отвечать — просто радуется, без облачка
   showBubble(pick(CB_OH), { micro: true });
   scene.setEmotion('happy', 2);
   scene.waveHello(0.8);
@@ -2018,7 +2032,8 @@ function poke(wasSleeping = state.sleeping, part = 'face') {
   }
   const n = (streak.n = now - streak.at < STREAK_GAP ? streak.n + 1 : 1);
   streak.at = now;
-  if (n === 1 && endWait()) return say(...pick(POKE_NOANSWER));
+  if (n === 1 && cbWait.on && cbWait.quiet) endWait(); // ждал на риторический вопрос — тычок просто отвлекает
+  else if (n === 1 && endWait()) return say(...pick(POKE_NOANSWER));
   if (n >= 12) {
     clearTimeout(streak.deadTimer);
     scene.revive();

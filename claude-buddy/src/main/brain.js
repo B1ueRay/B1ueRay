@@ -102,7 +102,9 @@ const TOOLS = [
 const FALLBACK_MODELS = new Set(['claude-opus-5-5', 'claude-sonnet-5-5', 'claude-fable-5-2', 'claude-fable-5-1', 'claude-opus-5']);
 const MAX_HISTORY = 40;
 // "Тихие" инструменты: если ответ уже содержит реплику, второй запрос к API ради них не делаем.
-const SILENT_TOOLS = new Set(['remember', 'forget', EXPLAINER_NAME]);
+// Объяснялка — не тихая: после неё нужен второй круг, где он рассказывает по шагам (шаги листаются в такт фразам),
+// а если окошки выключены — объясняет словами.
+const SILENT_TOOLS = new Set(['remember', 'forget']);
 
 // Эхо после mid-output fallback: до ПОСЛЕДНЕГО блока fallback выкидываем thinking, redacted_thinking, tool_use,
 // непарные server_tool_use и прочие модельные внутренности. text, все блоки fallback и парные серверные
@@ -461,7 +463,11 @@ class Brain {
         if (cfg.explainers === false) throw new Error('пользователь выключил объяснялки в настройках — объясни словами');
         const spec = explainerSpec(input, cfg.kidsMode ? (t) => kidsMask(t).text : undefined);
         emit({ type: 'explainer', spec });
-        return { type: 'tool_result', tool_use_id: tu.id, content: `Окошко показано: ${spec.objects.length} объектов, шагов: ${spec.steps.length}.` };
+        return {
+          type: 'tool_result',
+          tool_use_id: tu.id,
+          content: `Окошко показано: ${spec.objects.length} объектов, шагов: ${spec.steps.length}. Теперь расскажи по шагам — по короткой фразе на шаг, не повторяя уже сказанное. Второй раз окошко не вызывай.`,
+        };
       }
       return { type: 'tool_result', tool_use_id: tu.id, is_error: true, content: `Нет такого инструмента: ${tu.name}` };
     } catch (err) {
