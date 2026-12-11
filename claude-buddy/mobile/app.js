@@ -355,6 +355,16 @@ const EMOTE = {
 };
 let lastVoiceEmo = '';
 let lastEmoteAt = 0;
+// мгновенный отклик: «хм» сразу после вопроса, а не тишина до первого слова (не каждый раз, не чаще раза в 15 с)
+let ackAt = -1e9;
+function ackSound(withPhoto = false) {
+  const now = performance.now();
+  if (!unlocked || settings.muted || voice.active || now - ackAt < 15000 || Math.random() > 0.7) return;
+  if (withPhoto) sfx.blip();
+  else sfx.hmm();
+  ackAt = now;
+  lastEmoteAt = now;
+}
 voice.onSentenceStart = (item) => {
   explainerOnSentence(item.r);
   if (item.emotion) {
@@ -1301,6 +1311,7 @@ async function send(text, photo) {
   scene.setActivity({ thinking: true });
   setStatus(photo ? 'разглядываю фото…' : 'думаю…');
   thinkingBubble();
+  ackSound(Boolean(photo));
   if (photo) scene.setActivity({ looking: true });
   ctl = new AbortController();
   const myCtl = ctl;

@@ -499,6 +499,17 @@ const EMOTE = {
 };
 let lastVoiceEmo = '';
 let lastEmoteAt = 0;
+// мгновенный отклик: «хм» сразу после вопроса, а не 2–4 с тишины до первого слова.
+// Не каждый раз (приестся) и не чаще раза в 15 с; первое «[thinking]» потом второй раз не хмыкнет
+let ackAt = -1e9;
+function ackSound(withScreen = false) {
+  const now = performance.now();
+  if (cfg.muted || voice.active || now - ackAt < 15000 || Math.random() > 0.7) return;
+  if (withScreen) sfx.blip();
+  else sfx.hmm();
+  ackAt = now;
+  lastEmoteAt = now;
+}
 voice.onSentenceStart = (item) => {
   explainerOnSentence(item.r);
   if (item.r && item.r === karaoke.r) {
@@ -1068,6 +1079,7 @@ function send(text, withScreen = false) {
   setStatus(withScreen ? 'смотрю в экран…' : 'думаю…');
   showBubble('…', { sticky: true });
   els.bubble.classList.add('thinking');
+  ackSound(withScreen);
   r.ctx = contextNotes();
   api.chat(r.id, text, withScreen, r.ctx.text);
 }

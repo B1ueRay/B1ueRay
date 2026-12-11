@@ -125,6 +125,9 @@ function afterFallback(content) {
   return [...kept, ...content.slice(last)];
 }
 
+// картинка в сообщении — в том числе внутри tool_result (снимок экрана, сделанный самим бадди)
+const hasImage = (c) => Array.isArray(c) && c.some((b) => b?.type === 'image' || (b?.type === 'tool_result' && hasImage(b.content)));
+
 class Brain {
   constructor(getConfig) {
     this.getConfig = getConfig;
@@ -133,6 +136,8 @@ class Brain {
     this.clientKey = null;
     this.minimal = false; // true, если API отверг бета-фичи — тогда шлём простой запрос
     this.current = null;
+    this.lastSendAt = 0; // для хвоста кэша: была ли пауза между репликами
+    this.lastGapMs = 0;
   }
 
   reset() {
@@ -190,7 +195,16 @@ class Brain {
     return this.client;
   }
 
-  buildParams() {
+  // Хвост разговора кэшируем на час, когда это окупается: есть скриншот (дорого переписывать),
+  // история уже длинная или прошлая пауза была 5–60 минут (5-минутный кэш к ответу протух бы).
+  // Иначе — 5 минут: запись 1.25x вместо 2x на быстрых репликах.
+  tailTtl(shotNow) {
+    const g = this.lastGapMs;
+    const pause = g > 5 * 60000 && g <= 60 * 60000;
+    return shotNow || pause || this.messages.length >= 10 || this.messages.some((m) => hasImage(m.content)) ? '1h' : null;
+  }
+
+  buildParams(tailTtl = null) {
     const cfg = this.getConfig();
     const model = cfg.model || 'claude-opus-5-5';
     const params = {
@@ -204,9 +218,10 @@ class Brain {
         ...(cfg.kidsMode ? [{ type: 'text', text: KIDS_PROMPT }] : []),
         { type: 'text', text: this.memoryBlock(cfg), cache_control: { type: 'ephemeral', ttl: '1h' } },
       ],
-      // авто-кэш последнего блока: старые реплики и скриншоты читаются по цене кэша
-      // хвост разговора — 5 минут (запись 1.25x, а не 2x); system/память выше держат час, их и читаем после паузы
-      cache_control: { type: 'ephemeral' },
+      // авто-кэш последнего блока: старые реплики и скриншоты читаются по цене кэша.
+      // Хвост — 5 минут или час (см. tailTtl). ВАЖНО: блоки с часовым TTL должны идти раньше 5-минутных,
+      // поэтому system/память выше всегда на час — если их перевести на 5 минут, часовой хвост даст 400.
+      cache_control: tailTtl ? { type: 'ephemeral', ttl: tailTtl } : { type: 'ephemeral' },
       // набор инструментов всегда один и тот же: его смена посреди разговора ломает кэш и thinking-блоки.
       // Если экран выключен, main просто вернёт ошибку из look_at_screen.
       tools: TOOLS,
@@ -267,8 +282,12 @@ class Brain {
    */
   async send(text, { screenshot, emit, tools, notes }) {
     this.abort();
-    // скриншот остаётся в истории и на следующих ходах — «видел экран» считаем, пока картинка в контексте
-    const screenInHistory = this.messages.some((m) => Array.isArray(m.content) && m.content.some((b) => b.type === 'image'));
+    const now = Date.now();
+    this.lastGapMs = this.lastSendAt ? now - this.lastSendAt : 0;
+    this.lastSendAt = now;
+    // скриншот остаётся в истории и на следующих ходах — «видел экран» считаем, пока картинка в контексте.
+    // Свой снимок через look_at_screen лежит внутри tool_result — его тоже ищем
+    const screenInHistory = this.messages.some((m) => hasImage(m.content));
     const run = { aborted: false, stream: null, hadText: false, sawScreen: Boolean(screenshot) || screenInHistory };
     // прерванный ответ тоже должен закончиться событием — иначе окно висит в "думаю…"
     const aborted = () => emit({ type: 'done', stop: 'aborted' });
@@ -283,6 +302,7 @@ class Brain {
     }
 
     this.trimHistory();
+    run.tailTtl = this.tailTtl(Boolean(screenshot)); // один на весь ход: шаги с инструментами — с тем же TTL
     const content = [];
     if (screenshot) {
       content.push({ type: 'image', source: { type: 'base64', media_type: 'image/jpeg', data: screenshot.data } });
@@ -356,7 +376,7 @@ class Brain {
 
   async streamOnce(client, pending, run, emit) {
     const attempt = async () => {
-      const params = this.buildParams();
+      const params = this.buildParams(run.tailTtl);
       params.messages = [...this.messages, ...pending];
       const stream = client.beta.messages.stream(params);
       run.stream = stream;
@@ -375,7 +395,7 @@ class Brain {
       const final = await stream.finalMessage();
       if (process.env.BUDDY_DEBUG) {
         const u = final.usage || {};
-        console.log(`[brain] in=${u.input_tokens} cache_read=${u.cache_read_input_tokens} cache_write=${u.cache_creation_input_tokens} out=${u.output_tokens} stop=${final.stop_reason}`);
+        console.log(`[brain] in=${u.input_tokens} cache_read=${u.cache_read_input_tokens} cache_write=${u.cache_creation_input_tokens} (1h=${u.cache_creation?.ephemeral_1h_input_tokens ?? '-'} 5m=${u.cache_creation?.ephemeral_5m_input_tokens ?? '-'}) tail=${run.tailTtl || '5m'} out=${u.output_tokens} stop=${final.stop_reason}`);
       }
       return final;
     };
