@@ -907,6 +907,26 @@
   .sheet, .tabbar, .row, .stat, .acct, .rolecard, .btn, .chip, .toast, .icard, .bn, .say input, .say .mic, .inp, .x, .backb, .iconb, .pill, .say.open, .dz-form, .unclean, .dz-back, .moneycard, .pf-live { background-image: var(--nap); }
   .btn.gold, .chip.on, .chip.money.on, .rbtn.main > span, .tab-go span { background-image: var(--nap-dark); }
   .btn:not(.ghost), .chip, .row, .stat, .moneycard, .pf-live { box-shadow: var(--felt); }
+  /* declutter: the picture first. One name line, one title line, three chat lines, four rail buttons. */
+  .card .c-tags { display: none; }
+  .banner { top: calc(var(--st) + 58px); }
+  .bn.cap { min-height: 40px; background-color: rgba(16,18,15,.5); backdrop-filter: blur(8px); -webkit-backdrop-filter: blur(8px); }
+  .bn.cap .bn-text { font-size: 15px; }
+  .bn.cap .timer { font-size: 13.5px; }
+  .bn.cap .money { font-size: 14px; }
+  .who { min-height: 26px; margin-bottom: 1px; }
+  .who b { font-size: 19px; }
+  .who small { display: inline-flex; align-items: center; gap: 5px; max-width: 60%; font-size: 11.5px; }
+  .who small > span[data-k="city"] { overflow: hidden; text-overflow: ellipsis; }
+  .ldot { width: 7px; height: 7px; border-radius: 50%; background: #c0574b; box-shadow: 0 0 0 2px rgba(192,87,75,.25); flex: none; }
+  .a18 { font-style: normal; font-size: 10px; font-weight: 800; color: var(--gold2); border: 1px solid var(--line2); border-radius: 4px; padding: 0 4px; }
+  .c-title { font-size: 13px; margin-bottom: 6px; -webkit-line-clamp: 1; opacity: .92; }
+  .chat { height: 62px; gap: 3px; margin-bottom: 8px; }
+  .chat .msg { font-size: 12.5px; opacity: .88; }
+  .chat .msg.sys, .chat .msg.taker { font-size: 11.5px; padding: 3px 8px; border-radius: 8px; max-width: 100%; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .say input { background-color: rgba(16,18,15,.42); border-color: rgba(228,218,200,.1); }
+  .rail { gap: 16px; }
+  .feed-top .balance.quiet { visibility: hidden; }
 </style>
 </head>
 <body>
@@ -1513,7 +1533,8 @@ const level = (xp) => Math.floor(Math.sqrt(xp / 40)) + 1;
 const lvlFloor = (l) => 40 * (l - 1) ** 2;
 function refreshBalance() {
   const h = heldNow(), c = defCard();
-  $$('[data-bal]').forEach((e) => (e.innerHTML = h ? `${ico('lock', 13)}${money(h)} held` : c ? `${ico('card', 14)}•• ${c.last4}` : `${ico('card', 14)}Add card`));
+  $$('[data-bal]').forEach((e) => (e.innerHTML = h ? `${ico('lock', 13)}${money(h)}` : c ? `${ico('card', 14)}•• ${c.last4}` : `${ico('card', 14)}Add card`));
+  $$('.feed-top .balance').forEach((b) => { b.classList.toggle('quiet', !h); b.setAttribute('aria-label', h ? `${money(h)} on hold. Open wallet` : 'Wallet'); });
   if (cur === 'wallet') renderWallet();
   if (cur === 'profile') renderProfile(false);
   refreshBadge();
@@ -1988,11 +2009,11 @@ function cardHTML(st) {
   const fol = S.follows.includes(st.id), real = isReal(st), fn = esc(firstName(st.name));
   return `<article class="card" data-id="${esc(st.id)}" style="background:linear-gradient(160deg,${esc(st.pal?.[0] || '#111')},${esc(st.pal?.[1] || '#000')})">
     <canvas></canvas>${real ? '<video class="rv" playsinline muted autoplay hidden></video>' : ''}<div class="shade"></div>
-    <div class="c-top"><span class="live">LIVE</span>${st.cat === 'adult' ? '<span class="adult">18+</span>' : ''}${ico('eye', 14)}<span data-k="v" class="num">${fmt(st.viewers)}</span><span class="sp"></span>${real ? `<button class="iconb rclose" data-act="leave" aria-label="Leave stream">${ico('x', 17)}</button>` : ''}</div>
+    ${real ? `<div class="c-top"><span class="sp"></span><button class="iconb rclose" data-act="leave" aria-label="Leave stream">${ico('x', 17)}</button></div>` : ''}
     ${real ? `<span class="pill rstat" data-el="rstat"></span><button class="unmute" data-act="unmute" hidden>${ico('sound', 17)}Tap to unmute</button>` : ''}
     <div class="banner" data-el="banner"></div>
     <div class="c-bottom">
-      <button class="who" data-act="panel" aria-label="About ${esc(st.name)}"><b data-k="name">${esc(st.name)}</b><small data-k="city">${esc(real ? `Room ${st.code}` : st.city)}</small></button>
+      <button class="who" data-act="panel" aria-label="About ${esc(st.name)}"><b data-k="name">${esc(st.name)}</b><small><i class="ldot" aria-label="Live"></i>${st.cat === 'adult' ? '<em class="a18">18+</em>' : ''}<span data-k="v" class="num">${fmt(st.viewers)}</span> · <span data-k="city">${esc(real ? `Room ${st.code}` : st.city)}</span></small></button>
       <div class="c-title" data-k="title">${esc(st.title)}</div>
       <div class="c-tags" data-el="tags">${tagsHTML(st)}</div>
       <div class="chat" data-el="chat"></div>
@@ -2002,9 +2023,7 @@ function cardHTML(st) {
       <div class="rava"><button class="rava-btn" data-act="panel" aria-label="About ${esc(st.name)}">${avaHTML(st)}</button>${real ? '' : `<button class="follow ${fol ? 'on' : ''}" data-act="follow" aria-pressed="${fol}" aria-label="${fol ? `Unfollow ${esc(st.name)}` : `Follow ${esc(st.name)}`}">${followHTML(fol)}</button>`}</div>
       <button class="rbtn ${st.liked ? 'liked' : ''}" data-act="like" aria-label="Like"><span>${ico('heart', 21)}</span><b data-k="likes" class="num">${fmt(st.likes)}</b></button>
       <button class="rbtn main" data-act="dares" aria-label="Dares"><span>${ico('target', 22)}<i class="cnt" data-k="dc">${st.dares.length}</i></span>Dares</button>
-      <button class="rbtn" data-act="chat" aria-label="Write in chat"><span>${ico('chat', 20)}</span>Chat</button>
-      <button class="rbtn" data-act="share" aria-label="Share"><span>${ico('share', 19)}</span>Share</button>
-      <button class="rbtn" data-act="more" aria-label="More options"><span>${ico('dots', 20)}</span>More</button>
+      <button class="rbtn" data-act="more" aria-label="Menu: comment, share, voice, report and more"><span>${ico('dots', 20)}</span>Menu</button>
     </div>
     ${gated(st) ? `<div class="rgate"><div><div class="ring" style="margin:0 auto 14px;width:56px;height:56px;border-radius:50%;border:1px solid var(--line2);display:grid;place-items:center;color:var(--gold2)">${ico('lock', 22)}</div><h2>${st.rules.minAge}+ stream</h2><p>${fn} only takes viewers aged ${st.rules.minAge} or older. Your profile says you’re ${myAge()}.</p></div></div>` : ''}
     <div class="rgate" data-el="overlay" hidden></div>
@@ -2020,7 +2039,7 @@ function bannerHTML(st) {
       const why = st.onBreak ? `${esc(firstName(st.name))} is on a break` : st.themes.includes('racing') ? 'On track · dares wait for the pit lane' : 'Driving · dares wait for the next stop';
       return `<button class="bn cap idle" data-act="dares" aria-label="${why}. Queue a dare"><span class="ic mute">${ico(st.onBreak ? 'coffee' : 'pause', 15)}</span><span class="bn-text">${why}</span><span class="q">queued <b data-k="q">${st.dares.length}</b></span></button>`;
     }
-    return `<button class="bn cap idle" data-act="write"><span class="ic">${ico('pen', 15)}</span><span class="bn-text">Write a dare</span><span class="q"><b data-k="q">${st.dares.length}</b> queued</span>${top ? `<span class="money" data-k="tp">${money(top.pool)}</span>` : ''}</button>`;
+    return '';
   }
   const d = a.d;
   if (a.phase === 'doing') {
@@ -2070,7 +2089,7 @@ const chatHTML = (list) => list.map((m) => (m.sys ? `<div class="msg sys">${esc(
 function renderChat(st) {
   if (!st) return;
   const card = cardOf(st);
-  if (card) card.querySelector('[data-el="chat"]').innerHTML = chatHTML(st.chat.slice(-8));
+  if (card) card.querySelector('[data-el="chat"]').innerHTML = chatHTML(st.chat.slice(-3));
 }
 // A card's canvas keeps a large backing store; drop it when the card leaves the screen and redraw it when it comes back.
 const releaseCanvas = (card) => { const cv = card?.querySelector('canvas'); if (cv && cv.width) { cv.width = 0; cv.height = 0; } };
@@ -2451,6 +2470,8 @@ function openMore(st) {
   const real = isReal(st), on = voiceOn();
   const body = openSheet(`${sheetHead(esc(st.name), real ? `Room ${esc(st.code)}` : 'Stream options')}
     <div class="menu" style="margin-top:14px">
+      <button data-act="chat">${ico('chat', 20)}<span class="grow">Comment<small>Write in the stream chat</small></span></button>
+      <button data-act="share">${ico('share', 20)}<span class="grow">Share</span></button>
       ${real ? '' : `<button data-act="voice" class="${on ? 'vo' : ''}" aria-pressed="${on}" aria-label="${on ? 'Turn the Taker’s voice off' : 'Hear the Taker talk'}"><span data-ic>${ico(on ? 'voice' : 'voiceoff', 20)}</span><span class="grow">Taker voice<small>${on ? 'On · replies are read aloud' : 'Off · hear the Taker talk back'}</small></span><i class="switch ${on ? 'on' : ''}"></i></button>`}
       <button data-act="panel">${ico('user', 20)}<span class="grow">${esc(firstName(st.name))}’s profile<small>Rules, Courage, free passes and past streams</small></span>${ico('chev', 16)}</button>
       <button data-act="clean">${ico('eyeoff', 20)}<span class="grow">Clean view<small>Hide the buttons and chat. Tap the video to bring them back</small></span></button>
