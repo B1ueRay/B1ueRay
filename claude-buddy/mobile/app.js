@@ -367,7 +367,7 @@ function ackSound(withPhoto = false) {
   lastVoiceEmo = 'thinking'; // ответ начнётся с [thinking] через 3+ с — второй «хм» подряд не нужен
 }
 voice.onSentenceStart = (item) => {
-  explainerOnSentence(item.r);
+  explainerOnSentence(item);
   if (item.emotion) {
     scene.setEmotion(item.emotion, 6);
     emoFx(item.emotion);
@@ -1157,7 +1157,7 @@ function flushSentence(r) {
 }
 function enqueue(r, t) {
   const c = cleanSpeech(t);
-  if (c) voice.enqueue({ text: c, emotion: r.emotion, r });
+  if (c) voice.enqueue({ text: c, emotion: r.emotion, r, at: performance.now() });
 }
 
 let memEpoch = 0; // растёт при «стереть всё»: инструменты из старого запроса уже ничего не запишут
@@ -1435,8 +1435,11 @@ function onExplainerStep(i, n) {
 }
 // шаги идут в такт речи: каждое новое предложение того же ответа — следующий шаг (таймер остаётся запасным)
 explainer.hold = () => voice.active && Boolean(explainer.r) && explainer.r === reply && !explainer.manual;
-function explainerOnSentence(r) {
+function explainerOnSentence(item) {
+  const r = item?.r;
   if (!explainer.open || explainer.manual || !r || r !== explainer.r) return;
+  // «Смотри!», сказанное до окошка, в шаги не считаем — даже если голос дошёл до него уже после открытия
+  if ((item.at || 0) < (explainer.openedAt || 0)) return;
   if (explainer.heard++ > 0 && explainer.step < explainer.spec.steps.length - 1) explainer.go(explainer.step + 1);
 }
 
@@ -1453,9 +1456,16 @@ function explainerTool(r) {
     execute(input) {
       if (!settings.explainers) throw new Error('пользователь выключил объяснялки — объясни словами');
       if (reply !== r) throw new Error('ответ уже отменён');
+      // «Смотри!» перед вызовом кончается без пробела — отдаём в голос до окошка, иначе шаги уедут на один вперёд
+      if (r.pos < r.raw.length) {
+        pushText(r, r.raw.slice(r.pos));
+        r.pos = r.raw.length;
+      }
+      flushSentence(r);
       const spec = explainerSpec(input, settings.kids ? (t) => kidsMask(t).text : undefined);
       explainer.r = r;
       explainer.heard = 0;
+      explainer.openedAt = performance.now();
       explainer.show(spec);
       layoutExplainer();
       renderLog();

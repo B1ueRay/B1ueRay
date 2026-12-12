@@ -84,8 +84,11 @@ function onExplainerStep(i, n) {
 }
 // шаги идут в такт речи: каждое новое предложение того же ответа — следующий шаг (таймер остаётся запасным)
 explainer.hold = () => voice.active && Boolean(explainer.r) && explainer.r === reply && !explainer.manual;
-function explainerOnSentence(r) {
+function explainerOnSentence(item) {
+  const r = item?.r;
   if (!explainer.open || explainer.manual || !r || r !== explainer.r) return;
+  // «Смотри!», сказанное до окошка, в шаги не считаем — даже если голос дошёл до него уже после открытия
+  if ((item.at || 0) < (explainer.openedAt || 0)) return;
   if (explainer.heard++ > 0 && explainer.step < explainer.spec.steps.length - 1) explainer.go(explainer.step + 1);
 }
 
@@ -93,6 +96,7 @@ function showExplainer(spec) {
   if (cfg.explainers === false || state.away) return; // экран заблокирован — сценку никто не увидит, а рисовать будет
   explainer.r = reply;
   explainer.heard = 0;
+  explainer.openedAt = performance.now();
   explainer.show(spec);
   logChat('buddy', `📺 ${spec.title}`);
   sfx.tink?.();
@@ -512,7 +516,7 @@ function ackSound(withScreen = false) {
   lastVoiceEmo = 'thinking'; // ответ начнётся с [thinking] через 3+ с — второй «хм» подряд не нужен
 }
 voice.onSentenceStart = (item) => {
-  explainerOnSentence(item.r);
+  explainerOnSentence(item);
   if (item.r && item.r === karaoke.r) {
     karaoke.cur = item.seg;
     markSeg();
@@ -783,11 +787,12 @@ function toggle(forceShow = false) {
     state.listenGen = (state.listenGen || 0) + 1;
     if (mic.recording) mic.stop();
   }
+  const queued = state.seq; // занят — дело встанет в очередь; свободен — выполнится сразу (hide() сам поставит seq)
   whenFree(() => {
     if (state.visible && !forceShow) hide();
     else if (!state.visible) appear();
   });
-  if (wantHide && state.seq) state.hideQueued = true; // ждёт в очереди; whenFree сбросит, когда выполнит или заменит
+  if (wantHide && queued) state.hideQueued = true; // ждёт в очереди; whenFree сбросит, когда выполнит или заменит
 }
 
 function schedulePeek() {
@@ -1232,7 +1237,7 @@ function enqueueSentence(r, text) {
   if (!b) return;
   r.segs.push(b);
   const clean = cleanSpeech(text);
-  voice.enqueue({ text: clean, emotion: r.emotion, r, seg: r.segs.length - 1 });
+  voice.enqueue({ text: clean, emotion: r.emotion, r, seg: r.segs.length - 1, at: performance.now() });
 }
 
 api.onChatEvent((ev) => {
@@ -1242,9 +1247,18 @@ api.onChatEvent((ev) => {
     case 'tool_start':
     case 'tool':
       // модель пишет сцену объяснялки (5–15 с JSON) — пусть будет видно, что он рисует, а не завис
-      if (ev.type === 'tool_start' && ev.name === 'show_explainer' && cfg.explainers !== false) {
-        setStatus('рисую…');
-        if (!voice.active) scene.setActivity({ thinking: true });
+      if (ev.type === 'tool_start' && ev.name === 'show_explainer') {
+        // «Смотри!» перед вызовом кончается без пробела и застрял бы до второго круга — отдаём в голос сейчас
+        if (r.pos < r.raw.length) {
+          pushText(r, r.raw.slice(r.pos));
+          r.pos = r.raw.length;
+        }
+        flushSentence(r);
+        if (cfg.explainers !== false) {
+          setStatus('рисую…');
+          if (!voice.active) scene.setActivity({ thinking: true });
+        }
+        r.gotText = false; // первый текст второго круга снимет «рисую…» и позу раздумья
       }
       if (ev.name === 'look_at_screen') {
         if (!scene.activity.looking) {
@@ -1259,6 +1273,7 @@ api.onChatEvent((ev) => {
       break;
     case 'explainer':
       setStatus('');
+      scene.setActivity({ thinking: false }); // теперь смотрит на окошко, а не «под потолок»
       showExplainer(ev.spec);
       break;
     case 'memory':
@@ -1345,6 +1360,7 @@ function handleError(ev) {
 // ---------------- микрофон ----------------
 async function listen() {
   touch();
+  endWait(); // заговорил — уже отвечает, лицо «жду ответа» не нужно
   if (mic.recording) {
     mic.stop();
     return;

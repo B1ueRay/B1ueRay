@@ -323,7 +323,10 @@ class Brain {
     try {
       for (let step = 0; step < 6; step += 1) {
         const msg = await this.streamOnce(client, pending, run, emit);
-        if (run.aborted || !msg) return aborted();
+        if (run.aborted || !msg) {
+          this.keepInterrupted(pending);
+          return aborted();
+        }
         // mid-output fallback: до последнего блока fallback — отклонённый черновик.
         // Его thinking/tool_use не выполняем и в историю не возвращаем; сам fallback оставляем на месте.
         const blocks = afterFallback(msg.content);
@@ -355,7 +358,11 @@ class Brain {
         const results = [];
         for (const tu of toolUses) {
           results.push(await this.runTool(tu, tools, emit, run));
-          if (run.aborted) return aborted();
+          if (run.aborted) {
+            // все инструменты отработали (окошко показано) — ход сохраняем; на полпути — нет: tool_use без ответа невалиден
+            if (results.length === toolUses.length) this.keepInterrupted([...pending, { role: 'user', content: results }]);
+            return aborted();
+          }
         }
         pending.push({ role: 'user', content: results });
         if (allSilent && hasText) {
@@ -368,7 +375,10 @@ class Brain {
       this.commit(pending);
       emit({ type: 'done', stop: 'too_many_steps' });
     } catch (err) {
-      if (run.aborted) return aborted();
+      if (run.aborted) {
+        this.keepInterrupted(pending);
+        return aborted();
+      }
       if (this.lastSendAt === now) this.lastSendAt = run.prevSendAt;
       emit({ type: 'error', ...describeError(err) });
     } finally {
@@ -378,6 +388,15 @@ class Brain {
 
   commit(pending) {
     this.messages.push(...pending);
+  }
+
+  // Перебили между кругами (окошко уже показано, память записана) — ход сохраняем, иначе следующий вопрос
+  // «а почему Луна…» уйдёт без контекста объяснялки. Только если ход кончается результатами инструментов.
+  keepInterrupted(pending) {
+    const last = pending?.at(-1);
+    if (!pending || pending.length < 3 || last.role !== 'user' || !Array.isArray(last.content)) return;
+    if (!last.content.some((b) => b.type === 'tool_result')) return;
+    this.commit([...pending, { role: 'assistant', content: [{ type: 'text', text: '(перебили)' }] }]);
   }
 
   async streamOnce(client, pending, run, emit) {
@@ -466,6 +485,8 @@ class Brain {
       if (tu.name === EXPLAINER_NAME) {
         const cfg = this.getConfig();
         if (cfg.explainers === false) throw new Error('пользователь выключил объяснялки в настройках — объясни словами');
+        if (run.explained) throw new Error('окошко в этом ответе уже показано — расскажи словами');
+        run.explained = true;
         const spec = explainerSpec(input, cfg.kidsMode ? (t) => kidsMask(t).text : undefined);
         emit({ type: 'explainer', spec });
         return {
