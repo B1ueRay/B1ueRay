@@ -1682,7 +1682,7 @@ function persist(t) {
     });
 }
 function fromDoc(id, d) {
-  const stale = d.status === 'running' && Date.now() - Date.parse(d.updatedAt || d.createdAt) > 20 * 60000;
+  const stale = d.status === 'running' && Date.now() - Date.parse(d.updatedAt || d.createdAt) > 12 * 60000 // a live run writes far more often: one agent call is capped at ~5 min;
   return {
     id, n: Number(d.n) || 0, text: String(d.text || ''), createdAt: String(d.createdAt || ''), doneAt: d.doneAt || null,
     status: stale ? 'stopped' : (['done', 'running', 'error', 'stopped'].includes(d.status) ? d.status : 'stopped'), stage: Number(d.stage) || 0,
