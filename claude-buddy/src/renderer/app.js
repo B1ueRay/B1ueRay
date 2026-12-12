@@ -85,11 +85,14 @@ function onExplainerStep(i, n) {
 }
 // шаги идут в такт речи: каждое новое предложение того же ответа — следующий шаг (таймер остаётся запасным)
 explainer.hold = () => voice.active && Boolean(explainer.r) && explainer.r === reply && !explainer.manual;
+// номер постановки фразы в очередь голоса: метка времени тут не годится — на грубом таймере (1 мс)
+// «Смотри!» и открытие окошка попадают в одну миллисекунду
+let enqSeq = 0;
 function explainerOnSentence(item) {
   const r = item?.r;
   if (!explainer.open || explainer.manual || !r || r !== explainer.r) return;
   // «Смотри!», сказанное до окошка, в шаги не считаем — даже если голос дошёл до него уже после открытия
-  if ((item.at || 0) < (explainer.openedAt || 0)) return;
+  if ((item.at || 0) <= (explainer.openedAt || 0)) return;
   if (explainer.heard++ > 0 && explainer.step < explainer.spec.steps.length - 1) explainer.go(explainer.step + 1);
 }
 
@@ -97,7 +100,7 @@ function showExplainer(spec) {
   if (cfg.explainers === false || state.away) return; // экран заблокирован — сценку никто не увидит, а рисовать будет
   explainer.r = reply;
   explainer.heard = 0;
-  explainer.openedAt = performance.now();
+  explainer.openedAt = enqSeq; // всё, что уже в очереди голоса, — до окошка
   explainer.show(spec);
   logChat('buddy', `📺 ${spec.title}`);
   sfx.tink?.();
@@ -505,6 +508,9 @@ const EMOTE = {
 let lastVoiceEmo = '';
 // наговорился — следующая бытовая мелочь будет кружка кофе, через ~4–5 с тишины
 function sipAfterTalk() {
+  // не после каждого длинного ответа подряд — раз в 2 минуты, иначе приедается
+  if (performance.now() - (sipAfterTalk.at ?? -1e9) < 120000) return;
+  sipAfterTalk.at = performance.now();
   scene.idleBag = ['mug', ...scene.idleBag.filter((x) => x !== 'mug')];
   scene.nextIdleAct = Math.min(scene.nextIdleAct, scene.time + 2);
 }
@@ -559,8 +565,7 @@ voice.onIdle = () => {
     clearTimeout(bubbleTimer);
     const last = karaoke.r.segs.at(-1) || '';
     bubbleTimer = setTimeout(hideBubble, Math.min(6000, 2200 + last.length * 30));
-    waitIfAsked(karaoke.r);
-    if (karaoke.r.shown.length > 200 && !cbWait.on) sipAfterTalk();
+    replyEnded(karaoke.r);
   }
   if (state.pendingHide) {
     state.pendingHide = false;
@@ -1257,7 +1262,7 @@ function enqueueSentence(r, text) {
   if (!b) return;
   r.segs.push(b);
   const clean = cleanSpeech(text);
-  voice.enqueue({ text: clean, emotion: r.emotion, r, seg: r.segs.length - 1, at: performance.now() });
+  voice.enqueue({ text: clean, emotion: r.emotion, r, seg: r.segs.length - 1, at: ++enqSeq });
 }
 
 api.onChatEvent((ev) => {
@@ -1344,7 +1349,7 @@ api.onChatEvent((ev) => {
         hideBubble();
       } else if (!voice.active) {
         bubbleTimer = setTimeout(hideBubble, 4000);
-        waitIfAsked(r);
+        replyEnded(r);
       } // иначе облачко уберёт voice.onIdle, когда договорит
       if (state.pendingHide && !voice.active) voice.onIdle();
       break;
@@ -1644,6 +1649,14 @@ function waitAnswer({ quiet = false } = {}) {
 }
 // его ответ кончился вопросом — ждёт: голова набок, взгляд на строку чата, ~12 с, молча.
 // Риторическое «круто, да?» тоже даст паузу ожидания — он не давит и не обижается
+// ответ договорён — один раз на ответ: ждём ответа на его вопрос, после длинной речи — кружка.
+// Повторный onIdle (после «Ай!» на тычок и т.п.) старый вопрос и кружку не воскрешает
+function replyEnded(r) {
+  if (!r || r.ended) return;
+  r.ended = true;
+  waitIfAsked(r);
+  if (r.shown.length > 200 && !cbWait.on) sipAfterTalk();
+}
 function waitIfAsked(r) {
   if (!r || r !== reply || !r.done || state.pendingHide || explainer.open || cbWait.on) return;
   if (state.away || !state.visible || state.seq || state.hiding || mic.recording || els.input.value.trim()) return;

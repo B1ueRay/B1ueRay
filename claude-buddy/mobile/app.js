@@ -370,6 +370,9 @@ function reactToMood(text, withPhoto) {
 }
 // наговорился — следующая бытовая мелочь будет кружка кофе, через ~4–5 с тишины
 function sipAfterTalk() {
+  // не после каждого длинного ответа подряд — раз в 2 минуты, иначе приедается
+  if (performance.now() - (sipAfterTalk.at ?? -1e9) < 120000) return;
+  sipAfterTalk.at = performance.now();
   scene.idleBag = ['mug', ...scene.idleBag.filter((x) => x !== 'mug')];
   scene.nextIdleAct = Math.min(scene.nextIdleAct, scene.time + 2);
 }
@@ -1114,6 +1117,25 @@ function contextNotes() {
   return parts.join('; ');
 }
 
+// [рисую…] у sample нет события «начал вызов инструмента»: если текст встал на конце фразы дольше 0,9 с — модель
+// пишет аргументы инструмента (сцена объяснялки — 5–15 с JSON). «Смотри!» — сразу в голос, а не после всей сцены;
+// если в запросе была объяснялка — ещё и «рисую…» (снимет первый текст второго круга или само окошко)
+let drawTimer = 0;
+function drawWait(r, expl) {
+  clearTimeout(drawTimer);
+  drawTimer = setTimeout(() => {
+    if (reply !== r || r.done || !/[.!?…]["»)]?\s*$/.test(r.raw)) return;
+    if (r.pos < r.raw.length) {
+      pushText(r, r.raw.slice(r.pos));
+      r.pos = r.raw.length;
+    }
+    flushSentence(r);
+    if (expl && settings.explainers && !explainer.open) {
+      setStatus('рисую…');
+      if (!voice.active) scene.setActivity({ thinking: true });
+    }
+  }, 900);
+}
 function feedText(r, full) {
   // onText даёт весь ответ — разбираем только новое
   const delta = full.slice(r.seen);
@@ -1175,7 +1197,7 @@ function flushSentence(r) {
 }
 function enqueue(r, t) {
   const c = cleanSpeech(t);
-  if (c) voice.enqueue({ text: c, emotion: r.emotion, r, at: performance.now() });
+  if (c) voice.enqueue({ text: c, emotion: r.emotion, r, at: ++enqSeq });
 }
 
 let memEpoch = 0; // растёт при «стереть всё»: инструменты из старого запроса уже ничего не запишут
@@ -1351,6 +1373,7 @@ async function send(text, photo) {
         scene.setActivity({ thinking: false, looking: false });
         setStatus('');
         feedText(r, t);
+        drawWait(r, wantsExpl);
       },
     });
     if (reply !== r) return;
@@ -1400,7 +1423,7 @@ async function send(text, photo) {
       state.busy = false;
       scene.setActivity({ thinking: false, looking: false });
       setStatus('');
-      if (!voice.active) waitIfAsked(r); // договорил раньше, чем пришёл конец ответа (или звук выключен)
+      if (!voice.active) replyEnded(r); // договорил раньше, чем пришёл конец ответа (или звук выключен)
     }
   }
 }
@@ -1453,11 +1476,14 @@ function onExplainerStep(i, n) {
 }
 // шаги идут в такт речи: каждое новое предложение того же ответа — следующий шаг (таймер остаётся запасным)
 explainer.hold = () => voice.active && Boolean(explainer.r) && explainer.r === reply && !explainer.manual;
+// номер постановки фразы в очередь голоса: метка времени тут не годится — на грубом таймере iPhone (1 мс)
+// «Смотри!» и открытие окошка попадают в одну миллисекунду
+let enqSeq = 0;
 function explainerOnSentence(item) {
   const r = item?.r;
   if (!explainer.open || explainer.manual || !r || r !== explainer.r) return;
   // «Смотри!», сказанное до окошка, в шаги не считаем — даже если голос дошёл до него уже после открытия
-  if ((item.at || 0) < (explainer.openedAt || 0)) return;
+  if ((item.at || 0) <= (explainer.openedAt || 0)) return;
   if (explainer.heard++ > 0 && explainer.step < explainer.spec.steps.length - 1) explainer.go(explainer.step + 1);
 }
 
@@ -1474,6 +1500,8 @@ function explainerTool(r) {
     execute(input) {
       if (!settings.explainers) throw new Error('пользователь выключил объяснялки — объясни словами');
       if (reply !== r) throw new Error('ответ уже отменён');
+      if (r.explained) throw new Error('окошко в этом ответе уже показано — расскажи словами');
+      r.explained = true;
       // «Смотри!» перед вызовом кончается без пробела — отдаём в голос до окошка, иначе шаги уедут на один вперёд
       if (r.pos < r.raw.length) {
         pushText(r, r.raw.slice(r.pos));
@@ -1483,12 +1511,14 @@ function explainerTool(r) {
       const spec = explainerSpec(input, settings.kids ? (t) => kidsMask(t).text : undefined);
       explainer.r = r;
       explainer.heard = 0;
-      explainer.openedAt = performance.now();
+      explainer.openedAt = enqSeq; // всё, что уже в очереди голоса, — до окошка
       explainer.show(spec);
       layoutExplainer();
       renderLog();
       logChat('buddy', `📺 ${spec.title}`);
       sfx.tink?.();
+      setStatus(''); // «рисую…» снимаем, как только окошко открылось
+      scene.setActivity({ thinking: false });
       return `окошко показано: ${spec.objects.length} объектов, шагов: ${spec.steps.length}. Теперь расскажи по шагам — по короткой фразе на шаг, не повторяя уже сказанное. Второй раз окошко не вызывай.`;
     },
   };
@@ -1501,11 +1531,10 @@ els.logBtn.addEventListener('click', () => {
 });
 
 voice.onIdle = () => {
-  if (reply?.done && !state.busy) {
+  if (reply?.done && !state.busy && !reply.ended) {
     clearTimeout(bubbleTimer);
     bubbleTimer = setTimeout(hideBubble, Math.max(5000, cb.holdUntil - performance.now()));
-    waitIfAsked(reply);
-    if (reply.shown.length > 200 && !cbWait.on) sipAfterTalk();
+    replyEnded(reply);
   }
 };
 
@@ -1616,6 +1645,14 @@ function waitAnswer({ quiet = false } = {}) {
   }, quiet ? 12000 : 22000);
 }
 // его ответ кончился вопросом — ждёт: голова набок, взгляд на строку ввода, ~12 с, молча
+// ответ договорён — один раз на ответ: ждём ответа на его вопрос, после длинной речи — кружка.
+// Повторный onIdle (после «Ай!» на тычок и т.п.) старый вопрос и кружку не воскрешает
+function replyEnded(r) {
+  if (!r || r.ended) return;
+  r.ended = true;
+  waitIfAsked(r);
+  if (r.shown.length > 200 && !cbWait.on) sipAfterTalk();
+}
 function waitIfAsked(r) {
   if (!r || r !== reply || !r.done || state.busy || explainer.open || cbWait.on || document.hidden || !state.visible || state.seq) return;
   if (els.input.value.trim()) return;

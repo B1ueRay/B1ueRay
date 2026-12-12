@@ -143,7 +143,7 @@ class Brain {
   }
 
   reset() {
-    this.abort();
+    this.abort({ keep: false }); // стёрли разговор / сменили детский режим — прерванный ход не тащим в новую историю
     this.messages = [];
     this.memoryText = null;
     this.lastSendAt = 0; // пауза старого разговора к новому отношения не имеет
@@ -173,8 +173,12 @@ class Brain {
     this.minimal = false;
   }
 
-  abort() {
+  // keep: перебили между кругами (окошко показано, память записана) — ход кладём в историю СРАЗУ, синхронно:
+  // send() следующего вопроса соберёт messages в этом же тике, и «а почему она круглая?» уйдёт уже с объяснялкой
+  abort({ keep = true } = {}) {
     if (this.current) {
+      if (keep) this.keepInterrupted(this.current.pending);
+      this.current.keep = keep;
       this.current.aborted = true;
       try {
         this.current.stream?.abort();
@@ -319,14 +323,12 @@ class Brain {
     }
     content.push({ type: 'text', text: text || 'Посмотри на мой экран и прокомментируй.' });
     const pending = [{ role: 'user', content }];
+    run.pending = pending; // abort() сохранит прерванный ход отсюда
 
     try {
       for (let step = 0; step < 6; step += 1) {
         const msg = await this.streamOnce(client, pending, run, emit);
-        if (run.aborted || !msg) {
-          this.keepInterrupted(pending);
-          return aborted();
-        }
+        if (run.aborted || !msg) return aborted();
         // mid-output fallback: до последнего блока fallback — отклонённый черновик.
         // Его thinking/tool_use не выполняем и в историю не возвращаем; сам fallback оставляем на месте.
         const blocks = afterFallback(msg.content);
@@ -359,8 +361,9 @@ class Brain {
         for (const tu of toolUses) {
           results.push(await this.runTool(tu, tools, emit, run));
           if (run.aborted) {
-            // все инструменты отработали (окошко показано) — ход сохраняем; на полпути — нет: tool_use без ответа невалиден
-            if (results.length === toolUses.length) this.keepInterrupted([...pending, { role: 'user', content: results }]);
+            // перебили, пока шёл последний инструмент (окошко открывается) — ход сохраняем, когда он вернулся;
+            // на полпути — нет (tool_use без ответа невалиден), после «стереть разговор» — тоже нет
+            if (run.keep && results.length === toolUses.length) this.keepInterrupted([...pending, { role: 'user', content: results }]);
             return aborted();
           }
         }
@@ -375,10 +378,7 @@ class Brain {
       this.commit(pending);
       emit({ type: 'done', stop: 'too_many_steps' });
     } catch (err) {
-      if (run.aborted) {
-        this.keepInterrupted(pending);
-        return aborted();
-      }
+      if (run.aborted) return aborted();
       if (this.lastSendAt === now) this.lastSendAt = run.prevSendAt;
       emit({ type: 'error', ...describeError(err) });
     } finally {
@@ -391,7 +391,8 @@ class Brain {
   }
 
   // Перебили между кругами (окошко уже показано, память записана) — ход сохраняем, иначе следующий вопрос
-  // «а почему Луна…» уйдёт без контекста объяснялки. Только если ход кончается результатами инструментов.
+  // «а почему Луна…» уйдёт без контекста объяснялки. Только если ход кончается результатами инструментов
+  // (зовёт abort(); ход, прерванный посреди инструментов, сюда не попадает — результаты ещё не в pending).
   keepInterrupted(pending) {
     const last = pending?.at(-1);
     if (!pending || pending.length < 3 || last.role !== 'user' || !Array.isArray(last.content)) return;

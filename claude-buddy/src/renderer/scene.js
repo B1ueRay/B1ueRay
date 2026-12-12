@@ -366,6 +366,9 @@ export class BuddyScene {
     mug.add(handle);
     island.add(mug);
     this.mug = mug;
+    this.mugHome = mug.position.clone();
+    this.mugTo = new THREE.Vector3();
+    this.sip = 0; // 0..1: кружка у рта (глоток кофе)
 
     // свечение под островком
     const glow = new THREE.Sprite(new THREE.SpriteMaterial({ map: GLOW_TEX, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, opacity: 0.55 }));
@@ -1204,6 +1207,7 @@ export class BuddyScene {
     if (this.trick?.name === 'stretch') {
       Object.assign(target, { eye: 0, shape: 'arc', open: 0.8, smile: 0, width: 0.75, browA: 0.2, round: 1 }); // зевок с зажмуренными ^^
     }
+    if (this.sip > 0.6) Object.assign(target, { eye: 0, shape: 'arc', open: 0.05, width: 0.6, smile: 0.2, blush: 0.45 }); // ^^ отхлебнул
     if (this.mode === 'flying' || this.trick?.name === 'flip') {
       Object.assign(target, { shape: this.mode === 'flying' ? 'open' : 'arc', smile: 1, open: 0.45, eye: 1.1, blush: 0.5 });
     }
@@ -1323,7 +1327,10 @@ export class BuddyScene {
     this.idleAct = { name, target, until: t + 1.5 + Math.random() * 1.5 + (name === 'crystal' ? 1.5 : 0) };
     this.nextIdleAct = t + 7 + Math.random() * 9;
     if (name === 'user') this.setEmotion('happy', 1.2, { idle: true });
-    if (name === 'mug') this.setEmotion('love', 1.5, { idle: true }); // кофе!
+    if (name === 'mug') {
+      this.setEmotion('love', 1.5, { idle: true }); // кофе!
+      this.idleAct.until = t + 3.4; // глоток: поднёс, отхлебнул, поставил
+    }
     this.onIdleAct?.(name);
   }
 
@@ -1509,6 +1516,8 @@ export class BuddyScene {
 
     // руки
     const seated = this.mode === 'sitting' || this.mode === 'dropping';
+    const sipK = this.idleAct?.name === 'mug' && this.mode === 'sitting' ? (t - this.idleAct.until + 3.4) / 3.4 : -1;
+    this.sip = damp(this.sip, sipK > 0.12 && sipK < 0.8 ? 1 : 0, 3.5, dt);
     this.arms.forEach((arm) => {
       const s = arm.userData.side;
       let z = s * 0.38 + Math.sin(t * 2.1 + s) * 0.04;
@@ -1543,6 +1552,10 @@ export class BuddyScene {
         x = 0;
       }
       if (this.mode === 'dropping') z = s * 2.6;
+      if (s === 1 && this.sip > 0.01) {
+        z = lerp(z, -0.6, this.sip); // рука с кружкой — ко рту
+        x = lerp(x, -1.5, this.sip);
+      }
       if (flying) z = s * (1.35 + Math.sin(t * 6 + s) * 0.15);
       if (trick === 'dance') z = s * (1.8 + Math.sin(t * 8 + (s > 0 ? 0 : Math.PI)) * 0.9);
       if (trick === 'stretch') z = s * (2.75 + Math.sin(t * 3) * 0.08);
@@ -1551,6 +1564,11 @@ export class BuddyScene {
       arm.rotation.x = damp(arm.rotation.x, x, 10, dt);
     });
     if (this.wave > 0) this.wave -= dt;
+    // глоток: кружка подъезжает к уголку рта и наклоняется (рука короткая — кисть прячется за кружку)
+    const sp = this.sip > 0.01 ? this.sip : 0;
+    if (sp) this.island.worldToLocal(this.bodyGroup.localToWorld(this.mugTo.set(0.26, -0.2, 0.64)));
+    this.mug.position.lerpVectors(this.mugHome, sp ? this.mugTo : this.mugHome, sp);
+    this.mug.rotation.z = sp * 0.9;
 
     // ножки
     this.legs.forEach((leg) => {
