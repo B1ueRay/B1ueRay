@@ -355,6 +355,24 @@ const EMOTE = {
 };
 let lastVoiceEmo = '';
 let lastEmoteAt = 0;
+// сразу ловит настроение реплики («не сдал» — грустнеет, «ура» — радуется) ещё до ответа; иначе — сброс эмоции
+// прошлого ответа (держится 6 с и прятала «думаю») и, может, «хм»
+function reactToMood(text, withPhoto) {
+  const mood = text && state.visible ? moodOf(text) : '';
+  if (!mood) {
+    scene.setEmotion('neutral');
+    return ackSound(withPhoto);
+  }
+  scene.setEmotion(mood, 1.2);
+  emoFx(mood);
+  lastVoiceEmo = mood;
+  lastEmoteAt = performance.now();
+}
+// наговорился — следующая бытовая мелочь будет кружка кофе, через ~4–5 с тишины
+function sipAfterTalk() {
+  scene.idleBag = ['mug', ...scene.idleBag.filter((x) => x !== 'mug')];
+  scene.nextIdleAct = Math.min(scene.nextIdleAct, scene.time + 2);
+}
 // мгновенный отклик: «хм» сразу после вопроса, а не тишина до первого слова (не каждый раз, не чаще раза в 15 с)
 let ackAt = -1e9;
 function ackSound(withPhoto = false) {
@@ -1313,7 +1331,7 @@ async function send(text, photo) {
   setStatus(photo ? 'разглядываю фото…' : 'думаю…');
   thinkingBubble();
   lastVoiceEmo = ''; // эмоция прошлого ответа к этому не относится
-  ackSound(Boolean(photo));
+  reactToMood(text, Boolean(photo));
   if (photo) scene.setActivity({ looking: true });
   ctl = new AbortController();
   const myCtl = ctl;
@@ -1487,6 +1505,7 @@ voice.onIdle = () => {
     clearTimeout(bubbleTimer);
     bubbleTimer = setTimeout(hideBubble, Math.max(5000, cb.holdUntil - performance.now()));
     waitIfAsked(reply);
+    if (reply.shown.length > 200 && !cbWait.on) sipAfterTalk();
   }
 };
 

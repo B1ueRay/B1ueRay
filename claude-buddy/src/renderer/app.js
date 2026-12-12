@@ -3,6 +3,7 @@ import { BuddyScene } from './scene.js';
 import { Voice, Mic } from './voice.js';
 import { Sfx } from './sfx.js';
 import { kidsInput, kidsMask, kidsShown, kidsSoften, kidsWhole } from './kids.mjs';
+import { moodOf } from './mood.mjs';
 import { Explainer } from './explainer.js';
 
 const api = window.buddy || (await import('./mock-bridge.js')).createMock();
@@ -502,6 +503,11 @@ const EMOTE = {
   wink: () => sfx.heh(),
 };
 let lastVoiceEmo = '';
+// наговорился — следующая бытовая мелочь будет кружка кофе, через ~4–5 с тишины
+function sipAfterTalk() {
+  scene.idleBag = ['mug', ...scene.idleBag.filter((x) => x !== 'mug')];
+  scene.nextIdleAct = Math.min(scene.nextIdleAct, scene.time + 2);
+}
 let lastEmoteAt = 0;
 // мгновенный отклик: «хм» сразу после вопроса, а не 2–4 с тишины до первого слова.
 // Не каждый раз (приестся) и не чаще раза в 15 с; первое «[thinking]» потом второй раз не хмыкнет
@@ -514,6 +520,19 @@ function ackSound(withScreen = false) {
   ackAt = now;
   lastEmoteAt = now;
   lastVoiceEmo = 'thinking'; // ответ начнётся с [thinking] через 3+ с — второй «хм» подряд не нужен
+}
+// сразу ловит настроение реплики: «не сдал» — грустнеет, «ура» — радуется, ещё до ответа (тот поддержит тем же лицом).
+// Иначе — сбросить эмоцию прошлого ответа (держится 6 с), чтобы она не прятала «думаю», и, может, хмыкнуть
+function reactToMood(text, withScreen) {
+  const mood = text && state.visible ? moodOf(text) : '';
+  if (!mood) {
+    scene.setEmotion('neutral');
+    return ackSound(withScreen);
+  }
+  scene.setEmotion(mood, 1.2);
+  emoFx(mood); // наклейка с «поп» — сама мгновенный отклик, «хм» поверх не нужен
+  lastVoiceEmo = mood; // ответ начнётся с того же [sad] — второго «ах» подряд не будет
+  lastEmoteAt = performance.now();
 }
 voice.onSentenceStart = (item) => {
   explainerOnSentence(item);
@@ -541,6 +560,7 @@ voice.onIdle = () => {
     const last = karaoke.r.segs.at(-1) || '';
     bubbleTimer = setTimeout(hideBubble, Math.min(6000, 2200 + last.length * 30));
     waitIfAsked(karaoke.r);
+    if (karaoke.r.shown.length > 200 && !cbWait.on) sipAfterTalk();
   }
   if (state.pendingHide) {
     state.pendingHide = false;
@@ -1102,7 +1122,7 @@ function send(text, withScreen = false) {
   setStatus(withScreen ? 'смотрю в экран…' : 'думаю…');
   showBubble('…', { sticky: true });
   els.bubble.classList.add('thinking');
-  ackSound(withScreen);
+  reactToMood(text, withScreen);
   r.ctx = contextNotes();
   api.chat(r.id, text, withScreen, r.ctx.text);
 }
