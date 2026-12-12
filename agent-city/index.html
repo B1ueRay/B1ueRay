@@ -1339,7 +1339,7 @@ ${CONTEXT}
 
 Общая задача от босса: «${task.text}»
 План штаба: ${task.plan || '—'}
-Твоё ТЗ: ${task.briefs[id]}
+Твоё ТЗ: ${task.briefs[id] || task.text}
 
 ${DELIVER[id]}
 Сдай всё прямо в ответе текстом и кодом: никаких ссылок на Figma, картинок, деплоя и «отправлю позже». Если ТЗ просит такое, замени текстовым эквивалентом.
@@ -1460,12 +1460,23 @@ function setBusy(id, on) {
 }
 
 // ---------- the pipeline ----------
-let wakeLock = null;
+let wakeLock = null, wakeReq = null;
 async function holdScreen(on) {
   try {
-    if (on && !wakeLock && navigator.wakeLock) { wakeLock = await navigator.wakeLock.request('screen'); wakeLock.addEventListener?.('release', () => { wakeLock = null; }); }
-    else if (!on && wakeLock && !runningHere()) { await wakeLock.release(); wakeLock = null; }
-  } catch { wakeLock = null; }
+    if (on) {
+      if (wakeLock || wakeReq || !navigator.wakeLock) return;
+      wakeReq = navigator.wakeLock.request('screen');
+      const l = await wakeReq;
+      wakeReq = null;
+      if (!runningHere()) { await l.release(); return; }
+      wakeLock = l;
+      l.addEventListener?.('release', () => { if (wakeLock === l) wakeLock = null; });
+    } else if (wakeLock && !runningHere()) {
+      const l = wakeLock;
+      wakeLock = null;
+      await l.release();
+    }
+  } catch { wakeReq = null; }
 }
 document.addEventListener('visibilitychange', () => { if (!document.hidden && runningHere()) holdScreen(true); });
 function runningHere() { return tasks.filter((t) => t.local && t.status === 'running').length; }
@@ -1574,11 +1585,15 @@ async function pipeline(task) {
     const nIss = task.qa.issues.length;
     log('qa', task, task.qa.verdict === 'fix' ? `Нашёл ${nIss} ${plural(nIss, 'проблему', 'проблемы', 'проблем')}, отправляю на доработку` : 'Серьёзных проблем не нашёл', 'Зануда');
     persist(task);
-    if (task.qa.verdict === 'fix') {
+    buildings.qa.done++;
+    }
+    // revisions still owed (also after a resume that was cut off mid-revision)
+    const pending = task.qa.verdict === 'fix' ? task.qa.issues.filter((i) => !task.revised.includes(i.team)) : [];
+    if (pending.length) {
       task.back = true;
       renderFeedSoon();
       const byTeam = {};
-      for (const i of task.qa.issues) (byTeam[i.team] ||= []).push(i);
+      for (const i of pending) (byTeam[i.team] ||= []).push(i);
       await Promise.all(Object.entries(byTeam).map(async ([id, list]) => {
         await travel('qa', id, TEAMS.qa.color);
         enter(id);
@@ -1591,8 +1606,6 @@ async function pipeline(task) {
         await travel(id, 'qa', TEAMS[id].color);
       }));
       task.back = false;
-    }
-    buildings.qa.done++;
     }
 
     // 4 · analytics: honest score with reasons
@@ -1654,7 +1667,7 @@ function toDoc(t) {
   return {
     n: t.n, text: t.text, createdAt: t.createdAt, doneAt: t.doneAt, status: t.status, stage: t.stage,
     teams: t.teams, briefs: t.briefs, plan: t.plan, outputs, qa: t.qa, revised: t.revised,
-    analytics: t.analytics, error: t.error,
+    analytics: t.analytics, error: t.error, updatedAt: new Date().toISOString(),
   };
 }
 function persist(t) {
@@ -1669,7 +1682,7 @@ function persist(t) {
     });
 }
 function fromDoc(id, d) {
-  const stale = d.status === 'running' && Date.now() - Date.parse(d.createdAt) > 20 * 60000;
+  const stale = d.status === 'running' && Date.now() - Date.parse(d.updatedAt || d.createdAt) > 20 * 60000;
   return {
     id, n: Number(d.n) || 0, text: String(d.text || ''), createdAt: String(d.createdAt || ''), doneAt: d.doneAt || null,
     status: stale ? 'stopped' : (['done', 'running', 'error', 'stopped'].includes(d.status) ? d.status : 'stopped'), stage: Number(d.stage) || 0,
@@ -1795,7 +1808,7 @@ function queueHtml() {
   </article>`).join('');
 }
 function renderFeed() {
-  const show = tasks.slice(0, 8);
+  const show = [...tasks.filter((t) => t.status === 'running'), ...tasks.filter((t) => t.status !== 'running')].slice(0, 8);
   const running = show.filter((t) => t.status === 'running');
   const rest = show.filter((t) => t.status !== 'running');
   if (show.length || queue.length) { feedList.innerHTML = running.map(cardHtml).join('') + queueHtml() + rest.map(cardHtml).join(''); return; }
