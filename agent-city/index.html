@@ -227,6 +227,7 @@ button { cursor: pointer; }
 /* real-agent UI */
 .feed-list { display: flex; flex-direction: column; gap: 8px; }
 .task.queued { opacity: 0.85; border-style: dashed; }
+.keep-open { margin: 0; font-size: 11px; color: var(--warn); }
 .empty-card { padding: 14px; font-size: 12.5px; color: #c9d3f2; display: grid; gap: 6px; }
 .empty-card b { color: var(--fg); font-size: 13px; }
 .badge.ok { color: var(--ok); border-color: rgba(91, 228, 155, 0.4); }
@@ -1283,7 +1284,7 @@ const CONTEXT = `Контекст владельца (босса):
 Пиши по-русски, по делу, без воды и канцелярита.`;
 
 const DELIVER = {
-  dev: 'Сдай рабочий код, а не план работ: каждый файл в отдельном блоке ```язык, путь файла — комментарием в первой строке блока. После кода коротко: как запустить и что проверить. Если задача не про код, сделай техническую часть: структуру, API, схему данных.',
+  dev: 'Сдай рабочий код, а не план работ: только ключевые файлы, суммарно до 250 строк, каждый файл в отдельном блоке ```язык, путь файла — комментарием в первой строке блока. После кода коротко: как запустить и что проверить. Ссылок, деплоя и репозиториев не обещай. Если задача не про код, сделай техническую часть: структуру, API, схему данных.',
   design: 'Сдай готовую дизайн-спеку, по которой фронтендер сверстает без вопросов: палитра (HEX и роль каждого цвета), шрифты и шкала размеров, раскладка экранов схемой в блоке ```text, ключевые компоненты с состояниями, тексты кнопок и подписей.',
   marketing: 'Сдай готовый контент: сценарий рилса по секундам (кадр, текст на экране, озвучка), 2–3 поста с хуками и хэштегами, идею для сторис и один рекламный текст. Живым языком, без слов «уникальный» и «инновационный».',
 };
@@ -1326,6 +1327,7 @@ ${CONTEXT}
 Задача от босса: «${text}»
 
 Выбери от 1 до 3 команд, которые реально нужны для этой задачи (лишних не бери), и дай каждой конкретное ТЗ на 2–4 предложения: что именно сдать.
+Важно: команды сдают результат только текстом и кодом в одном ответе. Они не умеют работать в Figma, рисовать картинки, деплоить, создавать репозитории и давать ссылки, поэтому такого в ТЗ не проси: вместо макета в Figma — текстовая спека, вместо деплоя — код и инструкция запуска.
 Ответь только JSON такого вида:
 {"plan": "1–2 предложения: как решаем", "teams": [{"id": "dev", "brief": "..."}]}`;
 }
@@ -1340,6 +1342,7 @@ ${CONTEXT}
 Твоё ТЗ: ${task.briefs[id]}
 
 ${DELIVER[id]}
+Сдай всё прямо в ответе текстом и кодом: никаких ссылок на Figma, картинок, деплоя и «отправлю позже». Если ТЗ просит такое, замени текстовым эквивалентом.
 Формат: Markdown. Первая строка — заголовок «# <название результата>». До 700 слов текста, код не считается. Не задавай вопросов и не пиши, что ты ИИ: сделай лучший вариант сам, а допущения перечисли одной строкой в конце.`;
   if (fixes) {
     p += `
@@ -1457,6 +1460,14 @@ function setBusy(id, on) {
 }
 
 // ---------- the pipeline ----------
+let wakeLock = null;
+async function holdScreen(on) {
+  try {
+    if (on && !wakeLock && navigator.wakeLock) { wakeLock = await navigator.wakeLock.request('screen'); wakeLock.addEventListener?.('release', () => { wakeLock = null; }); }
+    else if (!on && wakeLock && !runningHere()) { await wakeLock.release(); wakeLock = null; }
+  } catch { wakeLock = null; }
+}
+document.addEventListener('visibilitychange', () => { if (!document.hidden && runningHere()) holdScreen(true); });
 function runningHere() { return tasks.filter((t) => t.local && t.status === 'running').length; }
 function nextN() { return tasks.reduce((m, t) => Math.max(m, t.n || 0), 0) + 1; }
 
@@ -1491,6 +1502,27 @@ async function runTask(raw, fromQueue = false) {
   };
   tasks.unshift(task);
   renderFeedSoon(); updateMetrics(); persist(task);
+  return pipeline(task);
+}
+
+// Continue a run that died half-way (page closed, error, stop): keep what is done, do the rest.
+function resumeRun(t) {
+  if (agentsState !== 'ready') { setAgentsState(agentsState); return; }
+  if (runningHere()) { flashNote('Сейчас агенты заняты другой задачей. Продолжу эту, когда освободятся: нажми ещё раз позже.'); return; }
+  Object.assign(t, {
+    local: true, status: 'running', error: null, live: {}, ctl: new AbortController(), busy: new Set(),
+    finished: false, back: false, briefs: { ...t.briefs }, outputs: { ...t.outputs }, revised: [...t.revised],
+    statusLine: 'Продолжаю с места остановки…',
+  });
+  const i = tasks.indexOf(t);
+  if (i > 0) { tasks.splice(i, 1); tasks.unshift(t); }
+  renderFeedSoon(); updateMetrics(); persist(t);
+  return pipeline(t);
+}
+
+async function pipeline(task) {
+  const text = task.text;
+  holdScreen(true);
   // a parallel branch that wakes up after the run ended (stop / error) must not grab a building
   const enter = (id) => {
     if (task.finished || task.ctl.signal.aborted) throw { code: 'cancelled', message: 'run ended' };
@@ -1500,7 +1532,8 @@ async function runTask(raw, fromQueue = false) {
   const leave = (id) => { if (task.busy.delete(id)) setBusy(id, false); };
 
   try {
-    // 1 · HQ: real plan + briefs
+    // 1 · HQ: real plan + briefs (skipped when resuming a run that already has them)
+    if (!task.plan || !task.teams.length) {
     await travel('sky', 'hq', TEAMS.hq.color);
     enter('hq');
     log('hq', task, `Разбираю задачу: «${short(text, 40)}»`, 'Луч');
@@ -1514,11 +1547,12 @@ async function runTask(raw, fromQueue = false) {
     leave('hq');
     buildings.hq.done++;
     log('hq', task, `Раскидал по командам: ${task.teams.map((id) => TEAMS[id].short).join(', ')}`, 'Диспетчер');
+    }
     task.stage = 1;
     persist(task);
 
-    // 2 · teams write the actual deliverables, in parallel
-    await Promise.all(task.teams.map(async (id) => {
+    // 2 · teams write the actual deliverables, in parallel (only the ones still missing)
+    await Promise.all(task.teams.filter((id) => !task.outputs[id]).map(async (id) => {
       await travel('hq', id, TEAMS[id].color);
       enter(id);
       log(id, task, `Взяли ТЗ: ${short(task.briefs[id], 70)}`, TEAMS[id].agents[0][0]);
@@ -1532,6 +1566,7 @@ async function runTask(raw, fromQueue = false) {
 
     // 3 · QA reviews, sends real issues back once
     task.stage = 2;
+    if (!task.qa) {
     enter('qa');
     log('qa', task, `Проверяю ${task.teams.length === 1 ? 'результат' : task.teams.length + ' результата'}`, 'Зануда');
     task.qa = normQa(await ask('qa', task, qaPrompt(task), { json: true }), task.teams);
@@ -1558,9 +1593,11 @@ async function runTask(raw, fromQueue = false) {
       task.back = false;
     }
     buildings.qa.done++;
+    }
 
     // 4 · analytics: honest score with reasons
     task.stage = 3;
+    if (!task.analytics) {
     await travel('qa', 'analytics', TEAMS.analytics.color);
     enter('analytics');
     log('analytics', task, 'Оцениваю результат', 'Аналитик');
@@ -1571,6 +1608,7 @@ async function runTask(raw, fromQueue = false) {
     showStamp(task.analytics.score);
     buildings.analytics.done++;
     persist(task);
+    }
 
     // 5 · delivery to the boss house
     task.stage = 4;
@@ -1599,6 +1637,7 @@ async function runTask(raw, fromQueue = false) {
     persist(task);
   } finally {
     task.finished = true;
+    holdScreen(false);
     for (const id of [...task.busy]) leave(id);
     task.live = {};
     renderFeedSoon(); updateMetrics(); refreshBoss();
@@ -1638,7 +1677,7 @@ function fromDoc(id, d) {
     briefs: d.briefs || {}, plan: String(d.plan || ''), outputs: d.outputs || {},
     qa: d.qa ? normQa(d.qa, (Array.isArray(d.teams) ? d.teams : []).filter((x) => PRODUCTION.includes(x))) : null,
     revised: (Array.isArray(d.revised) ? d.revised : []).filter((x) => PRODUCTION.includes(x)), analytics: d.analytics ? normAn(d.analytics) : null,
-    error: stale ? 'Прервано: страницу закрыли во время работы' : d.error || null,
+    error: stale ? 'Прервано: страницу закрыли или свернули во время работы' : d.error || null,
     local: false, live: {},
   };
 }
@@ -1725,7 +1764,7 @@ function cardHtml(t) {
   if (t.status === 'done') {
     body = `<div class="result"><div class="score"><b>${t.analytics ? t.analytics.score.toFixed(1) : '—'}</b><span>из 10 · AI-аналитика</span></div>${t.analytics?.verdict ? `<p class="verdict">${esc(t.analytics.verdict)}</p>` : ''}</div>`;
   } else if (t.status === 'running') {
-    body = `<p class="status">${esc(liveLine(t))}</p>`;
+    body = `<p class="status">${esc(liveLine(t))}</p>${t.local ? '<p class="keep-open">Не закрывай и не сворачивай страницу: агенты работают прямо в ней.</p>' : ''}`;
   } else {
     body = `<p class="status err">${esc(t.error || 'Остановлено')}</p>`;
   }
@@ -1733,7 +1772,10 @@ function cardHtml(t) {
   const hasAny = t.plan || Object.keys(t.outputs).length || Object.keys(t.live || {}).length;
   if (hasAny) acts.push(`<button class="mini ${t.status === 'done' ? 'primary' : ''}" type="button" data-act="open" data-id="${t.id}">${t.status === 'done' ? 'Открыть результат' : t.status === 'running' ? 'Смотреть, что пишут' : 'Что успели сделать'}</button>`);
   if (t.local && t.status === 'running') acts.push(`<button class="mini" type="button" data-act="stop" data-id="${t.id}">Стоп</button>`);
-  if ((t.status === 'error' || t.status === 'stopped') && agentsState === 'ready') acts.push(`<button class="mini" type="button" data-act="retry" data-id="${t.id}">Запустить заново</button>`);
+  if ((t.status === 'error' || t.status === 'stopped') && agentsState === 'ready') {
+    if (t.plan && t.teams.length) acts.push(`<button class="mini primary" type="button" data-act="resume-run" data-id="${t.id}">Продолжить с места</button>`);
+    acts.push(`<button class="mini" type="button" data-act="retry" data-id="${t.id}">Запустить заново</button>`);
+  }
   return `<article class="task glass ${t.status === 'done' ? 'is-done' : ''}">
     <header><span class="tid">#${t.n}</span><span class="ttl" title="${esc(t.text)}">${esc(t.text)}</span><span class="badge ${badge[0]}">${esc(badge[1])}</span></header>
     ${chips ? `<div class="teams-row">${chips}</div>` : ''}
@@ -1775,6 +1817,7 @@ feedList.addEventListener('click', (e) => {
   if (btn.dataset.act === 'open') openReport(t.id);
   else if (btn.dataset.act === 'stop') t.ctl?.abort();
   else if (btn.dataset.act === 'retry') runTask(t.text);
+  else if (btn.dataset.act === 'resume-run') resumeRun(t);
 });
 
 function updateMetrics() {
