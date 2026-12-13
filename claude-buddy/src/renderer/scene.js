@@ -1502,7 +1502,8 @@ export class BuddyScene {
       rollZ += Math.sin(t * 6) * 0.16 * w;
       leanX += Math.cos(t * 6) * 0.08 * w;
     }
-    if (t - this.nodT < 0.45) leanX += Math.sin(((t - this.nodT) / 0.45) * Math.PI) * 0.32; // кивок
+    // кивок — только сидя и без трюка: в полёте, в танце и лёжа «мёртвым» не кивают
+    if (t - this.nodT < 0.45 && this.mode === 'sitting' && !this.trick && !this.dead) leanX += Math.sin(((t - this.nodT) / 0.45) * Math.PI) * 0.32;
     if (a.hopeful && !a.speaking) rollZ += 0.13; // склонил голову набок: «ну?»
     if (this.dead) {
       // лёг на бок поперёк гриба, руки раскинул, ножка подёргивается
