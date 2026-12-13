@@ -579,6 +579,7 @@ voice.onIdle = () => {
   }
 };
 
+const UNMUTED = ['О, меня снова слышно!', 'Звук вернулся — и я с ним.', 'Ау! Слышишь? Отлично.'];
 function say(text, emotion = 'happy', opts = {}) {
   // raw — текст не из заготовок (вопрос из памяти, ошибка): целиком не подменяем, только «блин» и маска
   const w = cfg?.kidsMode && !opts.raw && kidsWhole(text);
@@ -1393,6 +1394,7 @@ function nodder() {
   let loudSince = 0;
   let quietSince = 0;
   let lastNod = -1e9;
+  let gap = 2000;
   return (l) => {
     const now = performance.now();
     if (l > 0.18) {
@@ -1401,8 +1403,9 @@ function nodder() {
       return;
     }
     quietSince ||= now;
-    if (loudSince && now - quietSince > 250 && quietSince - loudSince > 700 && now - lastNod > 2000) {
+    if (loudSince && now - quietSince > 250 && quietSince - loudSince > 700 && now - lastNod > gap) {
       lastNod = now;
+      gap = 2600 + Math.random() * 1600; // «угу» раз в 3–4 с и не по метроному, а то дятел
       loudSince = 0;
       scene.nodT = scene.time;
     } else if (now - quietSince > 600) loudSince = 0;
@@ -2098,6 +2101,13 @@ els.menu.addEventListener('click', async (e) => {
     cfg = await api.setConfig({ muted: !cfg.muted });
     voice.configure(cfg);
     sfx.setMuted(cfg.muted);
+    // выключил голос — «молчу-молчу» (смущён, облачко без звука); включил — сразу слышно, что звук есть
+    if (state.visible && !state.seq && !(reply && !reply.done)) {
+      if (cfg.muted) {
+        scene.setEmotion('embarrassed', 1.6);
+        showBubble('Молчу-молчу.', { micro: true });
+      } else say(pick(UNMUTED), 'happy', { noNote: true });
+    }
   }
   if (act === 'settings') api.openSettings();
   if (act === 'quit') api.quit();

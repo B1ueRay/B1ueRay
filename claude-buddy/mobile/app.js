@@ -400,6 +400,8 @@ voice.onSentenceStart = (item) => {
     lastVoiceEmo = item.emotion;
   }
 };
+const SWEAR_OK = ' Мат разрешён пользователем — к месту, по-дружески, никогда не чтобы унизить.';
+const UNMUTED = ['О, меня снова слышно!', 'Звук вернулся — и я с ним.', 'Ау! Слышишь? Отлично.'];
 function say(text, emotion = 'happy', opts = {}) {
   // raw — текст не из заготовок (вопрос из памяти, ошибка): целиком не подменяем, только «блин» и маска
   const w = settings.kids && !opts.raw && kidsWhole(text);
@@ -1365,7 +1367,8 @@ async function send(text, photo) {
     // схема объяснялки весит ~1 тыс. токенов на КАЖДЫЙ ход (кэша промпта у sample нет) — шлём её, только когда вопрос похож на «почему/как устроено»
     const wantsExpl = canTools && settings.explainers && (explainer.open || Boolean(photo) || EXPLAIN_RE.test(text || ''));
     const base = wantsExpl ? `${RULES}\n\n${EXPLAINER_PROMPT}` : RULES;
-    const rules = settings.kids ? `${base}\n\n${KIDS_PROMPT}` : base;
+    // детям строка «мат разрешён» спорила с детскими правилами — убираем её, а не надеемся, что победит KIDS_PROMPT
+    const rules = settings.kids ? `${base.replace(SWEAR_OK, '')}\n\n${KIDS_PROMPT}` : base;
     const { text: full } = await sample([{ role: 'user', content: `${rules}\n\n${memoryBlock()}` }, ...trimTurns(turns)], {
       cache: false,
       signal: myCtl.signal,
@@ -1832,6 +1835,16 @@ els.muteBtn.addEventListener('click', () => {
   if (settings.muted) voice.stop();
   saveSettings();
   renderSettings();
+  // выключил голос — «молчу-молчу» (смущён, облачко без звука); включил — сразу слышно, что звук есть
+  if (state.visible && !state.seq && !state.busy) {
+    if (settings.muted) {
+      scene.setEmotion('embarrassed', 1.6);
+      showBubble('Молчу-молчу.', { micro: true });
+    } else {
+      unlockAudio();
+      say(pick(UNMUTED), 'happy', { noNote: true });
+    }
+  }
 });
 function renderVoiceMode() {
   const tts = settings.voiceMode === 'tts';
