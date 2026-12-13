@@ -1120,6 +1120,7 @@ function contextNotes() {
 // [рисую…] у sample нет события «начал вызов инструмента»: если текст встал на конце фразы дольше 0,9 с — модель
 // пишет аргументы инструмента (сцена объяснялки — 5–15 с JSON). «Смотри!» — сразу в голос, а не после всей сцены;
 // если в запросе была объяснялка — ещё и «рисую…» (снимет первый текст второго круга или само окошко)
+const ANNOUNCE_RE = /^.{0,40}(?:смотри|гляди|глянь|покажу|нарисую|сейчас|вот как|look|let me show)[^.!?…]{0,30}[.!?…]+\s*$/iu;
 let drawTimer = 0;
 function drawWait(r, expl) {
   clearTimeout(drawTimer);
@@ -1130,7 +1131,9 @@ function drawWait(r, expl) {
       r.pos = r.raw.length;
     }
     flushSentence(r);
-    if (expl && settings.explainers && !explainer.open) {
+    // «рисую…» — только после короткого анонса («Смотри!», «Сейчас покажу»): обычная пауза посреди ответа
+    // («Потому что гравитация.» …) — не рисование
+    if (expl && settings.explainers && !explainer.open && ANNOUNCE_RE.test(cleanBubble(r.shown))) {
       setStatus('рисую…');
       if (!voice.active) scene.setActivity({ thinking: true });
     }
@@ -1501,7 +1504,6 @@ function explainerTool(r) {
       if (!settings.explainers) throw new Error('пользователь выключил объяснялки — объясни словами');
       if (reply !== r) throw new Error('ответ уже отменён');
       if (r.explained) throw new Error('окошко в этом ответе уже показано — расскажи словами');
-      r.explained = true;
       // «Смотри!» перед вызовом кончается без пробела — отдаём в голос до окошка, иначе шаги уедут на один вперёд
       if (r.pos < r.raw.length) {
         pushText(r, r.raw.slice(r.pos));
@@ -1509,6 +1511,7 @@ function explainerTool(r) {
       }
       flushSentence(r);
       const spec = explainerSpec(input, settings.kids ? (t) => kidsMask(t).text : undefined);
+      r.explained = true; // только удачное: сцена без годных объектов бросает выше — исправленная попытка пройдёт
       explainer.r = r;
       explainer.heard = 0;
       explainer.openedAt = enqSeq; // всё, что уже в очереди голоса, — до окошка

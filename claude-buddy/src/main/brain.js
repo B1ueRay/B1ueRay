@@ -144,6 +144,7 @@ class Brain {
 
   reset() {
     this.abort({ keep: false }); // стёрли разговор / сменили детский режим — прерванный ход не тащим в новую историю
+    this.epoch = (this.epoch || 0) + 1; // и тот, что уже прерван и ждёт конца инструмента (снимок экрана), тоже
     this.messages = [];
     this.memoryText = null;
     this.lastSendAt = 0; // пауза старого разговора к новому отношения не имеет
@@ -294,7 +295,7 @@ class Brain {
     const prevSendAt = this.lastSendAt; // ход упал — паузу считаем от прошлого удачного, а не от провала
     this.lastGapMs = this.lastSendAt ? now - this.lastSendAt : 0;
     this.lastSendAt = now;
-    const run = { aborted: false, stream: null, hadText: false, sawScreen: Boolean(screenshot), prevSendAt };
+    const run = { aborted: false, stream: null, hadText: false, sawScreen: Boolean(screenshot), prevSendAt, epoch: this.epoch || 0, seq: (this.sends = (this.sends || 0) + 1) };
     // прерванный ответ тоже должен закончиться событием — иначе окно висит в "думаю…"
     const aborted = () => emit({ type: 'done', stop: 'aborted' });
     this.current = run;
@@ -361,9 +362,11 @@ class Brain {
         for (const tu of toolUses) {
           results.push(await this.runTool(tu, tools, emit, run));
           if (run.aborted) {
-            // перебили, пока шёл последний инструмент (окошко открывается) — ход сохраняем, когда он вернулся;
-            // на полпути — нет (tool_use без ответа невалиден), после «стереть разговор» — тоже нет
-            if (run.keep && results.length === toolUses.length) this.keepInterrupted([...pending, { role: 'user', content: results }]);
+            // перебили, пока шёл последний инструмент (снимок экрана) — ход сохраняем, когда он вернулся.
+            // Не сохраняем: на полпути (tool_use без ответа невалиден), после «стереть разговор» (другая эпоха)
+            // и если после него уже был новый ход — его запрос ушёл без этого, а дописанный в хвост ход путает порядок
+            const fresh = run.epoch === (this.epoch || 0) && run.seq === this.sends;
+            if (run.keep && fresh && results.length === toolUses.length) this.keepInterrupted([...pending, { role: 'user', content: results }]);
             return aborted();
           }
         }
@@ -487,8 +490,8 @@ class Brain {
         const cfg = this.getConfig();
         if (cfg.explainers === false) throw new Error('пользователь выключил объяснялки в настройках — объясни словами');
         if (run.explained) throw new Error('окошко в этом ответе уже показано — расскажи словами');
-        run.explained = true;
         const spec = explainerSpec(input, cfg.kidsMode ? (t) => kidsMask(t).text : undefined);
+        run.explained = true; // только удачное: сцена без годных объектов бросает выше — исправленная попытка пройдёт
         emit({ type: 'explainer', spec });
         return {
           type: 'tool_result',
