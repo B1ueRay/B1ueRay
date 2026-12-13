@@ -1357,6 +1357,7 @@ async function send(text, photo) {
   thinkingBubble();
   lastVoiceEmo = ''; // эмоция прошлого ответа к этому не относится
   reactToMood(text, Boolean(photo));
+  if (scene.mode === 'sitting') scene.nodT = scene.time; // кивнул: «принял»
   if (photo) scene.setActivity({ looking: true });
   ctl = new AbortController();
   const myCtl = ctl;
@@ -1534,6 +1535,9 @@ els.logBtn.addEventListener('click', () => {
 });
 
 voice.onIdle = () => {
+  // «Смотри!» договорил, а окошко ещё рисуется (5–15 с JSON) — задумчиво «рисует», а не сидит истуканом.
+  // Снимут первый текст второго круга или само окошко (они уже ставят thinking:false)
+  if (els.status.textContent === 'рисую…' && reply && !reply.done) scene.setActivity({ thinking: true });
   if (reply?.done && !state.busy && !reply.ended) {
     clearTimeout(bubbleTimer);
     bubbleTimer = setTimeout(hideBubble, Math.max(5000, cb.holdUntil - performance.now()));

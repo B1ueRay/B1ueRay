@@ -195,6 +195,7 @@ export class BuddyScene {
     this.activity = { listening: false, thinking: false, speaking: false, looking: false, sleeping: false };
     this.lip = { open: 0, round: 0 };
     this.micLevel = 0;
+    this.nodT = -10; // кивок: «угу» во время диктовки, «принял» при отправке
     this.gaze = { x: 0, y: 0 }; // -1..1
     this.gazeTarget = { x: 0, y: 0 };
     this.cursor = null;
@@ -1128,7 +1129,7 @@ export class BuddyScene {
   // само что-то быстро движется — нужен полный кадр
   get lively() {
     const t = this.time;
-    return Boolean(this.anims.length || this.trick || this.mode !== 'sitting' || t < this.dizzyUntil || t - this.crownT < 0.8 || this.treeShakeT < 1.6 || this.wave > 0 || t - this.pokeT < 1.2 || (this.squashT ?? 9) < 0.9 || this.dropT < 1.2 || Math.abs(this.dragLean) > 0.01 || this.face.shake > 0.1 || this.face.bounce > 0.1);
+    return Boolean(this.anims.length || this.trick || this.mode !== 'sitting' || t < this.dizzyUntil || t - this.crownT < 0.8 || this.treeShakeT < 1.6 || this.wave > 0 || t - this.pokeT < 1.2 || t - this.nodT < 0.6 || (this.squashT ?? 9) < 0.9 || this.dropT < 1.2 || Math.abs(this.dragLean) > 0.01 || this.face.shake > 0.1 || this.face.bounce > 0.1);
   }
 
   frame(dtIn) {
@@ -1501,6 +1502,7 @@ export class BuddyScene {
       rollZ += Math.sin(t * 6) * 0.16 * w;
       leanX += Math.cos(t * 6) * 0.08 * w;
     }
+    if (t - this.nodT < 0.45) leanX += Math.sin(((t - this.nodT) / 0.45) * Math.PI) * 0.32; // кивок
     if (a.hopeful && !a.speaking) rollZ += 0.13; // склонил голову набок: «ну?»
     if (this.dead) {
       // лёг на бок поперёк гриба, руки раскинул, ножка подёргивается

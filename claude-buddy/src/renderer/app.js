@@ -561,6 +561,9 @@ voice.onNoVoice = () => {
   toast('Нет русского голоса — говорю молча. Добавь: Параметры → Время и язык → Язык → Русский → Речь.', 9000);
 };
 voice.onIdle = () => {
+  // «Смотри!» договорил, а окошко ещё рисуется (5–15 с JSON) — задумчиво «рисует», а не сидит истуканом.
+  // Снимут первый текст второго круга или само окошко (они уже ставят thinking:false)
+  if (els.status.textContent === 'рисую…' && reply && !reply.done) scene.setActivity({ thinking: true });
   if (karaoke.r && karaoke.r.done && karaoke.r === reply) {
     clearTimeout(bubbleTimer);
     const last = karaoke.r.segs.at(-1) || '';
@@ -1128,6 +1131,7 @@ function send(text, withScreen = false) {
   showBubble('…', { sticky: true });
   els.bubble.classList.add('thinking');
   reactToMood(text, withScreen);
+  if (scene.mode === 'sitting') scene.nodT = scene.time; // кивнул: «принял»
   r.ctx = contextNotes();
   api.chat(r.id, text, withScreen, r.ctx.text);
 }
@@ -1383,6 +1387,27 @@ function handleError(ev) {
 }
 
 // ---------------- микрофон ----------------
+// поддакивает, пока диктуешь: договорил фразу (≥0,7 с речи) и замолчал на 0,25 с — кивок, не чаще раза в 2 с.
+// Без звука: микрофон записал бы и его
+function nodder() {
+  let loudSince = 0;
+  let quietSince = 0;
+  let lastNod = -1e9;
+  return (l) => {
+    const now = performance.now();
+    if (l > 0.18) {
+      loudSince ||= now;
+      quietSince = 0;
+      return;
+    }
+    quietSince ||= now;
+    if (loudSince && now - quietSince > 250 && quietSince - loudSince > 700 && now - lastNod > 2000) {
+      lastNod = now;
+      loudSince = 0;
+      scene.nodT = scene.time;
+    } else if (now - quietSince > 600) loudSince = 0;
+  };
+}
 async function listen() {
   touch();
   endWait(); // заговорил — уже отвечает, лицо «жду ответа» не нужно
@@ -1407,7 +1432,13 @@ async function listen() {
   showBubble('Слушаю…', { sticky: true });
   let blob = null;
   try {
-    blob = await mic.start({ onLevel: (l) => (scene.micLevel = l) });
+    const nod = nodder();
+    blob = await mic.start({
+      onLevel: (l) => {
+        scene.micLevel = l;
+        nod(l);
+      },
+    });
   } catch (err) {
     els.mic.classList.remove('rec');
     scene.setActivity({ listening: false });
