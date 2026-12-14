@@ -68,7 +68,9 @@ function load() {
   const OLD = { talk: 'CommandOrControl+Alt+K', toggle: 'CommandOrControl+Alt+H', look: 'CommandOrControl+Alt+L' };
   // окно настроек какое-то время сохраняло их в короткой записи «Ctrl+Alt+K» — сравниваем после нормализации
   const norm = (h) => String(h || '').replace(/^(?:Ctrl|CmdOrCtrl|Control)\+/, 'CommandOrControl+');
-  for (const k of Object.keys(OLD)) if (norm(cfg.hotkeys[k]) === OLD[k]) cfg.hotkeys[k] = DEFAULTS.hotkeys[k];
+  // один раз (флаг hotkeysV): если потом сам выбрал Ctrl+Alt+K — это его выбор, не отбираем на каждом запуске
+  if (!raw.hotkeysV) for (const k of Object.keys(OLD)) if (norm(cfg.hotkeys[k]) === OLD[k]) cfg.hotkeys[k] = DEFAULTS.hotkeys[k];
+  cfg.hotkeysV = 2;
   for (const k of SECRET_FIELDS) {
     const enc = raw[`${k}Enc`];
     if (enc && canEncrypt()) {

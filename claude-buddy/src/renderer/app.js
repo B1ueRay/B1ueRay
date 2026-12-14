@@ -351,7 +351,7 @@ function contextNotes() {
   if (asked) parts.push(`${Math.round((Date.now() - asked.at) / 60000)} мин назад ты сам спросил по памяти: «${asked.q}» — если он отвечает, это про это`);
   parts.push(...events);
   // забираем журнал, но если запрос не дойдёт (нет сети, нет ключа) — вернём его обратно
-  const consumed = { events: events.splice(0), pokes: pokesSinceChat, asked };
+  const consumed = { events: events.splice(0), pokes: pokesSinceChat, asked, wipe: cb.wipe };
   pokesSinceChat = 0;
   cb.asked = null;
   lastUserMessageAt = Date.now();
@@ -362,7 +362,7 @@ function restoreNotes(ctx) {
   events.unshift(...ctx.events);
   while (events.length > 10) events.shift();
   pokesSinceChat += ctx.pokes;
-  if (ctx.asked && !cb.asked) cb.asked = ctx.asked;
+  if (ctx.asked && !cb.asked && ctx.wipe === cb.wipe) cb.asked = ctx.asked; // память стёрли — вопрос не воскрешаем
 }
 
 const state = {
@@ -1690,7 +1690,11 @@ setInterval(async () => {
       // повторная попытка — с теми же условиями, что и первая (экран, сон, ночь, печать), кроме «недавно с ним говорил»
       const h = () => new Date().getHours();
       const ok = () => free() && !state.away && !state.sleeping && !mic.recording && h() >= 8 && h() < 23 && Date.now() - pres.lastTyping > 90000;
-      setTimeout(() => (ok() ? go() : note(`хотел спросить по памяти «${q}», но не успел`)), 20000);
+      setTimeout(() => {
+        if (cb.wipe !== wipe) return; // память стёрли, пока ждали, — вопрос не задаём и в контекст не пишем
+        if (ok()) go();
+        else note(`хотел спросить по памяти «${q}», но не успел`);
+      }, 20000);
     }
   } catch {
     /* нет моста — нет вопроса */
@@ -2172,7 +2176,7 @@ function resetChat(silent = false) {
 
 // ---------------- команды из main ----------------
 api.onCommand(({ name, forceShow }) => {
-  touch();
+  if (name !== 'memwiped') touch(); // правка памяти в настройках спящего не будит
   if (name === 'toggle') toggle(forceShow);
   if (name === 'talk') {
     openChat();
@@ -2201,8 +2205,13 @@ api.onConfig((c) => {
   // только что вставили ключ — он "оживает" и коротко рассказывает, что умеет
   if (gotKey && state.visible) {
     whenFree(async () => {
+      const r0 = reply;
+      // пока говорил «Ура», уже спросили — сальто поверх «думаю…» и подсказка поверх ответа не нужны
+      const busy = () => reply !== r0 || (reply && !reply.done) || voice.active || !state.visible;
       await say('Ура, ожил! Теперь я настоящий — сальто в честь знакомства!', 'love');
+      if (busy()) return;
       await doTrick('backflip');
+      if (busy()) return;
       const look = hk(cfg.hotkeys?.look);
       say(`Скажи «полетай» или «станцуй», жми глаз${look ? ` или ${look}` : ''} — гляну на экран. Только мышкой перед носом не тряси, голова кружится. Кликни по мне — поболтаем!`, 'wink');
     });

@@ -439,7 +439,10 @@ function setupIpc() {
   ipcMain.handle('memory:unask', (e, kind, index, text) => {
     if (!trusted(e, 'settings.html')) return false;
     const ok = require('./memory').removeAsk(kind, Number(index), text);
-    if (ok) brain.invalidateMemory();
+    if (ok) {
+      brain.invalidateMemory();
+      send('command', { name: 'memwiped' }); // уже взятый и отложенный вопрос тоже отменяем
+    }
     return ok;
   });
   ipcMain.handle('memory:clear', (e) => {

@@ -1870,6 +1870,8 @@ els.muteBtn.addEventListener('click', () => {
   if (settings.muted) voice.stop();
   // выключили посреди ответа — голос молчит, но дочитать глазами можно: в облачке весь ответ, а не обрывок
   if (settings.muted && talking && reply && cleanBubble(reply.shown)) showBubble(cleanBubble(reply.shown), { sticky: false });
+  // stop() не зовёт onIdle — закрываем ответ сами, иначе первый же «Ай!» воскресит «жду ответа» на старый вопрос
+  if (settings.muted && talking && reply?.done && !state.busy) replyEnded(reply);
   saveSettings();
   renderSettings();
   if (!settings.muted) unlockAudio(); // звук включён жестом — будим AudioContext сейчас, иначе iOS оставит его спящим
