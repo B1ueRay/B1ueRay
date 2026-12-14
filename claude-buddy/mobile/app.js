@@ -1738,6 +1738,40 @@ function lookAtCaret() {
 }
 els.input.addEventListener('input', lookAtCaret);
 els.input.addEventListener('focus', lookAtCaret);
+// «передумал?»: набрал фразу (≥25 знаков) и стёр всё, не отправив, — морщит лоб «хм» и клюёт носом.
+// Раз в 10 минут ещё и тихое облачко — но не поверх его ответа и не поверх объяснялки.
+// Поле очистила отправка (без события) — следующая буква начинает новый черновик, ложного «передумал» нет
+const ERASED = ['Передумал? Бывает.', 'Стёр? Ладно, я не подглядывал.', 'Черновик ушёл в никуда…', 'Ага, засекретил.'];
+const draft = { max: 0, at: -1e9 };
+els.input.addEventListener('input', (e) => {
+  const n = els.input.value.trim().length;
+  const del = /^delete/.test(e.inputType || '');
+  if (!del && n < draft.max - 1) draft.max = 0;
+  if (n) {
+    draft.max = Math.max(draft.max, n);
+    return;
+  }
+  const was = draft.max;
+  draft.max = 0;
+  if (!del || was < 25 || !state.visible || state.seq || scene.dead || state.busy || voice.active || scene.activity.thinking) return;
+  scene.setEmotion('thinking', 1.6);
+  scene.nodT = scene.time - 0.12; // клюнул носом: «хм» (в полёте и в трюке сцена кивок сама не покажет)
+  const answerShown = els.bubble.classList.contains('on') && !els.bubble.classList.contains('micro');
+  if (answerShown || explainer.open || performance.now() - draft.at < 600000) return;
+  draft.at = performance.now();
+  showBubble(pick(ERASED), { micro: true });
+});
+// «ого, роман»: набираешь длинное (≥160 знаков) — округляет глаза. Раз на сообщение, без звука и облачка:
+// ты же печатаешь. Стёр почти всё (<40) — можно удивиться снова. Пока думает над прошлым или говорит — не отвлекается
+let novel = false;
+els.input.addEventListener('input', () => {
+  const n = els.input.value.length;
+  if (n < 40) novel = false;
+  else if (n >= 160 && !novel && state.visible && !state.seq && !scene.dead && !state.busy && !voice.active && !scene.activity.thinking) {
+    novel = true;
+    scene.setEmotion('surprised', 1.4);
+  }
+});
 
 // меню
 els.menuBtn.addEventListener('click', () => {
