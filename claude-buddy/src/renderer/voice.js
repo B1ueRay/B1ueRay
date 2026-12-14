@@ -124,7 +124,11 @@ export class Voice {
   }
 
   configure(cfg) {
+    const hush = cfg.muted === true && !this.cfg.muted;
     Object.assign(this.cfg, cfg);
+    // выключили звук посреди фразы — системный голос замолкает сразу (onerror → следующая фраза уже беззвучно),
+    // а не договаривает вслух под облачком «Молчу-молчу»
+    if (hush && this.utt && this.synth?.speaking) this.synth.cancel();
     if (cfg.voiceMode === 'babble' || cfg.voiceMode === 'tts') this.cfg.mode = cfg.voiceMode; // имя поля в настройках компа
   }
 

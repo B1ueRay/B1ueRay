@@ -424,6 +424,7 @@ function setupIpc() {
     if (!trusted(e, 'settings.html')) return false;
     const ok = require('./memory').removeAt(kind, Number(index), text);
     if (ok) brain.invalidateMemory(); // разговор не трогаем, просто память без этой записи
+    if (ok) send('command', { name: 'memwiped' }); // уже взятый из неё вопрос «на потом» не задаём
     return ok;
   });
   // [14] окну бадди — только один готовый вопрос «на потом» (строка или null), а не сами записи памяти
@@ -445,6 +446,7 @@ function setupIpc() {
     if (!trusted(e, 'settings.html')) return false;
     require('./memory').clear();
     brain.invalidateMemory();
+    send('command', { name: 'memwiped' });
     return true;
   });
 

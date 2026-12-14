@@ -49,7 +49,8 @@ els.voiceMode.addEventListener('click', async (e) => {
   cfg = await api.setConfig({ voiceMode: mode });
   voice.configure(cfg);
   renderVoiceMode();
-  if (state.visible && !state.seq && !(reply && !reply.done)) {
+  // не посреди ответа: say() остановил бы голос и съел остаток ответа; и не в микрофон
+  if (state.visible && !state.seq && !(reply && !reply.done) && !voice.active && !mic.recording) {
     say(mode === 'tts' ? 'Всё, теперь говорю словами.' : 'Бла-бла-бла! Так веселее.', mode === 'tts' ? 'smug' : 'laugh', { noNote: true });
   }
 });
@@ -328,7 +329,7 @@ const dayPart = (h = new Date().getHours()) =>
 // журнал того, что происходило между репликами — уходит в Claude как контекст
 const events = [];
 // [14] вопрос из памяти: since — с какого момента считать 10 минут, asked — заданный вопрос ждёт ответа
-const cb = { since: Date.now(), busy: false, asked: null, nextTry: 0 };
+const cb = { since: Date.now(), busy: false, asked: null, nextTry: 0, wipe: 0 };
 let pokesSinceChat = 0;
 let lastUserMessageAt = 0;
 function note(text) {
@@ -1388,7 +1389,7 @@ function handleError(ev) {
 }
 
 // ---------------- микрофон ----------------
-// поддакивает, пока диктуешь: договорил фразу (≥0,7 с речи) и замолчал на 0,25 с — кивок, не чаще раза в 2 с.
+// поддакивает, пока диктуешь: договорил фразу (≥0,7 с речи) и замолчал на 0,25 с — кивок раз в 3–4 с.
 // Без звука: микрофон записал бы и его
 function nodder() {
   let loudSince = 0;
@@ -1630,6 +1631,7 @@ function callbackReady() {
 setInterval(async () => {
   if (!api.takeCallback || cb.busy || dayStat('cb') || Date.now() < cb.nextTry || !callbackReady() || Math.random() > 0.3) return;
   cb.busy = true;
+  const wipe = cb.wipe;
   try {
     const q = await api.takeCallback();
     if (typeof q !== 'string' || !q) {
@@ -1639,6 +1641,7 @@ setInterval(async () => {
     dayStat('cb', 1);
     // пока main отвечал, ты мог открыть чат — вопрос уже помечен заданным, так что чуть ждём, а нет — молчим
     const go = () => {
+      if (cb.wipe !== wipe) return; // пока ждали — память стёрли или удалили запись: не спрашиваем
       cb.asked = { q, at: Date.now() };
       say(`${pick(CB_LEADS)}${q}`, pick(CB_EMOS), { noNote: true, raw: true });
       waitAnswer();
@@ -2101,8 +2104,9 @@ els.menu.addEventListener('click', async (e) => {
     cfg = await api.setConfig({ muted: !cfg.muted });
     voice.configure(cfg);
     sfx.setMuted(cfg.muted);
-    // выключил голос — «молчу-молчу» (смущён, облачко без звука); включил — сразу слышно, что звук есть
-    if (state.visible && !state.seq && !(reply && !reply.done)) {
+    // выключил голос — «молчу-молчу» (смущён, облачко без звука); включил — сразу слышно, что звук есть.
+    // Не посреди озвучки ответа (say() оборвал бы его, облачко заменило бы текст) и не в микрофон
+    if (state.visible && !state.seq && !(reply && !reply.done) && !voice.active && !mic.recording) {
       if (cfg.muted) {
         scene.setEmotion('embarrassed', 1.6);
         showBubble('Молчу-молчу.', { micro: true });
@@ -2123,6 +2127,11 @@ function resetChat(silent = false) {
   scene.setActivity({ thinking: false, looking: false });
   setStatus('');
   els.bubble.classList.remove('thinking');
+  // заметки старого разговора («ты сам спросил…», тычки) и ожидание ответа — тоже в прошлое
+  events.length = 0;
+  pokesSinceChat = 0;
+  cb.asked = null;
+  endWait();
   if (!silent) say('Всё, я всё забыл. Начнём с чистого листа!', 'wink');
   else hideBubble();
 }
@@ -2139,6 +2148,12 @@ api.onCommand(({ name, forceShow }) => {
     send('Посмотри на мой экран и прокомментируй, что видишь.', true);
   }
   if (name === 'reset') resetChat();
+  // память стёрли или удалили запись в настройках — вопрос «на потом», уже взятый из неё, не задаём
+  if (name === 'memwiped') {
+    cb.wipe = (cb.wipe || 0) + 1;
+    cb.asked = null;
+    cb.nextTry = Date.now() + 60 * 1000;
+  }
 });
 api.onConfig((c) => {
   const gotKey = !cfg.has_apiKey && c.has_apiKey;

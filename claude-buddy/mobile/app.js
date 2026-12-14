@@ -1832,18 +1832,20 @@ els.muteBtn.addEventListener('click', () => {
   settings.muted = !settings.muted;
   voice.configure({ muted: settings.muted });
   sfx.setMuted(settings.muted);
+  const talking = voice.active; // до stop(): посреди ответа облачко с ответом не трогаем
   if (settings.muted) voice.stop();
+  // выключили посреди ответа — голос молчит, но дочитать глазами можно: в облачке весь ответ, а не обрывок
+  if (settings.muted && talking && reply && cleanBubble(reply.shown)) showBubble(cleanBubble(reply.shown), { sticky: false });
   saveSettings();
   renderSettings();
-  // выключил голос — «молчу-молчу» (смущён, облачко без звука); включил — сразу слышно, что звук есть
-  if (state.visible && !state.seq && !state.busy) {
+  if (!settings.muted) unlockAudio(); // звук включён жестом — будим AudioContext сейчас, иначе iOS оставит его спящим
+  // выключил голос — «молчу-молчу» (смущён, облачко без звука); включил — сразу слышно, что звук есть.
+  // Не посреди озвучки ответа: say() оборвал бы его, а облачко заменило бы текст
+  if (state.visible && !state.seq && !state.busy && !talking) {
     if (settings.muted) {
       scene.setEmotion('embarrassed', 1.6);
       showBubble('Молчу-молчу.', { micro: true });
-    } else {
-      unlockAudio();
-      say(pick(UNMUTED), 'happy', { noNote: true });
-    }
+    } else say(pick(UNMUTED), 'happy', { noNote: true });
   }
 });
 function renderVoiceMode() {
@@ -1859,7 +1861,7 @@ els.voiceModeBtn.addEventListener('click', () => {
   saveSettings();
   renderVoiceMode();
   touch();
-  if (!state.busy && !state.seq) {
+  if (!state.busy && !state.seq && !voice.active) {
     if (settings.voiceMode === 'tts') say('Всё, теперь говорю словами.', 'smug', { noNote: true });
     else say('Бла-бла-бла! Так веселее.', 'laugh', { noNote: true });
   }
