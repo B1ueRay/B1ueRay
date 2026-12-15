@@ -57,49 +57,49 @@ const L = (name, kind, x, y, w, h) => ({ name, kind, x, y, w, h });
 
 export const HOUSE_TYPES = {
   dacha: {
-    name: 'Дача в СНТ', lvl: 1, ppm: 85000, cell: 1.2, gw: 7, gh: 4, house: true, floors: 1, plot: 600,
+    name: 'Дача в СНТ', acc: 'дачу в СНТ', lvl: 1, ppm: 85000, cell: 1.2, gw: 7, gh: 4, house: true, floors: 1, plot: 600,
     districts: { prom: 3, sleep: 2 },
     sys: ['electric', 'plumbing', 'windows', 'heating', 'foundation'],
     rooms: [L('Комната', 'living', 0, 0, 4, 4), L('Кухня-веранда', 'kitchen', 4, 0, 3, 3), L('Санузел', 'bath', 4, 3, 3, 1)],
   },
   khrush: {
-    name: 'Однушка в хрущёвке', lvl: 1, ppm: 110000, cell: 1, gw: 8, gh: 4,
+    name: 'Однушка в хрущёвке', acc: 'однушку в хрущёвке', lvl: 1, ppm: 110000, cell: 1, gw: 8, gh: 4,
     districts: { prom: 3, sleep: 3, center: 1 },
     sys: ['electric', 'plumbing', 'windows'],
     rooms: [L('Комната', 'living', 0, 0, 5, 4), L('Кухня', 'kitchen', 5, 0, 3, 2), L('Прихожая', 'hall', 5, 2, 1.5, 2), L('Санузел', 'bath', 6.5, 2, 1.5, 2)],
   },
   panel: {
-    name: 'Двушка в панельке', lvl: 2, ppm: 115000, cell: 1, gw: 10, gh: 5.5,
+    name: 'Двушка в панельке', acc: 'двушку в панельке', lvl: 2, ppm: 115000, cell: 1, gw: 10, gh: 5.5,
     districts: { prom: 2, sleep: 4, center: 1 },
     sys: ['electric', 'plumbing', 'windows'],
     rooms: [L('Гостиная', 'living', 0, 0, 4, 5.5), L('Спальня', 'living', 4, 0, 3, 3.5), L('Кухня', 'kitchen', 7, 0, 3, 3.5), L('Прихожая', 'hall', 4, 3.5, 4, 2), L('Санузел', 'bath', 8, 3.5, 2, 2)],
   },
   stalin: {
-    name: 'Трёшка в сталинке', lvl: 2, ppm: 140000, cell: 1, gw: 12, gh: 7,
+    name: 'Трёшка в сталинке', acc: 'трёшку в сталинке', lvl: 2, ppm: 140000, cell: 1, gw: 12, gh: 7,
     districts: { sleep: 2, center: 4 },
     sys: ['electric', 'plumbing', 'windows'],
     rooms: [L('Гостиная', 'living', 0, 0, 5, 4), L('Спальня', 'living', 5, 0, 4, 4), L('Кабинет', 'living', 9, 0, 3, 4), L('Детская', 'living', 0, 4, 4, 3), L('Прихожая', 'hall', 4, 4, 3, 3), L('Кухня', 'kitchen', 7, 4, 3, 3), L('Санузел', 'bath', 10, 4, 2, 3)],
   },
   town: {
-    name: 'Таунхаус', lvl: 3, ppm: 100000, cell: 1.25, gw: 12, gh: 8, house: true, floors: 2, plot: 300,
+    name: 'Таунхаус', acc: 'таунхаус', lvl: 3, ppm: 100000, cell: 1.25, gw: 12, gh: 8, house: true, floors: 2, plot: 300,
     districts: { sleep: 3, center: 1, elite: 1 },
     sys: ['electric', 'plumbing', 'windows', 'heating', 'foundation'],
     rooms: [L('Кухня-гостиная', 'kitliv', 0, 0, 6, 5), L('Спальня', 'living', 6, 0, 3, 4), L('Детская', 'living', 9, 0, 3, 4), L('Санузел', 'bath', 6, 4, 3, 2), L('Гостевой санузел', 'bath', 9, 4, 3, 2), L('Прихожая', 'hall', 0, 5, 6, 3), L('Кабинет', 'living', 6, 6, 6, 2)],
   },
   cottage: {
-    name: 'Коттедж', lvl: 3, ppm: 110000, cell: 1.6, gw: 14, gh: 9, house: true, floors: 2, plot: 1200,
+    name: 'Коттедж', acc: 'коттедж', lvl: 3, ppm: 110000, cell: 1.6, gw: 14, gh: 9, house: true, floors: 2, plot: 1200,
     districts: { prom: 1, sleep: 2, elite: 2 },
     sys: ['electric', 'plumbing', 'windows', 'heating', 'foundation'],
     rooms: [L('Гостиная', 'living', 0, 0, 6, 5), L('Кухня', 'kitchen', 6, 0, 4, 5), L('Спальня', 'living', 10, 0, 4, 5), L('Прихожая', 'hall', 0, 5, 3, 4), L('Санузел', 'bath', 3, 5, 2, 2), L('Санузел 2', 'bath', 3, 7, 2, 2), L('Детская', 'living', 5, 5, 4, 4), L('Кабинет', 'living', 9, 5, 3, 4), L('Гостевая', 'living', 12, 5, 2, 4)],
   },
   mansion: {
-    name: 'Особняк', lvl: 4, ppm: 130000, cell: 2.2, gw: 16, gh: 10, house: true, floors: 2, plot: 2500,
+    name: 'Особняк', acc: 'особняк', lvl: 4, ppm: 130000, cell: 2.2, gw: 16, gh: 10, house: true, floors: 2, plot: 2500,
     districts: { center: 1, elite: 4 },
     sys: ['electric', 'plumbing', 'windows', 'heating', 'foundation'],
     rooms: [L('Гостиная', 'living', 0, 0, 6, 5), L('Кухня', 'kitchen', 6, 0, 4, 5), L('Столовая', 'living', 10, 0, 3, 5), L('Кинозал', 'living', 13, 0, 3, 5), L('Холл', 'hall', 0, 5, 3, 5), L('Мастер-спальня', 'living', 3, 5, 5, 5), L('Санузел', 'bath', 8, 5, 2, 2.5), L('СПА', 'bath', 8, 7.5, 2, 2.5), L('Спальня', 'living', 10, 5, 3, 5), L('Кабинет', 'living', 13, 5, 3, 5)],
   },
   villa: {
-    name: 'Вилла', lvl: 5, ppm: 160000, cell: 2.8, gw: 18, gh: 10, house: true, floors: 2, plot: 4000,
+    name: 'Вилла', acc: 'виллу', lvl: 5, ppm: 160000, cell: 2.8, gw: 18, gh: 10, house: true, floors: 2, plot: 4000,
     districts: { center: 1, elite: 5 },
     sys: ['electric', 'plumbing', 'windows', 'heating', 'foundation'],
     rooms: [L('Гостиная', 'living', 0, 0, 7, 5), L('Кухня', 'kitchen', 7, 0, 4, 5), L('Столовая', 'living', 11, 0, 3, 5), L('Винотека', 'living', 14, 0, 4, 5), L('Холл', 'hall', 0, 5, 3, 5), L('Мастер-спальня', 'living', 3, 5, 5, 5), L('Санузел', 'bath', 8, 5, 2, 2.5), L('СПА', 'bath', 8, 7.5, 2, 2.5), L('Спальня', 'living', 10, 5, 4, 5), L('Гостевая', 'living', 14, 5, 4, 5)],

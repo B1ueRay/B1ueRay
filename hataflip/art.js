@@ -46,8 +46,9 @@ export function plan(h, { sel = -1, scores = null, plan = {} } = {}) {
     out.push(`<rect x="${x}" y="${y}" width="${w}" height="${hh}" fill="none" stroke="#1b1c1f" stroke-width="3"/>`);
     if (planned) out.push(`<rect x="${x + 8}" y="${y + 8}" width="${w - 16}" height="${hh - 16}" fill="none" stroke="#ff6a13" stroke-width="2" stroke-dasharray="7 5"/>`);
     if (i === sel) out.push(`<rect x="${x + 2}" y="${y + 2}" width="${w - 4}" height="${hh - 4}" fill="#ff6a1322" stroke="#ff6a13" stroke-width="4"/>`);
-    const fs = Math.min(15, Math.max(9, w / 9)) * Math.min(1, (T.gw * U) / 480 + 0.25);
-    out.push(`<text x="${x + w / 2}" y="${y + hh / 2 - (scores ? 4 : -4)}" text-anchor="middle" class="rl" font-size="${fs}">${esc(r.name)}</text>`);
+    const fs = Math.max(13, Math.min(17, w / 7)) * Math.max(1, W / 480);
+    const nm = r.name.length * fs * 0.58 > w - 6 ? r.name.slice(0, Math.max(3, Math.floor((w - 6) / (fs * 0.58)) - 1)) + '.' : r.name;
+    out.push(`<text x="${x + w / 2}" y="${y + hh / 2 - (scores ? 4 : -4)}" text-anchor="middle" class="rl" font-size="${fs}">${esc(nm)}</text>`);
     if (scores) out.push(`<text x="${x + w / 2}" y="${y + hh / 2 + 14}" text-anchor="middle" class="rs" font-size="${fs - 1}">${Math.round(scores[i] * 100)}</text>`);
     if (defect) out.push(`<g transform="translate(${x + w - 22} ${y + 8})"><circle r="9" cx="7" cy="7" fill="#d62828"/><text x="7" y="11.5" text-anchor="middle" fill="#fff" font-size="13" font-weight="800">!</text></g>`);
     out.push('</g>');
@@ -78,7 +79,7 @@ export function facade(h, { big = false } = {}) {
   g.push(big ? `<rect width="${W}" height="${H}" fill="url(#sky)"/>` : `<rect width="${W}" height="${H}" fill="#a9d4ef"/>`);
   g.push(`<circle cx="340" cy="46" r="20" fill="#ffe08a"/>`);
   const avg = h.rooms.reduce((s, r) => s + avgCond(r), 0) / h.rooms.length;
-  const done = h.rooms.filter((r) => r.kind !== 'ext' && r.kind !== 'yard').every((r) => r.slots.every((s) => s.tier >= 2 && s.cond > 80));
+  const done = h.rooms.filter((r) => r.kind !== 'ext' && r.kind !== 'yard').every((r) => r.slots.every((s) => s.tier >= 1 && s.cond >= 60));
   if (T.house) g.push(houseArt(h, T, W, H));
   else g.push(blockArt(h, W, H, done));
   if (avg < 40) g.push(`<rect width="${W}" height="${H}" fill="#4a3a26" opacity="${((40 - avg) / 40 * 0.3).toFixed(2)}"/>`);

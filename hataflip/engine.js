@@ -4,6 +4,18 @@ import {
   GOAL, START_CASH, LIVING_COST, WEEK_RATE,
 } from './data.js';
 
+const BUYERS = [
+  { name: 'Молодая семья', style: 'scandi', love: 'Увидели Сканди и сразу представили тут ребёнка — накинули сверху.' },
+  { name: 'IT-шник на удалёнке', style: 'loft', love: 'Кирпич и бетон! Сказал «вайб» четыре раза и поднял цену.' },
+  { name: 'Дама с собачкой', style: 'classic', love: 'Лепнина её покорила. Платит больше, лишь бы собачке было красиво.' },
+  { name: 'Минималист-йог', style: 'minimal', love: 'Пустота и белые стены — его стихия. Доплачивает за дзен.' },
+  { name: 'Крипто-инвестор', style: 'hitech', love: 'Хай-тек, подсветка, умный дом — «беру, бро», плюс сверху.' },
+  { name: 'Художница', style: 'boho', love: 'Бохо! Макраме! Платит сверх, обнимая стены.' },
+  { name: 'Депутат', rich: true },
+  { name: 'Сын маминой подруги', mom: true },
+  { name: 'Обычный покупатель' },
+  { name: 'Обычный покупатель' },
+];
 const STREETS = ['ул. Ленина', 'ул. Строителей', 'пр. Мира', 'ул. Гагарина', 'ул. Садовая', 'Заводской пр.', 'ул. Лесная', 'ул. Космонавтов', 'Сиреневый б-р', 'ул. Победы', 'Тупиковый пер.', 'ул. Набережная'];
 const PROFILES = [
   { key: 'ruin', name: 'Убитая в хлам', w: 3, tiers: [0.7, 0.3, 0], cond: [5, 30], broken: 0.6, disc: 0.88 },
@@ -55,14 +67,14 @@ export function newGame(seed = (Date.now() % 2147483647) | 0) {
   st.trend = pick(st, PICK_STYLES);
   // стартовый рынок: гарантируем пару доступных вариантов
   st.listings.push(genHouse(st, 'dacha', 'prom'));
-  st.listings.push(genHouse(st, 'khrush', 'prom'));
+  st.listings.push(genHouse(st, 'khrush', 'prom', 'granny'));
   st.listings.push(genHouse(st, 'khrush', 'sleep'));
   while (st.listings.length < 6) st.listings.push(genHouse(st));
   log(st, `Стартуем! На кармане ${money(st.cash)}. Купи развалюху, сделай конфетку, продай подороже. Цель — ${money(GOAL)} капитала.`, 'good');
   return st;
 }
 
-export function genHouse(st, type, district) {
+export function genHouse(st, type, district, profKey) {
   const L = lvl(st);
   if (!type) {
     const pool = Object.entries(HOUSE_TYPES).filter(([, t]) => t.lvl <= L + 1).map(([k, t]) => [k, t.lvl <= L ? 3 : 1]);
@@ -70,7 +82,7 @@ export function genHouse(st, type, district) {
   }
   const T = HOUSE_TYPES[type];
   district = district || wpick(st, Object.entries(T.districts));
-  const prof = wpick(st, PROFILES.map((p) => [p, p.w]));
+  const prof = PROFILES.find((p) => p.key === profKey) || wpick(st, PROFILES.map((p) => [p, p.w]));
   const rooms = T.rooms.map((r) => ({ ...r, area: +(r.w * r.h * T.cell).toFixed(1) }));
   const inner = rooms.reduce((s, r) => s + r.area, 0);
   if (T.house) {
@@ -108,7 +120,7 @@ function effQ(tier, exp) {
   if (tier < exp && tier > 0) return q * 0.85;
   return q;
 }
-const KIND_W = { kitchen: 1.5, kitliv: 1.6, bath: 1.5, ext: 1.4, yard: 0.8, hall: 0.8, living: 1 };
+const KIND_W = { kitchen: 1.5, kitliv: 1.6, bath: 1.5, ext: 0.9, yard: 0.5, hall: 0.8, living: 1 };
 
 export function landValue(st, h) {
   const T = HOUSE_TYPES[h.type];
@@ -139,7 +151,7 @@ export function appraise(st, h, { sellerView = false } = {}) {
       }
     }
     const score = Math.min(1.2, s / r.slots.length / qe);
-    const w = (KIND_W[r.kind] || 1) * Math.sqrt(r.area);
+    const w = (KIND_W[r.kind] || 1) * Math.sqrt(r.kind === 'yard' ? Math.min(r.area, h.area) : r.area);
     wsum += w;
     ssum += score * w;
     rooms.push({ name: r.name, score });
@@ -254,10 +266,13 @@ export const netWorth = (st) => st.cash + ownedValue(st) - st.debt;
 const find = (arr, id) => arr.find((h) => h.id === id);
 const fail = (msg) => ({ ok: false, msg });
 
+export const inspectCost = (h) => Math.max(20000, round(h.asking * 0.01));
+
 export function inspect(st, id) {
   const h = find(st.listings, id);
   if (!h || h.inspected) return fail('Уже осмотрено');
-  const cost = Math.max(15000, round(h.asking * 0.005));
+  if (HOUSE_TYPES[h.type].lvl > lvl(st)) return fail('Сначала дорасти до этого уровня');
+  const cost = inspectCost(h);
   if (st.cash < cost) return fail('Даже на осмотр денег нет, позорище');
   st.cash -= cost;
   h.inspected = true;
@@ -272,6 +287,7 @@ export function haggle(st, id) {
   const h = find(st.listings, id);
   if (!h) return fail('Объявление снято');
   if (h.haggles >= 2) return fail('Продавец уже трубку не берёт');
+  if (HOUSE_TYPES[h.type].lvl > lvl(st)) return fail('Сначала дорасти до этого уровня');
   h.haggles++;
   const broken = h.inspected ? Object.values(h.sys).filter((s) => !s.ok).length : 0;
   const p = 0.5 + broken * 0.08;
@@ -315,10 +331,11 @@ export function buy(st, id) {
   h.boughtFor = q.total;
   h.spent = 0;
   h.boughtWeek = st.week;
+  h.start = { value: houseValue(st, h), grade: appraise(st, h).grade };
   const surprise = Object.entries(h.sys).filter(([k, s]) => !s.ok && !s.known).map(([k]) => SYSTEMS[k].name.toLowerCase());
   for (const s of Object.values(h.sys)) s.known = true;
   st.owned.push(h);
-  log(st, `Купил ${T.name.toLowerCase()} на ${h.addr} за ${money(q.total)}${q.short ? ` (в кредит ${money(q.short)})` : ''}.`, 'good');
+  log(st, `Купил ${T.acc} на ${h.addr} за ${money(q.total)}${q.short ? ` (в кредит ${money(q.short)})` : ''}.`, 'good');
   if (surprise.length) log(st, `Сюрприз при вскрытии: ${surprise.join(', ')}. Надо было осмотр заказывать, экономист.`, 'bad');
   ach(st, 'first', 'Первая хата', 'Купил свой первый объект');
   return { ok: true, msg: `Ключи твои!${surprise.length ? ` А ещё сюрприз: ${surprise.join(', ')}.` : ''}`, h };
@@ -418,14 +435,15 @@ function closeSale(st, h, gross, how) {
   st.stats.best = Math.max(st.stats.best, profit);
   const gb = { S: 6, A: 4, B: 2, C: 1, D: 0, F: 0 }[a.grade];
   const before = lvl(st);
-  st.xp += Math.max(0, profit / 200000) + gb;
+  const xpGain = Math.round((Math.max(0, profit / 200000) + gb) * 10) / 10;
+  st.xp += xpGain;
   st.xp = Math.round(st.xp * 10) / 10;
-  log(st, `${how} ${h.addr} за ${money(gross)} (риелтору ${money(fee)}). ${profit >= 0 ? 'Прибыль' : 'Убыток'}: ${money(profit)}. Оценка ремонта: ${a.grade}.`, profit >= 0 ? 'good' : 'bad');
+  log(st, `${how} ${h.addr} за ${money(gross)} (риелтору ${money(fee)}). ${profit >= 0 ? 'Прибыль' : 'Убыток'}: ${money(Math.abs(profit))}. Оценка ремонта: ${a.grade}.`, profit >= 0 ? 'good' : 'bad');
   if (lvl(st) > before) log(st, `Новый уровень: ${LEVELS[lvl(st) - 1].name}! Открылись новые объекты${lvl(st) === 2 || lvl(st) === 4 ? ' и бригады' : ''}.`, 'good');
   if (a.grade === 'S') ach(st, 'clean', 'Чистая работа', 'Продал объект с оценкой S');
   if (profit < 0) ach(st, 'loss', 'Благотворитель', 'Продал себе в убыток');
   if (profit >= 5_000_000) ach(st, 'big', 'Жирный куш', 'Заработал 5 млн на одном объекте');
-  return { ok: true, profit, grade: a.grade };
+  return { ok: true, profit, grade: a.grade, deal: { addr: h.addr, type: h.type, gross, fee, bought: h.boughtFor, spent: h.spent, profit, grade: a.grade, start: h.start, xpGain, lvlUp: lvl(st) > before, weeks: st.week - h.boughtWeek, house: h } };
 }
 
 export function acceptOffer(st, id) {
@@ -470,6 +488,15 @@ const HOUSE_EVENTS = [
   { p: 0.015, f: (st, h) => { const n = round(rr(st, 20000, 120000)); st.cash += n; return [`На ${h.addr} в стене нашли заначку — ${money(n)} в банке из-под огурцов!`, 'good']; } },
   { p: 0.02, house: true, f: (st, h) => { const y = h.rooms.find((r) => r.kind === 'yard'); if (y) for (const s of y.slots) s.cond = Math.max(5, s.cond - 30); return [`На участке ${h.addr} соседский бульдозерист «срезал угол». Газону конец.`, 'bad']; } },
 ];
+
+HOUSE_EVENTS.push(
+  { p: 0.03, reno: true, f: (st, h) => { h.reno.progress -= crewSpeed(st, h, h.reno.crew); return [`Бригадир на ${h.addr} ушёл в запой на День строителя. Неделя коту под хвост.`, 'bad']; } },
+  { p: 0.02, reno: true, f: (st, h) => { h.reno.progress += crewSpeed(st, h, h.reno.crew) * 0.5; return [`Сосед-пенсионер с ${h.addr} принёс пирожки. Бригада пашет как не в себя.`, 'good']; } },
+  { p: 0.015, reno: true, f: (st, h) => { const r = h.rooms.find((x) => x.slots.some((s) => s.k === 'floor' && s.tier < 3)); if (!r) return ['Бригада искала клад под полом. Не нашла.', 'info']; const s = r.slots.find((x) => x.k === 'floor'); Object.assign(s, { tier: 3, cond: 85, style: 'classic' }); return [`Под линолеумом на ${h.addr} нашли паркет 1956 года! ${r.name}: пол теперь премиум, бесплатно.`, 'good']; } },
+  { p: 0.02, sale: true, f: (st, h) => { h.blog = true; return [`Блогер снял рилс «до/после» про ${h.addr}. Покупатели выстроились — офферы +3%.`, 'good']; } },
+  { p: 0.012, apt: true, f: (st, h) => { const n = round(rr(st, 30000, 90000)); st.cash -= n; h.spent += n; return [`Управляйка внезапно меняет стояки в ${h.addr}. За твой счёт, разумеется: ${money(n)}.`, 'bad']; } },
+  { p: 0.01, f: (st, h) => [`В ${h.addr} живёт кот прежних хозяев и отказывается съезжать. Идёт в комплекте.`, 'info'] },
+);
 
 export function nextWeek(st) {
   if (st.over) return;
@@ -521,7 +548,7 @@ export function nextWeek(st) {
         if (R.crew === 'diy') st.skill = Math.min(10, st.skill + 1);
         h.reno = null;
         const a = appraise(st, h);
-        log(st, `Ремонт на ${h.addr} закончен! Оценщик ставит ${a.grade}, стоимость ~${money(houseValue(st, h, { appr: a }))}.`, 'good');
+        log(st, `Ремонт на ${h.addr} закончен! Оценщик ставит ${a.grade}, стоимость ~${money(houseValue(st, h, { appr: a }))}.`, 'done');
         if (R.crew === 'diy') ach(st, 'diy', 'Золотые руки', 'Закончил ремонт своими силами');
         if (h.district === 'prom' && h.rooms.some((r) => r.slots.some((x) => x.tier === 4))) ach(st, 'overcap', 'Мрамор в промзоне', 'Вбухал люкс туда, где его никто не оценит');
       }
@@ -534,13 +561,23 @@ export function nextWeek(st) {
       const pOffer = clamp(0.7 - (ratio - 1) * 3, 0.04, 0.95) * clamp(st.market, 0.6, 1.3);
       if (rnd(st) < pOffer) {
         const raw = ratio <= 1 ? h.sale.price * rr(st, 0.97, 1) : V * rr(st, 0.93, 1.05);
-        h.sale.offer = round(Math.min(h.sale.price, raw), 10000);
-        log(st, `Покупатель на ${h.addr} предлагает ${money(h.sale.offer)}. Оффер действует неделю.`, 'offer');
+        const B = pick(st, BUYERS);
+        const a = appraise(st, h);
+        let k = 1, why = '';
+        if (B.style && a.dom === B.style && a.domShare >= 0.6) { k = 1.07; why = ` ${B.love}`; }
+        else if (B.rich && a.over >= 4) { k = 1.05; why = ' Ценит «дорого-богато» — доплачивает за понты.'; }
+        else if (B.mom && rnd(st) < 0.5) { k = 0.95; why = ' Пришёл с мамой. Мама против ламината, сбили цену.'; }
+        if (h.blog) k += 0.03;
+        h.sale.offer = round(Math.min(h.sale.price * (k > 1 ? k : 1), raw * k), 10000);
+        h.sale.who = B.name;
+        log(st, `${B.name} предлагает за ${h.addr} ${money(h.sale.offer)}.${why} Ждёт ответа до конца недели.`, 'offer');
       }
     }
     for (const e of HOUSE_EVENTS) {
       if (e.apt && T.house) continue;
       if (e.house && !T.house) continue;
+      if (e.reno && !h.reno) continue;
+      if (e.sale && (!h.sale || h.blog)) continue;
       if (rnd(st) < e.p) { const [t, k] = e.f(st, h); log(st, t, k); }
     }
   }
@@ -577,7 +614,7 @@ export function money(n) {
   const neg = n < 0;
   n = Math.abs(n);
   let s;
-  if (n >= 1e6) s = (n / 1e6).toFixed(n >= 1e8 ? 0 : n >= 1e7 ? 1 : 2).replace('.', ',') + ' млн ₽';
+  if (n >= 999500) s = (n / 1e6).toFixed(n >= 1e8 ? 0 : n >= 1e7 ? 1 : 2).replace('.', ',') + ' млн ₽';
   else if (n >= 1e3) s = Math.round(n / 1e3) + ' тыс ₽';
   else s = Math.round(n) + ' ₽';
   return (neg ? '−' : '') + s;

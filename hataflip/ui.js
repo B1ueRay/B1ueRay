@@ -7,12 +7,17 @@ const KEY = 'hataflip.v1';
 const $ = (s) => document.querySelector(s);
 const M = E.money;
 let st;
-const ui = { tab: 'market', house: null, room: 0, crew: {}, price: {}, tier: 2, style: 'scandi', modal: null, toast: null };
+const ui = { tut: true, tab: 'market', house: null, room: 0, crew: {}, price: {}, tier: 2, style: 'scandi', modal: null, toast: null };
 
 function load() {
   try {
     const raw = localStorage.getItem(KEY);
-    if (raw) { const s = JSON.parse(raw); if (s && s.v === 1) return s; }
+    if (raw) {
+      const s = JSON.parse(raw);
+      const okArr = (x) => Array.isArray(x);
+      const okNum = (x) => typeof x === 'number' && Number.isFinite(x);
+      if (s && s.v === 1 && okArr(s.listings) && okArr(s.owned) && okArr(s.log) && okNum(s.cash) && okNum(s.debt) && okNum(s.week) && okNum(s.xp) && s.stats && s.ach) return s;
+    }
   } catch {}
   return null;
 }
@@ -57,12 +62,40 @@ function header() {
   </div>`;
 }
 
+function tutorial() {
+  if (!ui.tut || st.stats.flips > 0 || st.over) return '';
+  const h = st.owned[0];
+  let t;
+  if (!h) t = 'Шаг 1 из 5. Выбери хату на рынке. На карточке видно, сколько она будет стоить после ремонта под район и сколько можно наварить. Закажи осмотр — иначе скрытые косяки труб и проводки станут твоим сюрпризом. Для начала бери «Бабушкин вариант» в промзоне — дёшево и сердито.';
+  else if (h.reno) t = 'Шаг 4 из 5. Бригада работает. Жми «Мотать до конца ремонта» — время летит, деньги на содержание капают.';
+  else if (h.sale) t = 'Шаг 5 из 5. Ждём покупателя. Мотай недели — когда придёт оффер, жми «Продать». Покупатели любят разные стили: попал во вкус — доплатят.';
+  else if (h.start && E.appraise(st, h).grade !== h.start.grade && !Object.keys(h.plan).length) t = 'Шаг 5 из 5. Ремонт готов! Внизу справа — «Продажа»: поставь цену около оценки и жми «Выставить». Хоумстейджинг добавит пару процентов.';
+  else if (!Object.keys(h.plan).length) t = `Шаг 2 из 5. Район «${DISTRICTS[h.district].name}» ждёт отделку уровня «${TIERS[DISTRICTS[h.district].exp]}» — выше почти не окупится, ниже — срежут цену. В «Смете» выбери «Весь дом: ${TIERS[DISTRICTS[h.district].exp]}», любимый стиль района (${DISTRICTS[h.district].likes.map((x) => STYLES[x].name).join(', ')}) и жми «Применить».`;
+  else t = 'Шаг 3 из 5. Глянь прогноз прибыли внизу сметы. Если зелёный — выбирай бригаду и жми «Начать ремонт». Тыкай комнаты на плане, чтобы точечно поменять отделку.';
+  return `<div class="tut"><b>Палыч подсказывает</b><p>${t}</p>${btn('Скрыть подсказки', 'tutoff', '', 'ghost sm')}</div>`;
+}
+
 function tabs() {
   const t = [['market', 'Рынок', st.listings.length], ['own', 'Мои объекты', st.owned.length], ['bank', 'Банк и статы', ''], ['log', 'Журнал', '']];
   return `<nav class="tabs">${t.map(([k, n, c]) => `<button data-act="tab" data-k="${k}" class="${ui.tab === k ? 'on' : ''}">${n}${c !== '' ? ` <em>${c}</em>` : ''}</button>`).join('')}</nav>`;
 }
 
 // ---------- рынок ----------
+// грубая прикидка «если сделать под район и починить известное»
+function potential(h) {
+  const c = structuredClone(h);
+  c.plan = {}; c.sysPlan = {};
+  const D = DISTRICTS[h.district];
+  const tmp = { ...st, owned: [c] };
+  E.preset(tmp, c.id, D.exp, D.likes[0]);
+  for (const [k, s] of Object.entries(c.sys)) if (!(h.inspected && !s.ok)) delete c.sysPlan[k];
+  const p = E.planJobs(st, c, 'norm');
+  const pc = E.projected(c);
+  for (const [k, s] of Object.entries(pc.sys)) if (!s.known && !h.inspected) s.ok = true;
+  const value = E.houseValue(st, pc, { sellerView: !h.inspected });
+  return { value, cost: p.total, profit: E.round(value * 0.97 - h.asking * 1.02 - p.total - (value * 0.0005 + h.area * 30 + 7000) * (p.weeks + 3), 10000) };
+}
+
 function market() {
   const L = E.lvl(st);
   const cards = st.listings.map((h) => {
@@ -72,19 +105,21 @@ function market() {
     const locked = T.lvl > L;
     const q = E.buyQuote(st, h.id);
     const sys = Object.entries(h.sys).map(([k, s]) => `<span class="sys ${!h.inspected ? 'unk' : s.ok ? 'ok' : 'bad'}" title="${SYSTEMS[k].name}">${SYSTEMS[k].name}${!h.inspected ? ' ?' : s.ok ? ' ✓' : ' ✗'}</span>`).join('');
-    const icost = Math.max(15000, E.round(h.asking * 0.005));
+    const icost = E.inspectCost(h);
+    const pot = potential(h);
     return `<article class="card ${locked ? 'locked' : ''}">
       <div class="pic" data-act="peek" data-id="${h.id}">${facade(h)}${locked ? `<span class="lock">Ур. ${T.lvl}</span>` : ''}</div>
       <div class="body">
         <h3>${T.name}</h3>
         <p class="addr">${esc(h.addr)} · ${h.area} м²</p>
-        <p>${chip(D.name, 'd-' + h.district)} ${chip(h.profile)} ${chip('на глаз ' + a.grade)}</p>
+        <p>${chip(D.name, 'd-' + h.district)} ${chip(h.profile)} ${chip('сейчас ' + a.grade)}</p>
         <div class="syslist">${sys}</div>
+        <p class="pot">После ремонта «${TIERS[D.exp]}» ≈ <b>${M(pot.value)}</b>, смета ≈ ${M(pot.cost)}${h.inspected ? '' : ' + сюрпризы'} → <b class="${pot.profit < 0 ? 'neg' : 'pos'}">${pot.profit < 0 ? '' : '+'}${M(pot.profit)}</b></p>
         <div class="price"><b>${M(h.asking)}</b><small>${h.ttl <= 2 ? 'Скоро снимут!' : `ещё ~${h.ttl} нед.`}</small></div>
         <div class="row">
           ${btn('План', 'peek', `data-id="${h.id}"`, 'ghost')}
-          ${btn(h.inspected ? 'Осмотрено' : `Осмотр ${M(icost)}`, 'inspect', `data-id="${h.id}" ${h.inspected ? 'disabled' : ''}`, 'ghost')}
-          ${btn('Торг', 'haggle', `data-id="${h.id}" ${h.haggles >= 2 ? 'disabled' : ''}`, 'ghost')}
+          ${btn(h.inspected ? 'Осмотрено' : `Осмотр ${M(icost)}`, 'inspect', `data-id="${h.id}" ${h.inspected || locked ? 'disabled' : ''}`, 'ghost')}
+          ${btn('Торг', 'haggle', `data-id="${h.id}" ${h.haggles >= 2 || locked ? 'disabled' : ''}`, 'ghost')}
           ${btn(locked ? 'Закрыто' : q.canCash ? 'Купить' : q.canCredit ? 'Купить в кредит' : 'Не по карману', 'buy', `data-id="${h.id}" ${locked || (!q.canCash && !q.canCredit) ? 'disabled' : ''}`, 'primary')}
         </div>
       </div>
@@ -153,6 +188,7 @@ function crewPick(h) {
 
 function planner(h, pv, ownCost) {
   const r = h.rooms[ui.room];
+  const outside = r.kind === 'ext' || r.kind === 'yard';
   const ck = ui.crew[h.id] || 'norm';
   const styleOpts = (sel) => PICK_STYLES.map((s) => `<option value="${s}" ${s === sel ? 'selected' : ''}>${STYLES[s].name}</option>`).join('');
   const slots = r.slots.map((sl, s) => {
@@ -161,9 +197,9 @@ function planner(h, pv, ownCost) {
     const S = SLOTS[sl.k];
     const cost = p ? E.slotCost(st, h, r, sl.k, p.tier, p.style, ck).total : 0;
     return `<div class="slot">
-      <div class="sh"><b>${S.name}</b><small>сейчас: ${S.what[sl.tier] === '—' ? 'убито' : S.what[sl.tier]} · ${TIERS[sl.tier]}${sl.tier ? ' · ' + STYLES[sl.style].name : ''} · ${sl.cond}%${sl.defect ? ' · <em class="neg">брак</em>' : ''}</small></div>
-      <div class="seg">${TIERS.map((t, i) => `<button data-act="tier" data-s="${s}" data-t="${i}" class="${(p ? p.tier : 0) === i ? 'on' : ''}" title="${i ? S.what[i] : 'не трогать'}">${i ? t : 'Не трогать'}</button>`).join('')}</div>
-      ${p ? `<div class="sf"><select data-chg="style" data-s="${s}" aria-label="Стиль">${styleOpts(p.style)}</select><span>${S.what[p.tier]} · ${M(cost)}</span></div>` : ''}
+      <div class="sh"><b>${S.name}</b><small>сейчас: ${sl.tier ? `${S.what[sl.tier]} · ${TIERS[sl.tier]}${outside ? '' : ' · ' + STYLES[sl.style].name}` : 'убито'} · ${sl.cond}%${sl.defect ? ' · <em class="neg">брак</em>' : ''}</small></div>
+      <div class="seg">${TIERS.map((t, i) => `<button data-act="tier" data-s="${s}" data-t="${i}" class="${(p ? p.tier : 0) === i ? 'on' : ''} ${i && i === DISTRICTS[h.district].exp ? 'exp' : ''}" title="${i ? S.what[i] : 'не трогать'}${i === DISTRICTS[h.district].exp ? ' — этого ждёт район' : ''}">${i ? t : 'Не трогать'}</button>`).join('')}</div>
+      ${p ? `<div class="sf">${outside ? '' : `<select data-chg="style" data-s="${s}" aria-label="Стиль">${styleOpts(p.style)}</select>`}<span>${S.what[p.tier]} · ${M(cost)}</span></div>` : ''}
     </div>`;
   }).join('');
   const sys = Object.entries(h.sys).map(([k, s]) => {
@@ -176,11 +212,11 @@ function planner(h, pv, ownCost) {
     <h3>Смета</h3>
     <div class="presets">
       <span>Весь дом:</span>
-      <div class="seg">${TIERS.slice(1).map((t, i) => `<button data-act="ptier" data-t="${i + 1}" class="${ui.tier === i + 1 ? 'on' : ''}">${t}</button>`).join('')}</div>
+      <div class="seg">${TIERS.slice(1).map((t, i) => `<button data-act="ptier" data-t="${i + 1}" class="${ui.tier === i + 1 ? 'on' : ''} ${i + 1 === DISTRICTS[h.district].exp ? 'exp' : ''}">${t}</button>`).join('')}</div>
       <select data-chg="pstyle" aria-label="Стиль для всего дома">${styleOpts(ui.style)}</select>
       ${btn('Применить', 'preset', '', 'primary sm')} ${btn('Сбросить', 'clear', '', 'ghost sm')}
     </div>
-    <h4>${esc(r.name)} <small>${r.area} м²</small></h4>
+    <h4 id="roomed">${esc(r.name)} <small>${r.area} м²</small></h4>
     ${slots}
     <h4>Коммуникации</h4>
     <div class="syss">${sys}</div>
@@ -192,7 +228,7 @@ function planner(h, pv, ownCost) {
       <div><small>Прибыль, прогноз</small><b class="${profit < 0 ? 'neg' : 'pos'}">${p.jobs.length ? M(profit) : '—'}</b></div>
     </div>
     ${btn(p.jobs.length ? `Начать ремонт · ${M(p.total)}` : 'Выбери, что ремонтировать', 'start', p.jobs.length ? '' : 'disabled', 'primary wide')}
-    <p class="hint">Прогноз — если бригада не накосячит. Учтены риелтор 3% и уже вложенное, не учтено содержание.</p>
+    <p class="hint">Прогноз — если бригада не накосячит. Риелтор 3% и уже вложенное учтены, содержание — нет.</p>
   </div>`;
 }
 
@@ -214,9 +250,9 @@ function sellBox(h, v, a, ownCost) {
   const fee = Math.round(price * 0.03);
   return `<div class="panel">
     <h3>Продажа</h3>
-    <label class="slider"><span>Цена: <b>${M(price)}</b> (${pct(price / v)} от оценки)</span>
-      <input type="range" min="${Math.round(v * 0.85)}" max="${Math.round(v * 1.3)}" step="10000" value="${price}" data-chg="price"></label>
-    <p class="hint">Выше оценки — покупатели ходят реже. Ниже — быстро, но дёшево. Прибыль при этой цене: <b class="${price - fee - ownCost < 0 ? 'neg' : 'pos'}">${M(price - fee - ownCost)}</b></p>
+    <label class="slider"><span>Цена: <b data-o="price">${M(price)}</b> (<span data-o="pct">${pct(price / v)}</span> от оценки)</span>
+      <input type="range" min="${E.round(v * 0.85, 10000)}" max="${E.round(v * 1.3, 10000)}" step="10000" value="${E.round(price, 10000)}" data-chg="price" data-v="${v}" data-own="${ownCost}" aria-label="Цена продажи"></label>
+    <p class="hint">Выше оценки — покупатели ходят реже. Ниже — быстро, но дёшево. Прибыль при этой цене: <b data-o="profit" class="${price - fee - ownCost < 0 ? 'neg' : 'pos'}">${M(price - fee - ownCost)}</b></p>
     <div class="row">
       ${btn('Выставить', 'list', '', 'primary')}
       ${btn(`Хоумстейджинг ${M(E.round(h.area * 1500 + 20000))}`, 'stage', h.staged ? 'disabled' : '', 'ghost')}
@@ -248,6 +284,7 @@ function report(a) {
 // ---------- банк ----------
 function bank() {
   const lim = E.creditLimit(st);
+  const room = Math.max(0, lim - st.debt);
   const ach = Object.values(st.ach);
   return `<section class="bank">
     <div class="panel">
@@ -255,11 +292,11 @@ function bank() {
       <div class="total">
         <div><small>Долг</small><b>${M(st.debt)}</b></div>
         <div><small>Лимит</small><b>${M(lim)}</b></div>
-        <div><small>Ставка</small><b>${(WEEK_RATE * 100).toFixed(2)}%/нед</b></div>
+        <div><small>Ставка</small><b>${(WEEK_RATE * 100).toFixed(2).replace('.', ',')}%/нед</b></div>
       </div>
       <p class="hint">Лимит = 60% стоимости твоих объектов + по ляму за каждый уровень. Проценты списываются каждую неделю: ${M(E.round(st.debt * WEEK_RATE, 100))}.</p>
-      <div class="row">${[500000, 1000000, 5000000].map((n) => btn('Взять ' + M(n), 'borrow', `data-n="${n}"`, 'ghost')).join('')}</div>
-      <div class="row">${[500000, 1000000].map((n) => btn('Вернуть ' + M(n), 'repay', `data-n="${n}"`, 'ghost')).join('')}${btn('Погасить всё', 'repay', `data-n="${1e12}"`, 'primary')}</div>
+      <div class="row">${[500000, 1000000, 5000000].map((n) => btn('Взять ' + M(Math.min(n, room)), 'borrow', `data-n="${n}" ${room <= 0 ? 'disabled' : ''}`, 'ghost')).join('')}</div>
+      <div class="row">${[500000, 1000000].map((n) => btn('Вернуть ' + M(n), 'repay', `data-n="${n}"`, 'ghost')).join('')}${btn('Погасить всё', 'repay', `data-n="${1e12}" ${st.debt <= 0 || st.cash <= 0 ? 'disabled' : ''}`, 'primary')}</div>
     </div>
     <div class="panel">
       <h3>Статистика</h3>
@@ -270,7 +307,7 @@ function bank() {
         <div><small>Косяков бригад</small><b>${st.stats.defects}</b></div>
       </div>
       <h4>Достижения</h4>
-      ${ach.length ? `<ul class="ach">${ach.map((x) => `<li><b>${esc(x.name)}</b> — ${esc(x.desc)} <small>нед. ${x.w}</small></li>`).join('')}</ul>` : '<p class="hint">Пока пусто. Как и твоя голова.</p>'}
+      ${ach.length ? `<ul class="ach">${ach.map((x) => `<li><b>${esc(x.name)}</b> — ${esc(x.desc)} <small>нед. ${x.w}</small></li>`).join('')}</ul>` : '<p class="hint">Пусто, как в холодильнике у перекупа. Иди заработай.</p>'}
       <h4>Уровни</h4>
       <ol class="lv">${LEVELS.map((l, i) => `<li class="${E.lvl(st) > i ? 'got' : ''}"><b>${l.name}</b> <small>${l.xp} XP · откроет: ${Object.values(HOUSE_TYPES).filter((t) => t.lvl === i + 1).map((t) => t.name).join(', ')}${Object.values(CREWS).filter((c) => c.lvl === i + 1 && i).map((c) => ', ' + c.name).join('')}</small></li>`).join('')}</ol>
       <p class="hint">XP: прибыль/200 тыс + бонус за оценку (S +6, A +4, B +2). Сейчас ${st.xp} XP.</p>
@@ -284,6 +321,22 @@ function logView() {
 }
 
 // ---------- модалки ----------
+function dealView(d) {
+  const T = HOUSE_TYPES[d.type];
+  const rows = [['Выручка', d.gross], ['Покупка', -d.bought], ['Ремонт и содержание', -d.spent], ['Риелтор', -d.fee]];
+  const max = Math.max(...rows.map(([, n]) => Math.abs(n)));
+  const coins = d.profit > 0 ? `<div class="coins" aria-hidden="true">${Array.from({ length: 14 }, (_, i) => `<i style="left:${(i * 37) % 100}%;animation-delay:${(i % 7) * 0.12}s">₽</i>`).join('')}</div>` : '';
+  return `${coins}<h3 id="mt">${d.profit >= 0 ? 'Сделка закрыта!' : 'Ну такое…'}</h3>
+    <p>${T.name} · ${esc(d.addr)} · ${d.weeks} нед. от покупки до продажи</p>
+    <div class="dh">${facade(d.house)}<div class="gg"><span>было</span>${gradeBadge(d.start?.grade || 'F')}<span>→</span>${gradeBadge(d.grade)}<span>стало</span></div></div>
+    <div class="deal">${rows.map(([n, v]) => `<div><span>${n}</span><i><b class="${v < 0 ? 'm' : 'p'}" style="width:${pct(Math.abs(v) / max)}"></b></i><em>${v < 0 ? '−' : ''}${M(Math.abs(v))}</em></div>`).join('')}</div>
+    <p class="big ${d.profit < 0 ? 'neg' : 'pos'}">${d.profit < 0 ? 'Убыток' : 'Прибыль'} ${M(Math.abs(d.profit))}</p>
+    <p>+${d.xpGain} XP${d.lvlUp ? ` · <b>Новый уровень: ${LEVELS[E.lvl(st) - 1].name}!</b> Загляни на рынок — там новые объекты.` : ''}</p>
+    <p class="hint">${d.profit < 0 ? pick(['Палыч: «Ну хоть опыт получил. Бесплатно было бы дешевле».', 'Палыч: «Ты точно ремонт делал, а не благотворительность?»']) : d.grade === 'S' ? 'Палыч: «Вот это я понимаю — хата! Даже придраться не к чему, обидно».' : pick(['Палыч: «Неплохо. Для человека, который путает перфоратор с миксером».', 'Палыч: «Жить можно. Продавать — тем более».'])}</p>
+    <div class="row">${btn('Дальше', 'close', '', 'primary')} ${btn('На рынок', 'tab', 'data-k="market"', 'ghost')}</div>`;
+}
+const pick = (a) => a[Math.floor(Math.random() * a.length)];
+
 function modal() {
   if (!ui.modal) return '';
   const m = ui.modal;
@@ -292,96 +345,146 @@ function modal() {
     const h = st.listings.find((x) => x.id === m.id);
     if (!h) { ui.modal = null; return ''; }
     const a = E.appraise(st, h, { sellerView: true });
-    body = `<h3>${HOUSE_TYPES[h.type].name} · ${esc(h.addr)}</h3>
-      <p>${DISTRICTS[h.district].name} · ${h.area} м² · ${esc(h.profile)} · на глаз ${gradeBadge(a.grade)}</p>
+    body = `<h3 id="mt">${HOUSE_TYPES[h.type].name} · ${esc(h.addr)}</h3>
+      <p>${DISTRICTS[h.district].name} · ${h.area} м² · ${esc(h.profile)} · сейчас ${gradeBadge(a.grade)}</p>
       ${drawPlan(h, { scores: a.rooms.map((r) => r.score) })}
       <p class="hint">${h.inspected ? 'Осмотр сделан — коммуникации видны в карточке.' : 'Без осмотра не знаешь, что под обоями. Продавец, конечно, говорит «всё отлично».'}</p>
       <div class="row">${btn('Закрыть', 'close', '', 'ghost')}</div>`;
   } else if (m.type === 'msg') {
-    body = `<h3>${esc(m.title)}</h3><p>${esc(m.text)}</p><div class="row">${btn('Ок', 'close', '', 'primary')}</div>`;
+    body = `<h3 id="mt">${esc(m.title)}</h3><p>${esc(m.text)}</p><div class="row">${btn('Ок', 'close', '', 'primary')}</div>`;
   } else if (m.type === 'reset') {
-    body = `<h3>Снести всё и начать заново?</h3><p>Прогресс удалится. Хаты, долги, достижения — всё в трубу.</p><div class="row">${btn('Да, сносим', 'resetok', '', 'primary')} ${btn('Передумал', 'close', '', 'ghost')}</div>`;
+    body = `<h3 id="mt">Снести всё и начать заново?</h3><p>Прогресс удалится. Хаты, долги, достижения — всё в трубу.</p><div class="row">${btn('Да, сносим', 'resetok', '', 'primary')} ${btn('Передумал', 'close', '', 'ghost')}</div>`;
   } else if (m.type === 'over') {
-    body = `<h3>Банкрот</h3><p>Коллекторы забрали всё, включая кота. За ${st.week} недель: ${st.stats.flips} флипов, прибыль ${M(st.stats.profit)}.</p><div class="row">${btn('Ещё раз', 'resetok', '', 'primary')}</div>`;
+    body = `<h3 id="mt">Банкрот</h3><p>Коллекторы забрали всё, включая кота. За ${st.week} недель: ${st.stats.flips} флипов, прибыль ${M(st.stats.profit)}.</p><div class="row">${btn('Ещё раз', 'resetok', '', 'primary')}</div>`;
   } else if (m.type === 'won') {
-    body = `<h3>Магнат!</h3><p>Капитал ${M(E.netWorth(st))} за ${st.week} недель. Твой бывший одноклассник-юрист нервно курит. Можешь играть дальше.</p><div class="row">${btn('Продолжить', 'close', '', 'primary')}</div>`;
+    body = `<h3 id="mt">Магнат!</h3><p>Капитал ${M(E.netWorth(st))} за ${st.week} недель и ${st.stats.flips} флипов. Твой одноклассник-юрист нервно курит в сторонке. Можешь играть дальше.</p><div class="row">${btn('Продолжить', 'close', '', 'primary')}</div>`;
+  } else if (m.type === 'deal') {
+    body = dealView(m.deal);
+  } else if (m.type === 'done') {
+    const h = findOwned(m.id);
+    if (!h) { ui.modal = null; return ''; }
+    const a = E.appraise(st, h);
+    body = `<h3 id="mt">Ремонт закончен!</h3><p>${HOUSE_TYPES[h.type].name} · ${esc(h.addr)}</p>
+      <div class="dh">${facade(h)}<div class="gg"><span>было</span>${gradeBadge(h.start?.grade || 'F')}<span>→</span>${gradeBadge(a.grade)}<span>стало</span></div></div>
+      <p>Палыч оценивает хату в <b>${M(E.houseValue(st, h, { appr: a }))}</b>. Вложено ${M(h.boughtFor + h.spent)}.</p>
+      <ul class="notes">${a.notes.map(([k, t]) => `<li class="${k}">${esc(t)}</li>`).join('')}</ul>
+      <div class="row">${btn('К продаже', 'gohouse', `data-id="${h.id}"`, 'primary')} ${btn('Закрыть', 'close', '', 'ghost')}</div>`;
+  } else if (m.type === 'loss') {
+    body = `<h3 id="mt">Палыч хватается за сердце</h3><p>По прогнозу ты уйдёшь в минус на <b class="neg">${M(Math.abs(m.profit))}</b>. Район «${DISTRICTS[m.d].name}» не оценит такие траты, или хата куплена слишком дорого. Точно начинаем?</p>
+      <div class="row">${btn('Да, я художник, я так вижу', 'startok', '', 'primary')} ${btn('Пересмотрю смету', 'close', '', 'ghost')}</div>`;
   }
-  return `<div class="modal" data-act="bg"><div class="box" role="dialog" aria-modal="true">${body}</div></div>`;
+  return `<div class="modal" data-act="bg"><div class="box" role="dialog" aria-modal="true" aria-labelledby="mt">${body}</div></div>`;
 }
 
 // ---------- рендер ----------
+const LOCKED = new Set(['over']);
+function focusKey(el) {
+  if (!el || el === document.body) return null;
+  if (el.id) return `#${el.id}`;
+  const d = el.dataset || {};
+  const attrs = ['act', 'chg', 'id', 'k', 's', 't', 'r', 'n'].filter((k) => d[k] !== undefined).map((k) => `[data-${k}="${d[k]}"]`).join('');
+  return attrs ? `${el.tagName.toLowerCase()}${attrs}` : null;
+}
+
 function render() {
+  const fk = focusKey(document.activeElement);
   const view = { market, own, bank, log: logView }[ui.tab]();
-  $('#app').innerHTML = header() + tabs() + `<main>${view}</main>` + modal() + (ui.toast ? `<div class="toast ${ui.toast.ok ? '' : 'bad'}">${esc(ui.toast.msg)}</div>` : '');
+  $('#app').innerHTML = header() + tabs() + `<main>${tutorial()}${view}</main>` + modal();
+  const box = document.querySelector('.modal .box');
+  let target = fk && document.querySelector(fk);
+  if (box && !(target && box.contains(target))) target = box.querySelector('button');
+  if (target) target.focus({ preventScroll: true });
 }
 
 let toastT;
 function toast(r) {
   if (!r || !r.msg) return;
-  ui.toast = r;
+  const el = $('#toast');
+  el.className = `toast ${r.ok === false ? 'bad' : ''}`;
+  el.textContent = r.msg;
+  el.hidden = false;
   clearTimeout(toastT);
-  toastT = setTimeout(() => { ui.toast = null; render(); }, 3200);
+  toastT = setTimeout(() => { el.hidden = true; }, 3600);
 }
 
-function advance(n = 1, until = null) {
+function advance(n, stop) {
   const wasWon = st.won;
+  const ids = new Set(st.listings.map((h) => h.id));
+  let done = null;
   for (let i = 0; i < n && !st.over; i++) {
-    const before = st.log.length ? st.log[0] : null;
+    const renos = st.owned.filter((h) => h.reno).map((h) => h.id);
     E.nextWeek(st);
-    if (until && until(before)) break;
+    done = renos.find((id) => { const h = findOwned(id); return h && !h.reno; }) ?? done;
+    if (done != null) break;
+    if (stop && stop(ids)) break;
   }
   if (st.over) ui.modal = { type: 'over' };
   else if (!wasWon && st.won) ui.modal = { type: 'won' };
-  const fresh = st.log.filter((l) => l.w === st.week && (l.kind === 'offer' || l.kind === 'bad' || l.kind === 'ach'));
+  else if (done != null) ui.modal = { type: 'done', id: done };
+  const fresh = st.log.filter((l) => l.w === st.week && ['offer', 'bad', 'ach', 'good'].includes(l.kind));
   if (fresh.length) toast({ ok: fresh[0].kind !== 'bad', msg: fresh[0].t });
 }
+const weekHas = (kinds) => st.log.some((l) => l.w === st.week && kinds.includes(l.kind));
 
 function act(a, d) {
   const id = d.id ? +d.id : null;
+  const top = () => window.scrollTo(0, 0);
   let r;
   switch (a) {
-    case 'tab': ui.tab = d.k; break;
-    case 'house': ui.house = id; ui.room = 0; break;
-    case 'room': ui.room = +d.r; break;
+    case 'tab': ui.tab = d.k; ui.modal = null; top(); break;
+    case 'house': ui.house = id; ui.room = 0; top(); break;
+    case 'gohouse': ui.tab = 'own'; ui.house = id; ui.modal = null; top(); break;
+    case 'room':
+      ui.room = +d.r;
+      if (window.innerWidth < 900) requestAnimationFrame(() => document.getElementById('roomed')?.scrollIntoView({ block: 'start', behavior: 'smooth' }));
+      break;
+    case 'tutoff': ui.tut = false; try { localStorage.setItem(KEY + '.tut', '0'); } catch {} break;
     case 'next': advance(1); break;
     case 'skip': {
-      const reno = st.owned.some((h) => h.reno);
-      advance(40, () => {
-        const ev = st.log.find((l) => l.w === st.week && ['offer', 'bad', 'ach'].includes(l.kind)) || st.log.find((l) => l.w === st.week && /Ремонт на .* закончен/.test(l.t));
-        return reno ? (ev || !st.owned.some((h) => h.reno)) : !!ev || st.log.some((l) => l.w === st.week && l.kind === 'good');
-      });
+      if (st.owned.some((h) => h.reno)) advance(60, () => weekHas(['offer']) && st.owned.some((h) => h.sale?.offer));
+      else if (st.owned.some((h) => h.sale)) advance(26, () => st.owned.some((h) => h.sale?.offer));
+      else advance(8, (ids) => st.listings.some((h) => !ids.has(h.id)) || weekHas(['bad', 'good']));
       break;
     }
     case 'peek': ui.modal = { type: 'peek', id }; break;
-    case 'close': case 'bg': ui.modal = null; break;
+    case 'close': case 'bg': if (!LOCKED.has(ui.modal?.type)) ui.modal = null; break;
     case 'inspect': r = E.inspect(st, id); break;
     case 'haggle': r = E.haggle(st, id); break;
-    case 'buy': r = E.buy(st, id); if (r.ok) { ui.tab = 'own'; ui.house = r.h.id; ui.room = 0; } break;
+    case 'buy': r = E.buy(st, id); if (r.ok) { ui.tab = 'own'; ui.house = r.h.id; ui.room = 0; top(); } break;
     case 'tier': {
       const h = findOwned(ui.house);
       const cur = h.plan[`${ui.room}-${d.s}`];
-      const t = +d.t;
-      r = E.setPlan(st, h.id, ui.room, +d.s, t, cur?.style || ui.style);
+      r = E.setPlan(st, h.id, ui.room, +d.s, +d.t, cur?.style || ui.style);
       break;
     }
     case 'ptier': ui.tier = +d.t; break;
     case 'preset': r = E.preset(st, ui.house, ui.tier, ui.style); break;
     case 'clear': r = E.preset(st, ui.house, 0, null); break;
     case 'crew': ui.crew[ui.house] = d.k; break;
-    case 'start': r = E.startReno(st, ui.house, ui.crew[ui.house] || 'norm'); break;
+    case 'start': {
+      const h = findOwned(ui.house);
+      const ck = ui.crew[h.id] || 'norm';
+      const p = E.planJobs(st, h, ck);
+      const pv = E.houseValue(st, E.projected(h));
+      const profit = pv * 0.97 - h.boughtFor - h.spent - p.total;
+      if (p.jobs.length && profit < 0) { ui.modal = { type: 'loss', profit, d: h.district }; break; }
+      r = E.startReno(st, h.id, ck);
+      break;
+    }
+    case 'startok': ui.modal = null; r = E.startReno(st, ui.house, ui.crew[ui.house] || 'norm'); break;
     case 'stage': r = E.stage(st, ui.house); break;
-    case 'list': { const h = findOwned(ui.house); r = E.listForSale(st, h.id, ui.price[h.id] || E.houseValue(st, h)); break; }
+    case 'list': { const h = findOwned(ui.house); r = E.listForSale(st, h.id, ui.price[h.id] || E.houseValue(st, h)); if (r.ok) r.msg = 'Объявление висит. Мотай недели и жди покупателя.'; break; }
     case 'unlist': r = E.unlist(st, ui.house); break;
-    case 'accept': r = E.acceptOffer(st, ui.house); if (r.ok) r.msg = `Продано! ${r.profit >= 0 ? 'Прибыль' : 'Убыток'} ${M(r.profit)}, оценка ${r.grade}.`; break;
-    case 'quick': r = E.quickSell(st, ui.house); if (r.ok) r.msg = `Слил. ${r.profit >= 0 ? 'Прибыль' : 'Убыток'} ${M(r.profit)}.`; break;
-    case 'borrow': r = E.borrow(st, +d.n); break;
-    case 'repay': r = E.repay(st, +d.n); break;
+    case 'accept': r = E.acceptOffer(st, ui.house); if (r.ok) { $('#toast').hidden = true; ui.modal = { type: 'deal', deal: r.deal }; r = null; } break;
+    case 'quick': r = E.quickSell(st, ui.house); if (r.ok) { $('#toast').hidden = true; ui.modal = { type: 'deal', deal: r.deal }; r = null; } break;
+    case 'borrow': { const before = st.debt; r = E.borrow(st, +d.n); if (r.ok) r.msg = `Банк выдал ${M(st.debt - before)}. Проценты уже тикают.`; break; }
+    case 'repay': { const before = st.debt; r = E.repay(st, +d.n); if (r.ok) r.msg = `Погасил ${M(before - st.debt)}. Долг: ${M(st.debt)}.`; break; }
     case 'reset': ui.modal = { type: 'reset' }; break;
-    case 'resetok': st = E.newGame(); Object.assign(ui, { tab: 'market', house: null, room: 0, crew: {}, price: {}, modal: null }); break;
+    case 'resetok': st = E.newGame(); Object.assign(ui, { tab: 'market', house: null, room: 0, crew: {}, price: {}, modal: null }); top(); break;
     default: return;
   }
   if (r && r.ok === false && !r.msg) r.msg = 'Не вышло';
-  if (r && (r.msg || r.ok === false)) toast(r);
+  if (r) toast(r);
   save();
   render();
 }
@@ -403,7 +506,15 @@ document.addEventListener('click', (e) => {
   act(el.dataset.act, el.dataset);
 });
 document.addEventListener('keydown', (e) => {
-  if (e.key === 'Escape' && ui.modal) { ui.modal = null; render(); return; }
+  if (e.key === 'Escape' && ui.modal) { if (!LOCKED.has(ui.modal.type)) { ui.modal = null; render(); } return; }
+  if (e.key === 'Tab' && ui.modal) {
+    const f = [...document.querySelectorAll('.modal .box button:not([disabled])')];
+    if (!f.length) return;
+    const i = f.indexOf(document.activeElement);
+    if (e.shiftKey && i <= 0) { e.preventDefault(); f[f.length - 1].focus(); }
+    else if (!e.shiftKey && (i === f.length - 1 || i < 0)) { e.preventDefault(); f[0].focus(); }
+    return;
+  }
   const el = e.target.closest?.('g.room[data-act]');
   if (el && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); act('room', el.dataset); }
 });
@@ -414,12 +525,21 @@ document.addEventListener('change', (e) => {
 document.addEventListener('input', (e) => {
   const el = e.target;
   if (el.dataset?.chg === 'price') {
-    ui.price[ui.house] = +el.value;
-    const lab = el.closest('.slider')?.querySelector('b');
-    if (lab) lab.textContent = M(+el.value);
+    const v = +el.value;
+    ui.price[ui.house] = v;
+    const box = el.closest('.panel');
+    const pr = v - Math.round(v * 0.03) - +el.dataset.own;
+    box.querySelector('[data-o=price]').textContent = M(v);
+    box.querySelector('[data-o=pct]').textContent = pct(v / +el.dataset.v);
+    const pe = box.querySelector('[data-o=profit]');
+    pe.textContent = M(pr);
+    pe.className = pr < 0 ? 'neg' : 'pos';
   }
 });
 
+try { if (localStorage.getItem(KEY + '.tut') === '0') ui.tut = false; } catch {}
 st = load() || E.newGame();
+if (st.owned.length) ui.tab = 'own';
 if (st.over) ui.modal = { type: 'over' };
+save();
 render();
