@@ -73,7 +73,8 @@ function renderLogBtn() {
 renderLogBtn();
 // объяснялка: окошко с 3D-сценкой, которое рисует Claude (show_explainer); пока оно открыто — чат-лог под ним спрятан
 const GLANCE_Y = 0.8; // окошко сверху
-const explainer = new Explainer($('explainer'), { onClose: () => { touch(); scene.setEmotion('wink', 1.5); }, onStep: (i, n) => onExplainerStep(i, n) });
+// закрыли из-за блокировки экрана — это не «ты вернулся»: спящего не будим
+const explainer = new Explainer($('explainer'), { onClose: () => { if (state.away) return; touch(); scene.setEmotion('wink', 1.5); }, onStep: (i, n) => onExplainerStep(i, n) });
 // шаг объяснялки: колобок бросает взгляд на окошко; когда он молчит (листают кнопками или по таймеру) — ещё и рожица под шаг
 const STEP_EMO = (i, n) => (i === 0 ? 'thinking' : i === n - 1 ? 'smug' : i % 2 ? 'surprised' : 'happy');
 function onExplainerStep(i, n) {
@@ -1072,6 +1073,7 @@ function freeWillLines(name, part) {
 state.nextFreeWill = performance.now() + 90000;
 setInterval(() => {
   if (state.away || !cfg.freeWill || !state.visible || state.seq || state.sleeping || state.chatOpen) return;
+  if (cbWait.on || explainer.open) return; // ждёт ответа на свой вопрос / ты смотришь сценку — не кривляемся
   if (voice.active || scene.activity.thinking || scene.activity.listening || mic.recording) return;
   const now = performance.now();
   if (now - state.lastInteraction < 45000 || now < state.nextFreeWill) return;
@@ -1565,7 +1567,7 @@ const RU_COMMON = new Set('привет приветик спасибо пожа
 const layout = { warned: false, at: -1e9 };
 els.input.addEventListener('input', () => {
   const v = els.input.value;
-  if (!v.trim()) layout.warned = false;
+  if (v.trim().length < 3) layout.warned = false; // отправка чистит поле без события — новый черновик начинается с первых букв
   if (layout.warned || !/\s$/.test(v)) return;
   const w = v.trim().split(/\s+/).pop().toLowerCase();
   if (w.length < 3 || !/^[a-z;',.[\]`]+$/.test(w)) return;
@@ -1664,7 +1666,7 @@ function timeLine() {
 state.nextChat = performance.now() + 150000;
 setInterval(() => {
   if (state.away || !state.visible || state.seq || state.sleeping || state.chatOpen || voice.active || mic.recording) return;
-  if (scene.activity.thinking || scene.activity.listening) return;
+  if (scene.activity.thinking || scene.activity.listening || cbWait.on || explainer.open) return;
   const now = performance.now();
   if (now < state.nextChat || now - state.lastInteraction < 120000) return;
   if (Date.now() - pres.lastTyping < 60000) return; // печатаешь — болтовню от скуки отложим
@@ -1755,6 +1757,8 @@ function waitAnswer({ quiet = false } = {}) {
 function replyEnded(r) {
   if (!r || r.ended) return;
   r.ended = true;
+  // длинный ответ: «простой» считался от отправки — без паузы трюк начался бы сразу после его последнего слова
+  state.nextFreeWill = Math.max(state.nextFreeWill || 0, performance.now() + 45000);
   waitIfAsked(r);
   if (r.shown.length > 200 && !cbWait.on) sipAfterTalk();
 }
@@ -2217,6 +2221,9 @@ api.onCommand(({ name, forceShow }) => {
     cb.wipe = (cb.wipe || 0) + 1;
     cb.asked = null;
     cb.nextTry = Date.now() + 60 * 1000;
+    // «хотел спросить по памяти…» про стёртое — из журнала вон; заданный вопрос больше не ждём
+    for (let i = events.length - 1; i >= 0; i--) if (/^хотел спросить по памяти/.test(events[i])) events.splice(i, 1);
+    if (cbWait.on && !cbWait.quiet) endWait();
   }
 });
 api.onConfig((c) => {
@@ -2232,8 +2239,9 @@ api.onConfig((c) => {
   if (gotKey && state.visible) {
     whenFree(async () => {
       const r0 = reply;
-      // пока говорил «Ура», уже спросили — сальто поверх «думаю…» и подсказка поверх ответа не нужны
-      const busy = () => reply !== r0 || (reply && !reply.done) || voice.active || !state.visible;
+      // пока говорил «Ура», уже спросили — сальто поверх «думаю…» и подсказка поверх ответа не нужны.
+      // voice.active тут не годится: say() резолвится раньше, чем голос сбросит busy, — было бы «занят» всегда
+      const busy = () => reply !== r0 || (reply && !reply.done) || !state.visible;
       await say('Ура, ожил! Теперь я настоящий — сальто в честь знакомства!', 'love');
       if (busy()) return;
       await doTrick('backflip');

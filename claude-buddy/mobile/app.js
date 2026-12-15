@@ -531,12 +531,12 @@ let zAt = 0;
 let nextFree = performance.now() + 120000;
 let nextChat = performance.now() + 50000;
 // печатаешь, открыто меню или фото ждёт отправки — не кривляемся под руку
-const calm = () => els.menu.hidden && document.activeElement !== els.input && !els.input.value && !pendingPhoto;
+const calm = () => els.menu.hidden && document.activeElement !== els.input && !els.input.value && !pendingPhoto && !cbWait.on && !explainer.open;
 setInterval(() => {
   if (!state.visible || state.seq || document.hidden) return;
   const now = performance.now();
   const idle = now - state.lastTouch;
-  if (!state.sleeping && idle > 180000 && !voice.active && !state.busy) {
+  if (!state.sleeping && idle > 180000 && !voice.active && !state.busy && !explainer.open) { // листает сценку — не спим
     state.sleeping = true;
     state.sleptAt = now;
     scene.setActivity({ sleeping: true });
@@ -821,6 +821,13 @@ document.addEventListener('visibilitychange', () => {
     markSeen();
     endWait();
     voice.stop(); // в фоне не бубним
+    // stop() не зовёт onIdle — закрываем договорённый ответ сами (иначе «Ай!» потом воскресит «жду ответа»),
+    // и облачко с ним не висит вечно
+    if (reply?.done && !state.busy && !reply.ended) {
+      replyEnded(reply);
+      clearTimeout(bubbleTimer);
+      bubbleTimer = setTimeout(hideBubble, 5000);
+    }
     els.input.placeholder = PLACEHOLDER;
     return;
   }
@@ -1202,7 +1209,7 @@ function flushSentence(r) {
 }
 function enqueue(r, t) {
   const c = cleanSpeech(t);
-  if (c) voice.enqueue({ text: c, emotion: r.emotion, r, at: ++enqSeq });
+  if (c && !document.hidden) voice.enqueue({ text: c, emotion: r.emotion, r, at: ++enqSeq }); // свернул — текст копится в облачке, голос молчит
 }
 
 let memEpoch = 0; // растёт при «стереть всё»: инструменты из старого запроса уже ничего не запишут
@@ -1660,6 +1667,8 @@ function waitAnswer({ quiet = false } = {}) {
 function replyEnded(r) {
   if (!r || r.ended) return;
   r.ended = true;
+  // длинный ответ: «простой» считался от отправки — без паузы трюк начался бы сразу после его последнего слова
+  nextFree = Math.max(nextFree || 0, performance.now() + 45000);
   waitIfAsked(r);
   if (r.shown.length > 200 && !cbWait.on) sipAfterTalk();
 }
@@ -1780,7 +1789,7 @@ const RU_COMMON = new Set('привет приветик спасибо пожа
 const layout = { warned: false, at: -1e9 };
 els.input.addEventListener('input', () => {
   const v = els.input.value;
-  if (!v.trim()) layout.warned = false;
+  if (v.trim().length < 3) layout.warned = false; // отправка чистит поле без события — новый черновик начинается с первых букв
   if (layout.warned || !/\s$/.test(v)) return;
   const w = v.trim().split(/\s+/).pop().toLowerCase();
   if (w.length < 3 || !/^[a-z;',.[\]`]+$/.test(w)) return;
