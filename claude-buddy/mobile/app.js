@@ -1759,7 +1759,7 @@ els.input.addEventListener('input', (e) => {
   const answerShown = els.bubble.classList.contains('on') && !els.bubble.classList.contains('micro');
   if (answerShown || explainer.open || performance.now() - draft.at < 600000) return;
   draft.at = performance.now();
-  showBubble(pick(ERASED), { micro: true });
+  showBubble(pick(settings.kids ? ERASED.slice(0, 3) : ERASED), { micro: true }); // «засекретил» — не для детей
 });
 // «ого, роман»: набираешь длинное (≥160 знаков) — округляет глаза. Раз на сообщение, без звука и облачка:
 // ты же печатаешь. Стёр почти всё (<40) — можно удивиться снова. Пока думает над прошлым или говорит — не отвлекается
@@ -1771,6 +1771,29 @@ els.input.addEventListener('input', () => {
     novel = true;
     scene.setEmotion('surprised', 1.4);
   }
+});
+// «ghbdtn»: забыл переключить раскладку — «хм?» с кивком носом и подсказка, что это было.
+// Ловим только частые русские слова, набранные латиницей (по-английски так не пишут), раз на черновик, после пробела.
+// Облачко — раз в 10 минут и не поверх ответа/объяснялки; пока думает или говорит — не отвлекается
+const EN_RU = { q: 'й', w: 'ц', e: 'у', r: 'к', t: 'е', y: 'н', u: 'г', i: 'ш', o: 'щ', p: 'з', '[': 'х', ']': 'ъ', a: 'ф', s: 'ы', d: 'в', f: 'а', g: 'п', h: 'р', j: 'о', k: 'л', l: 'д', ';': 'ж', "'": 'э', z: 'я', x: 'ч', c: 'с', v: 'м', b: 'и', n: 'т', m: 'ь', ',': 'б', '.': 'ю', '`': 'ё' };
+const RU_COMMON = new Set('привет приветик спасибо пожалуйста как дела что почему зачем это можно тебя меня сегодня хорошо нормально расскажи помоги слушай давай короче ладно понял поняла нет кто мне тут ещё'.split(' '));
+const layout = { warned: false, at: -1e9 };
+els.input.addEventListener('input', () => {
+  const v = els.input.value;
+  if (!v.trim()) layout.warned = false;
+  if (layout.warned || !/\s$/.test(v)) return;
+  const w = v.trim().split(/\s+/).pop().toLowerCase();
+  if (w.length < 3 || !/^[a-z;',.[\]`]+$/.test(w)) return;
+  const ru = [w, w.replace(/[,.]$/, '')].map((x) => [...x].map((c) => EN_RU[c]).join('')).find((x) => RU_COMMON.has(x));
+  if (!ru) return;
+  layout.warned = true;
+  if (!state.visible || state.seq || scene.dead || state.busy || voice.active || scene.activity.thinking) return;
+  scene.setEmotion('thinking', 1.4);
+  scene.nodT = scene.time - 0.12;
+  const answerShown = els.bubble.classList.contains('on') && !els.bubble.classList.contains('micro');
+  if (answerShown || explainer.open || performance.now() - layout.at < 600000) return;
+  layout.at = performance.now();
+  showBubble(`Раскладка! Это же «${ru}»?`, { micro: true });
 });
 
 // меню
