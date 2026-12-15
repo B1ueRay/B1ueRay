@@ -8,7 +8,7 @@
 <meta name="claude:search" content="SPOTRUN — игра-охота за машинами: фотографируешь реальную тачку на улице, ИИ определяет марку, модель и редкость и выдаёт коллекционную карточку. Карточки собираются в гараж, за редкие машины даётся опыт, есть ачивки и таблица лидеров по стране и миру. На карте-городе можно кататься на отсканенной машине вместе с другими игроками своей страны. Тёмный ночной интерфейс с лаймовым акцентом, похож на car spotting и коллекционные карточные игры.">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link href="https://fonts.googleapis.com/css2?family=Unbounded:wght@500;700;900&family=Manrope:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+<link href="https://fonts.googleapis.com/css2?family=Unbounded:wght@500;700;900&family=Manrope:wght@400;500;600;700;800&display=swap" rel="stylesheet" media="print" onload="this.media='all'">
 <style>
 :root{
   color-scheme:dark;
@@ -47,7 +47,12 @@ h1,h2,h3{font-family:var(--disp);margin:0;line-height:1.05;font-weight:700}
 .round{width:44px;height:44px;border-radius:50%;display:grid;place-items:center;background:rgba(18,26,38,.62);backdrop-filter:blur(14px);-webkit-backdrop-filter:blur(14px);border:1px solid rgba(255,255,255,.08);transition:transform .35s var(--spring),background .3s}
 .round:active{transform:scale(.9)}
 #xpbar{position:absolute;left:18px;right:18px;top:calc(var(--st) + 68px);height:3px;border-radius:3px;background:rgba(255,255,255,.08);overflow:hidden;z-index:5}
-#xpbar span{display:block;height:100%;width:0;background:var(--acc);border-radius:3px;transition:width 1.2s var(--ease)}
+#xpbar span{display:block;height:100%;width:100%;background:var(--acc);border-radius:3px;transform-origin:0 50%;transform:scaleX(0);transition:transform 1.2s var(--ease)}
+#bounty{position:absolute;left:18px;right:18px;top:calc(var(--st) + 80px);z-index:5;display:flex;gap:8px;flex-wrap:wrap;pointer-events:none}
+#bounty span{padding:6px 11px;border-radius:14px;background:rgba(18,26,38,.72);border:1px solid rgba(255,255,255,.08);font-size:12px;font-weight:800;color:#dfe5ee}
+#bounty b{color:var(--acc)}
+#hint.nudge{animation:nudge .45s var(--ease)}
+@keyframes nudge{20%,60%{transform:translateX(calc(-50% - 7px))}40%,80%{transform:translateX(calc(-50% + 7px))}}
 
 #frame{position:absolute;left:7%;right:7%;top:28%;bottom:30%;pointer-events:none;z-index:2}
 #frame i{position:absolute;width:38px;height:38px;border:3px solid var(--acc);transition:all .6s var(--ease);animation:breathe 3.2s ease-in-out infinite}
@@ -68,13 +73,14 @@ h1,h2,h3{font-family:var(--disp);margin:0;line-height:1.05;font-weight:700}
 .tab .badge{position:absolute;margin:-4px 0 0 34px;min-width:18px;height:18px;padding:0 5px;border-radius:9px;background:var(--hot);color:#fff;font-size:11px;line-height:18px;text-align:center}
 #shoot{position:relative;width:112px;display:flex;flex-direction:column;align-items:center;gap:10px;touch-action:none}
 #ring{width:104px;height:104px;border-radius:50%;position:relative;display:grid;place-items:center;transition:transform .45s var(--spring)}
-#ring::before{content:"";position:absolute;inset:8px;border-radius:50%;background:var(--acc);box-shadow:0 0 0 0 rgba(255,138,92,.5),0 10px 40px rgba(255,138,92,.25);transition:box-shadow .5s,background .3s;animation:pulse 2.6s ease-out infinite}
-@keyframes pulse{0%{box-shadow:0 0 0 0 rgba(255,138,92,.45),0 10px 40px rgba(255,138,92,.25)}70%,100%{box-shadow:0 0 0 22px rgba(255,138,92,0),0 10px 40px rgba(255,138,92,.25)}}
+#ring::before{content:"";position:absolute;inset:8px;border-radius:50%;background:var(--acc);box-shadow:0 10px 40px rgba(255,138,92,.28)}
+#ring::after{content:"";position:absolute;inset:8px;border-radius:50%;border:2px solid var(--acc);opacity:0;animation:pulse 2.6s ease-out infinite;will-change:transform,opacity}
+@keyframes pulse{0%{transform:scale(1);opacity:.7}70%,100%{transform:scale(1.45);opacity:0}}
 #ring svg.p{position:absolute;inset:0;transform:rotate(-90deg)}
 #ring svg.p circle{fill:none;stroke-width:4}
 #ring .ic{position:relative;color:var(--acc-ink);width:40px;height:40px;stroke-width:2.4;transition:transform .5s var(--spring)}
 #shoot.down #ring{transform:scale(.9)}
-#shoot.down #ring::before{animation:none}
+#shoot.down #ring::after{animation:none}
 #shoot.down .ic{transform:scale(.8) rotate(90deg)}
 #shoot span{font-family:var(--disp);font-weight:700;font-size:13px;letter-spacing:.01em;white-space:nowrap}
 #flash{position:absolute;inset:0;background:#fff;opacity:0;pointer-events:none;z-index:20}
@@ -87,8 +93,8 @@ h1,h2,h3{font-family:var(--disp);margin:0;line-height:1.05;font-weight:700}
 #an img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;filter:saturate(.6) brightness(.55);transform:scale(1.04);transition:transform 6s linear}
 #an.on img{transform:scale(1.14)}
 #an .grid{position:absolute;inset:0;background-image:linear-gradient(rgba(255,138,92,.08) 1px,transparent 1px),linear-gradient(90deg,rgba(255,138,92,.08) 1px,transparent 1px);background-size:32px 32px;mask-image:radial-gradient(circle at 50% 50%,#000 30%,transparent 75%);-webkit-mask-image:radial-gradient(circle at 50% 50%,#000 30%,transparent 75%)}
-#an .sweep{position:absolute;left:0;right:0;height:38%;top:-38%;background:linear-gradient(180deg,transparent,rgba(255,138,92,.18) 85%,rgba(255,138,92,.9) 100%);animation:sweep 1.8s cubic-bezier(.45,0,.55,1) infinite}
-@keyframes sweep{to{top:100%}}
+#an .sweep{position:absolute;left:0;right:0;height:38%;top:0;transform:translateY(-100%);will-change:transform;background:linear-gradient(180deg,transparent,rgba(255,138,92,.18) 85%,rgba(255,138,92,.9) 100%);animation:sweep 1.8s cubic-bezier(.45,0,.55,1) infinite}
+@keyframes sweep{to{transform:translateY(265%)}}
 #an .box{position:relative;text-align:center;padding:0 24px}
 #an h2{font-size:26px;margin-bottom:12px}
 #an p{margin:0;color:#c8d0d8;font-weight:600;min-height:24px;transition:opacity .3s}
@@ -101,7 +107,7 @@ h1,h2,h3{font-family:var(--disp);margin:0;line-height:1.05;font-weight:700}
 #rv{position:fixed;inset:0;z-index:40;display:flex;flex-direction:column;align-items:center;justify-content:center;padding:calc(var(--st) + 16px) 18px calc(var(--sb) + 16px);background:radial-gradient(120% 80% at 50% 35%,color-mix(in srgb,var(--rc) 28%,#0b1019) 0%,#070a12 70%);opacity:0;pointer-events:none;transition:opacity .5s var(--ease)}
 #rv.on{opacity:1;pointer-events:auto}
 #fx{position:absolute;inset:0;width:100%;height:100%;pointer-events:none}
-.tierline{font-family:var(--disp);font-weight:900;font-size:13px;letter-spacing:.24em;color:var(--rc);margin-bottom:14px;opacity:0;transform:translateY(10px);transition:all .6s var(--ease) .35s}
+.tierline{font-family:var(--disp);font-weight:900;font-size:13px;letter-spacing:.24em;color:var(--rc);margin-bottom:14px;opacity:0;transform:translateY(10px);transition:all .6s var(--ease) .2s}
 #rv.on .tierline{opacity:1;transform:none}
 .card{--rc:var(--r1);position:relative;width:min(340px,100%);border-radius:26px;background:var(--panel);border:1.5px solid color-mix(in srgb,var(--rc) 70%,transparent);box-shadow:0 30px 80px rgba(0,0,0,.6),0 0 60px color-mix(in srgb,var(--rc) 30%,transparent);overflow:hidden;transform-style:preserve-3d;will-change:transform}
 #rv .card{transform:perspective(900px) rotateY(-80deg) scale(.7);opacity:0;transition:transform 1s var(--spring),opacity .4s}
@@ -124,10 +130,20 @@ h1,h2,h3{font-family:var(--disp);margin:0;line-height:1.05;font-weight:700}
 #rv.on .card .shine{animation:shine 1.6s var(--ease) .7s}
 .card.holo .shine{animation:shine 3.5s ease-in-out infinite!important;background:linear-gradient(115deg,transparent 25%,rgba(255,90,200,.22) 38%,rgba(90,220,255,.25) 48%,rgba(255,138,92,.2) 58%,transparent 70%);background-size:250% 100%}
 @keyframes shine{from{background-position:120% 0}to{background-position:-30% 0}}
-.xpgain{font-family:var(--disp);font-weight:900;font-size:24px;color:var(--acc);margin:18px 0 4px;opacity:0;transform:scale(.6);transition:all .7s var(--spring) .9s}
-#rv.on .xpgain{opacity:1;transform:none}
-.rvbtns{display:grid;grid-template-columns:1fr 1fr;gap:10px;width:min(340px,100%);margin-top:14px;opacity:0;transform:translateY(16px);transition:all .6s var(--ease) 1.1s}
-#rv.on .rvbtns{opacity:1;transform:none}
+.xpgain{font-family:var(--disp);font-weight:900;font-size:24px;color:var(--acc);margin:18px 0 4px;opacity:0;transform:scale(.6);transition:all .7s var(--spring);text-align:center}
+.xpgain small{display:block;font-family:"Manrope",sans-serif;font-size:12px;font-weight:700;color:var(--mute);letter-spacing:0}
+#rv.on .xpgain{opacity:1;transform:none;transition-delay:.25s}
+.rvbtns{display:grid;grid-template-columns:1fr 1fr;gap:10px;width:min(340px,100%);margin-top:14px;opacity:0;transform:translateY(16px);transition:all .6s var(--ease)}
+#rv.on .rvbtns{opacity:1;transform:none;transition-delay:.45s}
+.cback{position:absolute;inset:0;z-index:4;display:grid;place-items:center;background:radial-gradient(80% 60% at 50% 45%,color-mix(in srgb,var(--rc) 55%,#121a26) 0%,#0d1420 75%);border-radius:inherit;cursor:pointer}
+.cback svg{width:96px;height:96px;filter:drop-shadow(0 0 24px var(--rc));animation:charge var(--pt,.6s) ease-in-out infinite}
+.cback small{position:absolute;bottom:22px;left:0;right:0;text-align:center;color:#cdd6e2;font-weight:800;font-size:13px}
+@keyframes charge{50%{transform:scale(1.12);filter:drop-shadow(0 0 46px var(--rc))}}
+#rv .card.flip{animation:flip .62s var(--ease) both}
+@keyframes flip{0%{transform:perspective(900px) rotateY(0)}48%{transform:perspective(900px) rotateY(90deg) scale(1.04)}100%{transform:perspective(900px) rotateY(0) scale(1)}}
+#rv.quake .card{animation:quake .5s linear infinite}
+@keyframes quake{0%,100%{transform:translate(0,0)}25%{transform:translate(-4px,2px) rotate(-.6deg)}50%{transform:translate(3px,-3px) rotate(.5deg)}75%{transform:translate(-2px,3px)}}
+#rv:not(.open) .xpgain,#rv:not(.open) .rvbtns{opacity:0!important;transform:translateY(16px)!important;pointer-events:none}
 .btn{height:52px;border-radius:18px;font-weight:800;font-size:15px;display:flex;align-items:center;justify-content:center;gap:8px;background:var(--panel2);border:1px solid var(--line);transition:transform .35s var(--spring),background .3s}
 .btn:active{transform:scale(.95)}
 .btn.pri{background:var(--acc);color:var(--acc-ink);border:0}
@@ -172,12 +188,13 @@ h1,h2,h3{font-family:var(--disp);margin:0;line-height:1.05;font-weight:700}
 
 /* leaderboard */
 .pod{display:grid;grid-template-columns:1fr 1.15fr 1fr;align-items:end;gap:8px;margin:6px 0 16px}
-.pod div{text-align:center;background:var(--panel2);border-radius:18px 18px 10px 10px;padding:12px 6px;animation:pop .6s var(--ease) both}
+.pod div{text-align:center;background:var(--panel2);border-radius:18px 18px 10px 10px;padding:12px 6px}
+.anim .pod div{animation:pop .6s var(--ease) both}.anim .row{animation:pop .5s var(--ease) both}
 .pod div:nth-child(2){padding-top:20px;background:linear-gradient(180deg,color-mix(in srgb,var(--acc) 22%,var(--panel2)),var(--panel2))}
 .pod em{display:block;font-style:normal;font-family:var(--disp);font-weight:900;font-size:26px}
 .pod b{display:block;font-size:13px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .pod span{font-size:12px;color:var(--mute);font-weight:700}
-.row{display:grid;grid-template-columns:34px minmax(0,1fr) auto;align-items:center;gap:10px;padding:11px 12px;border-radius:14px;animation:pop .5s var(--ease) both}
+.row{display:grid;grid-template-columns:34px minmax(0,1fr) auto;align-items:center;gap:10px;padding:11px 12px;border-radius:14px}
 .row:nth-child(odd){background:rgba(255,255,255,.025)}
 .row.me{background:color-mix(in srgb,var(--acc) 14%,transparent);outline:1px solid color-mix(in srgb,var(--acc) 50%,transparent)}
 .row em{font-style:normal;font-family:var(--disp);font-weight:700;color:var(--mute);text-align:center}
@@ -234,7 +251,7 @@ h1,h2,h3{font-family:var(--disp);margin:0;line-height:1.05;font-weight:700}
 .hud{position:absolute;z-index:2}
 #mtop{left:0;right:0;top:0;padding:calc(var(--st) + 12px) 14px 0;display:flex;align-items:flex-start;gap:10px;pointer-events:none}
 #mtop > *{pointer-events:auto}
-.mcard{background:rgba(11,16,25,.7);backdrop-filter:blur(14px);-webkit-backdrop-filter:blur(14px);border:1px solid rgba(255,255,255,.08);border-radius:18px;padding:8px 12px}
+.mcard{background:rgba(13,19,30,.88);border:1px solid rgba(255,255,255,.08);border-radius:18px;padding:8px 12px}
 #mroom{margin-right:auto}
 #mroom b{display:block;font-size:14px}
 #mroom small{display:flex;align-items:center;gap:6px;font-size:12px;color:var(--mute);font-weight:700}
@@ -254,11 +271,11 @@ h1,h2,h3{font-family:var(--disp);margin:0;line-height:1.05;font-weight:700}
 #joy.act #knob{opacity:1}
 #jhint{position:absolute;left:24px;bottom:calc(var(--sb) + 40px);font-size:12px;font-weight:700;color:var(--mute);max-width:160px;transition:opacity .5s}
 #pedals{right:16px;bottom:calc(var(--sb) + 26px);display:grid;gap:12px;justify-items:end}
-.pd{width:78px;height:78px;border-radius:50%;display:grid;place-items:center;font-family:var(--disp);font-weight:900;font-size:11px;letter-spacing:.06em;background:rgba(18,26,38,.78);border:1.5px solid rgba(255,255,255,.14);backdrop-filter:blur(10px);-webkit-backdrop-filter:blur(10px);touch-action:none;transition:transform .25s var(--spring),background .2s}
+.pd{width:78px;height:78px;border-radius:50%;display:grid;place-items:center;font-family:var(--disp);font-weight:900;font-size:11px;letter-spacing:.06em;background:rgba(18,26,38,.86);border:1.5px solid rgba(255,255,255,.14);touch-action:none;transition:transform .25s var(--spring),background .2s}
 .pd.act{transform:scale(.9);background:rgba(255,138,92,.25);border-color:var(--acc)}
 .pd.nitro{width:64px;height:64px;position:relative;overflow:hidden}
 .pd.nitro span{position:relative}
-.pd.nitro::before{content:"";position:absolute;left:0;right:0;bottom:0;height:var(--n,100%);background:rgba(143,211,255,.32);transition:height .2s}
+.pd.nitro::before{content:"";position:absolute;inset:0;transform-origin:50% 100%;transform:scaleY(var(--n,1));background:rgba(143,211,255,.32);transition:transform .2s}
 #mexit{width:44px;height:44px}
 #carpick{position:absolute;inset:0;z-index:5;background:rgba(7,8,10,.82);backdrop-filter:blur(8px);-webkit-backdrop-filter:blur(8px);display:flex;flex-direction:column;justify-content:flex-end;opacity:0;pointer-events:none;transition:opacity .4s var(--ease)}
 #carpick.on{opacity:1;pointer-events:auto}
@@ -303,6 +320,7 @@ h1,h2,h3{font-family:var(--disp);margin:0;line-height:1.05;font-weight:700}
     <button class="round" id="helpbtn" aria-label="Как играть"><svg class="i" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M9.6 9.3a2.5 2.5 0 0 1 4.8.9c0 1.7-2.4 2.3-2.4 3.8M12 17.2v.1"/></svg></button>
   </div>
   <div id="xpbar"><span></span></div>
+  <div id="bounty"></div>
 
   <div id="hint">Поймай тачку в рамку целиком</div>
   <div id="frame"><i></i><i></i><i></i><i></i></div>
@@ -409,7 +427,7 @@ h1,h2,h3{font-family:var(--disp);margin:0;line-height:1.05;font-weight:700}
   <div class="grab"><i></i></div>
   <header><h2>Что за тачка?</h2><button class="round x" aria-label="Закрыть"><svg class="i" viewBox="0 0 24 24"><path d="M6 6l12 12M18 6 6 18"/></svg></button></header>
   <div class="sc">
-    <p style="margin:0 0 12px;color:var(--mute)" id="pickwhy">ИИ-распознавание в этом окне недоступно. Выбери модель сам — опыт будет половинный.</p>
+    <p style="margin:0 0 12px;color:var(--mute)" id="pickwhy">ИИ-распознавание в этом окне недоступно. Выбери модель сам.</p>
     <input id="pickq" placeholder="Поиск: bmw, camry, lada…" autocomplete="off">
     <div class="pick" id="picklist"></div>
   </div>
@@ -508,7 +526,7 @@ const CAT = [
 ];
 const picCache = {};
 function carPic(c) {
-  if (c.photo) return c.photo;
+  const ph = getPhoto(c); if (ph) return ph;
   const col = /^#[0-9a-f]{6}$/i.test(c.colorHex) ? c.colorHex : '#8d98a5';
   if (picCache[col]) return picCache[col];
   const svg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 480 360"><defs><radialGradient id="g" cx="50%" cy="40%" r="70%"><stop offset="0" stop-color="#2a323c"/><stop offset="1" stop-color="#0d1014"/></radialGradient></defs><rect width="480" height="360" fill="url(#g)"/><ellipse cx="240" cy="262" rx="170" ry="18" fill="#000" opacity=".5"/><path d="M78 236c0-22 10-34 34-40l52-12 40-38c12-10 26-14 42-14h70c18 0 32 6 44 18l34 34 40 8c22 4 34 18 34 38v12c0 8-6 14-14 14H92c-8 0-14-6-14-14z" fill="${col}"/><path d="M214 152c8-8 18-12 30-12h60c12 0 22 4 30 12l26 30H184z" fill="#0d1116" opacity=".85"/><circle cx="148" cy="252" r="30" fill="#0b0d10"/><circle cx="148" cy="252" r="14" fill="#6b7480"/><circle cx="342" cy="252" r="30" fill="#0b0d10"/><circle cx="342" cy="252" r="14" fill="#6b7480"/></svg>`;
@@ -518,11 +536,33 @@ const catCar = (c, extra) => Object.assign({make:c[0], model:c[1], rarity:c[2], 
 
 /* ================= state ================= */
 const KEY = 'spotrun.v1';
-const fresh = () => ({nick:'', cc:'', xp:0, cars:[], ach:{}, scans:0, km:0, drift:0, cps:0, met:0, days:[], sound:true, seen:0, sel:null});
+const fresh = () => ({nick:'', cc:'', xp:0, cars:[], ach:{}, scans:0, km:0, drift:0, cps:0, met:0, days:[], sound:true, seen:0, sel:null, got:{}, gd:{d:'', k:{}}, h:[], dx:{d:'', xp:0}});
 let S = fresh();
 try { const raw = localStorage.getItem(KEY); if (raw) S = Object.assign(fresh(), JSON.parse(raw)); } catch (e) {}
-let saveT = 0;
-const save = () => { clearTimeout(saveT); saveT = setTimeout(() => { try { localStorage.setItem(KEY, JSON.stringify(S)); } catch (e) { toast('Память браузера забита', 'Старые фото могут не сохраниться', true); } }, 150); };
+const today = () => { const d = new Date(); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; };
+const PHK = id => 'spotrun.ph.' + id, phMem = {};
+function getPhoto(c) { if (c.photo) return c.photo; if (!c.id) return null; if (c.id in phMem) return phMem[c.id]; let v = null; try { v = localStorage.getItem(PHK(c.id)); } catch (e) {} return phMem[c.id] = v; }
+function dropPhoto(id) { phMem[id] = null; try { localStorage.removeItem(PHK(id)); } catch (e) {} }
+function putPhoto(id, data) {
+  phMem[id] = data;
+  for (let k = 0; k < 30; k++) {
+    try { localStorage.setItem(PHK(id), data); return true; } catch (e) {
+      const old = [...S.cars].reverse().find(c => c.id !== id && (() => { try { return localStorage.getItem(PHK(c.id)) !== null; } catch (x) { return false; } })());
+      if (!old) return false; dropPhoto(old.id);
+    }
+  }
+  return false;
+}
+let saveT = 0, quotaWarned = false;
+function saveNow() { clearTimeout(saveT); try { localStorage.setItem(KEY, JSON.stringify(S)); } catch (e) { if (!quotaWarned) { quotaWarned = true; toast('Память браузера забита', 'Освободи место — прогресс может не сохраниться', true); } } }
+const save = () => { clearTimeout(saveT); saveT = setTimeout(saveNow, 150); };
+{
+  let mig = false;
+  if (!S.got || typeof S.got !== 'object') S.got = {};
+  for (const c of S.cars) { if (c.photo) { putPhoto(c.id, c.photo); delete c.photo; mig = true; } const k = (c.make + ' ' + c.model).toLowerCase(); if (!S.got[k]) { S.got[k] = 1; mig = true; } }
+  S.h = Array.isArray(S.h) ? S.h.slice(-300) : [];
+  if (mig) saveNow();
+}
 const guessCC = () => {
   try { const r = (navigator.language || '').split('-')[1]; if (r && COUNTRIES.some(c => c[0] === r.toUpperCase())) return r.toUpperCase(); } catch (e) {}
   try { const tz = Intl.DateTimeFormat().resolvedOptions().timeZone || ''; if (/Moscow|Samara|Yekat|Novosib|Vladiv|Kalinin/.test(tz)) return 'RU'; if (/Kiev|Kyiv/.test(tz)) return 'UA'; if (/Minsk/.test(tz)) return 'BY'; if (/Almaty/.test(tz)) return 'KZ'; } catch (e) {}
@@ -556,10 +596,10 @@ const MED = '<svg class="i" viewBox="0 0 24 24"><circle cx="12" cy="15" r="6"/><
 const tq = []; let tLive = 0;
 function toast(title, sub, bad) {
   if (tq.some(t => t[0] === title)) return;
-  tq.push([title, sub, bad]); pumpToast();
+  tq.push([title, sub, bad, now()]); pumpToast();
 }
 function pumpToast() {
-  while (tLive < 2 && tq.length) { const [a, b, c] = tq.shift(); tLive++; showToast(a, b, c); }
+  while (tLive < 2 && tq.length) { const [a, b, c, t] = tq.shift(); if (now() - t > 5000 && !/^Ачивка|^Уровень/.test(a)) continue; tLive++; showToast(a, b, c); }
 }
 function showToast(title, sub, bad) {
   const el = document.createElement('div');
@@ -573,7 +613,8 @@ function showToast(title, sub, bad) {
 
 /* ================= achievements ================= */
 const uniq = k => new Set(S.cars.map(c => (c[k] || '').toLowerCase())).size;
-const has = f => S.cars.some(f);
+const real = c => !c.manual && !c.screen && !c.gallery;
+const has = f => S.cars.some(c => real(c) && f(c));
 const ACH = [
   {id:'first', t:'Первая кровь', d:'Отсканить первую тачку', p:() => [S.cars.length, 1]},
   {id:'five', t:'Коллекционер', d:'5 машин в гараже', p:() => [S.cars.length, 5]},
@@ -596,11 +637,14 @@ const ACH = [
   {id:'lvl5', t:'Растёшь', d:'Дойти до 5 уровня', p:() => [level(S.xp), 5]},
   {id:'lvl10', t:'Авторитет', d:'Дойти до 10 уровня', p:() => [level(S.xp), 10]}
 ];
-function streak() {
-  const ds = [...new Set(S.days)].sort(); let best = ds.length ? 1 : 0, cur = 1;
-  for (let i = 1; i < ds.length; i++) { const d = (new Date(ds[i]) - new Date(ds[i - 1])) / 864e5; cur = d === 1 ? cur + 1 : 1; best = Math.max(best, cur); }
+function streak(current) {
+  const ds = [...new Set(S.days)].sort(); let best = ds.length ? 1 : 0, cur = ds.length ? 1 : 0;
+  for (let i = 1; i < ds.length; i++) { const d = Math.round((new Date(ds[i]) - new Date(ds[i - 1])) / 864e5); cur = d === 1 ? cur + 1 : 1; best = Math.max(best, cur); }
+  if (current) { const last = ds[ds.length - 1], gap = last ? Math.round((new Date(today()) - new Date(last)) / 864e5) : 9; return gap <= 1 ? cur : 0; }
   return best;
 }
+const BOUNTY = ['BMW', 'Mercedes', 'Audi', 'Toyota', 'Volkswagen', 'Porsche', 'Lexus', 'Kia', 'Hyundai', 'Tesla', 'Nissan', 'Mazda', 'Honda', 'Ford', 'Lada', 'Skoda', 'Volvo', 'Land Rover', 'Subaru', 'Chevrolet', 'Mitsubishi', 'Renault'];
+function bounty() { const t = today(); let h = 7; for (const ch of t) h = (h * 31 + ch.charCodeAt(0)) >>> 0; return BOUNTY[h % BOUNTY.length]; }
 function checkAch() {
   let n = 0;
   for (const a of ACH) {
@@ -618,7 +662,9 @@ function hud() {
   const l = level(S.xp), a = lvlXp(l), b = lvlXp(l + 1), p = (S.xp - a) / (b - a);
   $('#lvlnum').textContent = l;
   $('#lvlring').style.strokeDashoffset = 88 - 88 * p;
-  $('#xpbar span').style.width = (p * 100).toFixed(1) + '%';
+  $('#xpbar span').style.transform = `scaleX(${clamp(p, 0, 1).toFixed(3)})`;
+  const st = streak(true);
+  $('#bounty').innerHTML = `<span>Охота дня: <b>${esc(bounty())}</b> ×2 XP</span>` + (st > 1 ? `<span>Серия: <b>${st} дн.</b></span>` : '');
   const unseen = Object.keys(S.ach).length - (S.seen || 0);
   $('#achbadge').textContent = unseen; $('#achbadge').classList.toggle('hide', unseen <= 0);
   if (level(shownXp) < l) setTimeout(() => toast('Уровень ' + l + '!', 'Ты прокачался, красавчик'), 1500);
@@ -627,27 +673,33 @@ function hud() {
 
 /* ================= ambient background (no camera) ================= */
 const amb = $('#amb'), ax = amb.getContext('2d');
-let ambOn = true, ambRaf = 0, lights = [];
-function ambSize() { const d = Math.min(devicePixelRatio || 1, 2); amb.width = innerWidth * d; amb.height = innerHeight * d; ax.setTransform(d, 0, 0, d, 0, 0); }
+let ambOn = true, ambRaf = 0, ambT = 0, ambBg = null, lights = [];
+const ambActive = () => ambOn && !document.hidden && !$('#map').classList.contains('on') && !$('#rv').classList.contains('on') && !$('#an').classList.contains('on');
+const lightSpr = {};
+function lightSprite(h) { if (lightSpr[h]) return lightSpr[h]; const c = document.createElement('canvas'); c.width = c.height = 96; const x = c.getContext('2d'), rg = x.createRadialGradient(48, 48, 0, 48, 48, 48); rg.addColorStop(0, h + '1)'); rg.addColorStop(1, h + '0)'); x.fillStyle = rg; x.fillRect(0, 0, 96, 96); return lightSpr[h] = c; }
+function ambSize() { const d = Math.min(devicePixelRatio || 1, 1.5); amb.width = innerWidth * d; amb.height = innerHeight * d; ax.setTransform(d, 0, 0, d, 0, 0); ambBg = null; }
 for (let i = 0; i < 26; i++) lights.push({x: Math.random(), y: .25 + Math.random() * .5, r: 8 + Math.random() * 40, s: (Math.random() * .02 + .004) * (Math.random() < .5 ? -1 : 1), h: Math.random() < .5 ? 'rgba(255,190,90,' : Math.random() < .5 ? 'rgba(255,70,60,' : 'rgba(170,210,255,', a: .15 + Math.random() * .35});
 function ambDraw(t) {
   ambRaf = 0;
-  if (!ambOn) return;
+  if (!ambActive()) return;
+  if (t - ambT < 30) { ambKick(); return; }
+  const dtA = Math.min(.1, (t - ambT) / 1000); ambT = t;
   const w = innerWidth, h = innerHeight;
-  const g = ax.createLinearGradient(0, 0, 0, h); g.addColorStop(0, '#0d1424'); g.addColorStop(.55, '#1a2236'); g.addColorStop(1, '#0a0e17');
-  ax.fillStyle = g; ax.fillRect(0, 0, w, h);
+  if (!ambBg) { ambBg = ax.createLinearGradient(0, 0, 0, h); ambBg.addColorStop(0, '#0d1424'); ambBg.addColorStop(.55, '#1a2236'); ambBg.addColorStop(1, '#0a0e17'); }
+  ax.fillStyle = ambBg; ax.fillRect(0, 0, w, h);
   ax.globalCompositeOperation = 'lighter';
   for (const l of lights) {
-    l.x += l.s * .016; if (l.x > 1.1) l.x = -.1; if (l.x < -.1) l.x = 1.1;
-    const x = l.x * w, y = l.y * h + Math.sin(t / 1600 + l.r) * 6, rg = ax.createRadialGradient(x, y, 0, x, y, l.r);
-    rg.addColorStop(0, l.h + l.a + ')'); rg.addColorStop(1, l.h + '0)'); ax.fillStyle = rg; ax.beginPath(); ax.arc(x, y, l.r, 0, 7); ax.fill();
+    l.x += l.s * dtA; if (l.x > 1.1) l.x = -.1; if (l.x < -.1) l.x = 1.1;
+    const x = l.x * w, y = l.y * h + Math.sin(t / 1600 + l.r) * 6;
+    ax.globalAlpha = l.a; ax.drawImage(lightSprite(l.h), x - l.r, y - l.r, l.r * 2, l.r * 2);
   }
+  ax.globalAlpha = 1;
   ax.globalCompositeOperation = 'source-over';
   // road silhouette
   ax.fillStyle = 'rgba(0,0,0,.35)'; ax.beginPath(); ax.moveTo(0, h * .72); ax.lineTo(w, h * .66); ax.lineTo(w, h); ax.lineTo(0, h); ax.fill();
   ambKick();
 }
-function ambKick() { if (!ambRaf && ambOn && !document.hidden) ambRaf = requestAnimationFrame(ambDraw); }
+function ambKick() { if (!ambRaf && ambActive()) ambRaf = requestAnimationFrame(ambDraw); }
 ambSize(); addEventListener('resize', ambSize); ambKick();
 
 /* ================= camera ================= */
@@ -658,6 +710,7 @@ async function startCam() {
   try {
     const st = await navigator.mediaDevices.getUserMedia({video: {facingMode: {ideal: 'environment'}, width: {ideal: 1920}, height: {ideal: 1080}}, audio: false});
     video.srcObject = st; await video.play().catch(() => {});
+    st.getVideoTracks().forEach(tr => tr.onended = () => setLive(false));
     setLive(true);
   } catch (e) { setLive(false); }
 }
@@ -666,11 +719,11 @@ function setLive(v) {
   $('#shootlbl').textContent = v ? 'Зажми и держи' : 'Сфоткать тачку';
   $('#hint').textContent = v ? 'Поймай тачку в рамку целиком' : 'Сфоткай тачку — или выбери фото';
 }
-startCam();
+if (S.nick) startCam();
 
 /* ================= capabilities ================= */
 let sample = null, db = null, room = null, uid = null, sampleImg = false;
-(async () => { try { if (!window.claude) return; sample = await claude.use('sample'); if (sample) { const l = await sample.limits().catch(() => null); sampleImg = !!(l && l.images); } } catch (e) {} })();
+const sampleP = (async () => { try { if (!window.claude) return; sample = await claude.use('sample'); if (sample) { const l = await sample.limits().catch(() => null); sampleImg = !!(l && l.images); } } catch (e) {} })();
 (async () => { try { if (!window.claude) return; const u = await claude.use('user'); if (u) uid = await u.id().catch(() => null); db = await claude.use('db'); if (db) { subBoard(); pushScore(); } else boardFallback(); } catch (e) { boardFallback(); } })();
 (async () => { try { if (!window.claude) return; room = await claude.use('room'); } catch (e) {} })();
 setTimeout(() => { if (!db) boardFallback(); }, 9000);
@@ -701,7 +754,7 @@ shoot.addEventListener('pointerdown', e => {
 });
 shoot.addEventListener('pointerup', () => {
   if (!live) { shoot.classList.remove('down'); if (!busy) $('#file').click(); return; }
-  if (holding) { holding = false; endHold(false); }
+  if (holding) { holding = false; endHold(false); if (now() - holdT0 < 300) { const h = $('#hint'); h.textContent = 'Держи кнопку, не тыкай'; h.classList.remove('nudge'); void h.offsetWidth; h.classList.add('nudge'); vib(30); setTimeout(() => { if (live) h.textContent = 'Поймай тачку в рамку целиком'; }, 1800); } }
 });
 shoot.addEventListener('pointercancel', () => { shoot.classList.remove('down'); if (holding) { holding = false; endHold(false); } });
 shoot.addEventListener('keydown', e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); live ? captureLive() : $('#file').click(); } });
@@ -712,29 +765,39 @@ addEventListener('drop', e => { e.preventDefault(); const f = e.dataTransfer.fil
 function flash() { const f = $('#flash'); f.classList.remove('go'); void f.offsetWidth; f.classList.add('go'); sfx.shot(); vib([18, 30, 18]); }
 function toBlob(cv, q) { return new Promise(r => cv.toBlob(b => r(b), 'image/jpeg', q)); }
 async function captureLive() {
-  if (busy || !video.videoWidth) return;
+  if (busy) return;
+  if (!video.videoWidth) { toast('Камера ещё не проснулась', 'Секунду и попробуй снова', true); return; }
   flash();
-  const cv = document.createElement('canvas'), w = video.videoWidth, h = video.videoHeight, sc = Math.min(1, 1600 / Math.max(w, h));
+  const cv = document.createElement('canvas'), w = video.videoWidth, h = video.videoHeight, sc = Math.min(1, 1024 / Math.max(w, h));
   cv.width = w * sc; cv.height = h * sc; cv.getContext('2d').drawImage(video, 0, 0, cv.width, cv.height);
-  analyze(await toBlob(cv, .88), cv);
+  analyze(await toBlob(cv, .8), cv, {});
 }
 async function fromFile(f) {
   if (busy) return;
   flash();
   try {
-    const bmp = await loadImg(f), sc = Math.min(1, 1600 / Math.max(bmp.width, bmp.height)), cv = document.createElement('canvas');
+    const bmp = await loadImg(f), sc = Math.min(1, 1024 / Math.max(bmp.width, bmp.height)), cv = document.createElement('canvas');
     cv.width = bmp.width * sc; cv.height = bmp.height * sc; cv.getContext('2d').drawImage(bmp, 0, 0, cv.width, cv.height);
-    analyze(await toBlob(cv, .88), cv);
+    analyze(await toBlob(cv, .8), cv, {gallery: !!(f.lastModified && Date.now() - f.lastModified > 15 * 60e3)});
   } catch (e) { toast('Не открыл фото', 'Попробуй другой файл', true); }
 }
 function loadImg(f) {
   return new Promise((res, rej) => { const u = URL.createObjectURL(f), im = new Image(); im.onload = () => { URL.revokeObjectURL(u); res(im); }; im.onerror = rej; im.src = u; });
 }
 function thumb(cv) {
-  const t = document.createElement('canvas'), w = 480, h = 360, s = Math.max(w / cv.width, h / cv.height);
+  const t = document.createElement('canvas'), w = 400, h = 300, s = Math.max(w / cv.width, h / cv.height);
   t.width = w; t.height = h; t.getContext('2d').drawImage(cv, (w - cv.width * s) / 2, (h - cv.height * s) / 2, cv.width * s, cv.height * s);
-  return t.toDataURL('image/jpeg', .72);
+  return t.toDataURL('image/jpeg', .62);
 }
+function ahash(cv) {
+  const t = document.createElement('canvas'); t.width = t.height = 8; const x = t.getContext('2d'); x.drawImage(cv, 0, 0, 8, 8);
+  const d = x.getImageData(0, 0, 8, 8).data, v = []; for (let i = 0; i < 64; i++) v.push(d[i * 4] * .3 + d[i * 4 + 1] * .59 + d[i * 4 + 2] * .11);
+  const m = v.reduce((a, b) => a + b, 0) / 64; let hi = 0, lo = 0;
+  for (let i = 0; i < 32; i++) { if (v[i] > m) hi |= 1 << i; if (v[i + 32] > m) lo |= 1 << i; }
+  return [hi >>> 0, lo >>> 0];
+}
+const pop32 = n => { n = n - ((n >>> 1) & 0x55555555); n = (n & 0x33333333) + ((n >>> 2) & 0x33333333); return (((n + (n >>> 4)) & 0xF0F0F0F) * 0x1010101) >>> 24; };
+const seenPhoto = hs => S.h.some(o => Array.isArray(o) && pop32((o[0] ^ hs[0]) >>> 0) + pop32((o[1] ^ hs[1]) >>> 0) < 6);
 
 const STEPS = ['Ищу кузов в кадре', 'Сверяю фары и решётку', 'Вычисляю поколение', 'Считаю редкость', 'Проверяю, не с экрана ли фото'];
 let anCtl = null, stepT = 0;
@@ -742,7 +805,7 @@ function anShow(src) {
   $('#anImg').src = src; $('#an').classList.add('on'); let i = 0; $('#anStep').textContent = STEPS[0];
   clearInterval(stepT); stepT = setInterval(() => { const p = $('#anStep'); p.style.opacity = 0; setTimeout(() => { i = (i + 1) % STEPS.length; p.textContent = STEPS[i]; p.style.opacity = 1; }, 300); }, 1700);
 }
-function anHide() { clearInterval(stepT); $('#an').classList.remove('on'); busy = false; }
+function anHide() { clearInterval(stepT); $('#an').classList.remove('on'); busy = false; setTimeout(ambKick, 50); }
 $('#anStop').onclick = () => { if (anCtl) anCtl.abort(); anHide(); };
 
 const PROMPT = `Ты — движок распознавания в игре про охоту за машинами (car spotting). На фото должна быть реальная машина.
@@ -757,39 +820,48 @@ const PROMPT = `Ты — движок распознавания в игре п�
 - screen=true, если это фото экрана, постера, игрушки или картинки из интернета, а не живая машина.
 - hp, zero100 (секунды), vmax (км/ч) — типичные для этой версии.`;
 
-async function analyze(blob, cv) {
+async function analyze(blob, cv, meta) {
   busy = true;
-  const src = thumb(cv);
+  const src = thumb(cv), hs = ahash(cv);
+  if (seenPhoto(hs)) { busy = false; toast('Это фото уже было', 'Найди новую тачку, хитрец', true); vib(60); return; }
+  await Promise.race([sampleP, new Promise(r => setTimeout(r, 4000))]);
+  if (!sample || !sampleImg) { busy = false; openPick(src, sample ? 'Это окно не умеет отправлять фото ИИ.' : null, hs); return; }
   anShow(src);
-  if (!sample || !sampleImg) { anHide(); openPick(src, sample ? 'Это окно не умеет отправлять фото ИИ.' : null); return; }
-  anCtl = new AbortController();
+  const ctl = anCtl = new AbortController();
   try {
-    const r = await sample.json(PROMPT, {images: [blob], signal: anCtl.signal, modelTier: 'default', cache: false});
+    const r = await sample.json(PROMPT, {images: [blob], signal: ctl.signal, modelTier: 'default', cache: false});
+    if (ctl.signal.aborted) return;
     anHide();
     if (!r || r.vehicle === false || !r.make) { toast('Тачку не нашёл', (r && r.roast) || 'Наведи на машину целиком и попробуй ещё', true); vib(60); return; }
+    if ((+r.confidence || 0) < .45) { toast('Не уверен, что это', 'Подойди ближе и сними тачку целиком', true); vib(60); return; }
+    S.h.push(hs); S.h = S.h.slice(-300);
+    const mk = String(r.make).toLowerCase(), md = String(r.model || '').toLowerCase();
+    const cat = CAT.find(c => mk.includes(c[0].toLowerCase().split('-')[0]) && md && (md.includes(c[1].toLowerCase()) || c[1].toLowerCase().includes(md)));
+    let rar = clamp(Math.round(+r.rarity || 1), 1, 6); if (cat) rar = Math.min(rar, cat[2] + 1);
     award({
       make: String(r.make).slice(0, 30), model: String(r.model || '').slice(0, 40), years: String(r.years || '').slice(0, 20),
       body: String(r.body || '').slice(0, 20), color: String(r.color || '').slice(0, 30),
       colorHex: /^#[0-9a-f]{6}$/i.test(r.colorHex) ? r.colorHex : '#8d98a5', origin: String(r.origin || '').toUpperCase().slice(0, 2),
       power: ['ice', 'hybrid', 'electric'].includes(r.power) ? r.power : 'ice',
       hp: clamp(+r.hp || 100, 30, 2500), zero100: clamp(+r.zero100 || 10, 1.8, 30), vmax: clamp(+r.vmax || 180, 60, 500),
-      rarity: clamp(Math.round(+r.rarity || 1), 1, 6), conf: clamp(+r.confidence || .7, 0, 1), screen: !!r.screen,
+      rarity: rar, conf: clamp(+r.confidence || .7, 0, 1), screen: !!r.screen, gallery: !!meta.gallery,
       fact: String(r.fact || '').slice(0, 180), photo: src
     });
   } catch (e) {
+    if (ctl.signal.aborted) return;
     anHide();
-    if (e && e.code === 'cancelled') return;
-    if (e && (e.code === 'not_granted' || e.code === 'sampling_disabled' || e.code === 'images_unavailable')) { sample = e.code === 'images_unavailable' ? sample : null; sampleImg = false; openPick(src, 'ИИ не разрешён в этом окне.'); return; }
+    if (e && (e.code === 'cancelled' || e.name === 'AbortError')) return;
+    if (e && (e.code === 'not_granted' || e.code === 'sampling_disabled' || e.code === 'images_unavailable')) { sample = e.code === 'images_unavailable' ? sample : null; sampleImg = false; openPick(src, 'ИИ не разрешён в этом окне.', hs); return; }
     if (e && e.code === 'rate_limited') { toast('ИИ устал', 'Слишком много сканов, подожди минутку', true); return; }
     toast('Не распознал', 'Связь подвела — попробуй ещё раз', true);
   }
 }
 
 /* manual picker fallback */
-let pickPhoto = null;
-function openPick(photo, why) {
-  pickPhoto = photo;
-  $('#pickwhy').textContent = (why ? why + ' ' : 'ИИ-распознавание в этом окне недоступно. ') + 'Выбери модель сам — опыт будет половинный.';
+let pickPhoto = null, pickHash = null;
+function openPick(photo, why, hs) {
+  pickPhoto = photo; pickHash = hs || null;
+  $('#pickwhy').textContent = (why ? why + ' ' : 'ИИ-распознавание в этом окне недоступно. ') + 'Выбери модель сам — без проверки ИИ опыт урезан, а ачивки за редкость не засчитываются.';
   $('#pickq').value = ''; renderPick(''); openSheet('pick');
 }
 function renderPick(q) {
@@ -801,22 +873,33 @@ $('#pickq').addEventListener('input', e => renderPick(e.target.value));
 $('#picklist').addEventListener('click', e => {
   const b = e.target.closest('button'); if (!b) return;
   const [mk, md] = b.dataset.k.split('|'), c = CAT.find(x => x[0] === mk && x[1] === md);
+  if (pickHash) { S.h.push(pickHash); S.h = S.h.slice(-300); pickHash = null; }
   closeSheets(); setTimeout(() => award(catCar(c, {photo: pickPhoto, conf: .5, manual: true, fact: 'Добавлено вручную — без проверки ИИ.'})), 350);
 });
 
 /* ================= award & reveal ================= */
 function award(car) {
-  const key = (car.make + ' ' + car.model).toLowerCase();
-  const dup = S.cars.some(c => (c.make + ' ' + c.model).toLowerCase() === key);
-  let xp = TIERS[car.rarity].xp * (0.7 + 0.3 * (car.conf ?? .8));
-  if (dup) xp *= .25; if (car.screen) xp *= .1; if (car.manual) xp *= .5;
+  const key = (car.make + ' ' + car.model).toLowerCase(), td = today();
+  if (!S.gd || S.gd.d !== td) S.gd = {d: td, k: {}};
+  const todayN = S.gd.k[key] || 0;
+  if (todayN >= 3) { toast('Лимит на модель', 'Эту тачку сегодня ловил уже 3 раза — ищи другую', true); vib(60); return; }
+  const dup = !!S.got[key];
+  let xp = TIERS[car.rarity].xp * (0.7 + 0.3 * (car.conf ?? .8)), why = [];
+  if (dup) { xp *= .25; why.push('повтор ×0.25'); }
+  if (car.screen) { xp *= .1; why.push('с экрана ×0.1'); }
+  if (car.gallery) { xp *= .5; why.push('из галереи ×0.5'); }
+  if (car.manual) { xp = Math.min(xp * .2, 60); why.push('без ИИ'); }
+  const b = bounty().toLowerCase();
+  if (real(car) && !dup && car.make.toLowerCase().includes(b.split(' ')[0])) { xp *= 2; why.push('охота дня ×2'); }
   xp = Math.max(5, Math.round(xp));
   car.id = Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
-  car.t = Date.now(); car.xp = xp; car.dup = dup;
+  car.t = Date.now(); car.xp = xp; car.dup = dup; car.why = why.join(' · ');
+  if (car.photo) { putPhoto(car.id, car.photo); delete car.photo; }
+  S.got[key] = (S.got[key] || 0) + 1; S.gd.k[key] = todayN + 1;
   S.cars.unshift(car); S.xp += xp; S.scans++;
-  const d = new Date(); S.days.push(`${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`); S.days = [...new Set(S.days)].slice(-60);
+  S.days.push(td); S.days = [...new Set(S.days)].slice(-60);
   S.sel = car.id;
-  save(); reveal(car, true);
+  saveNow(); reveal(car, true);
   setTimeout(() => { hud(); checkAch(); pushScore(); }, 1600);
 }
 
@@ -838,28 +921,46 @@ function reveal(c, isNew) {
   rv.style.setProperty('--rc', T.c); card.style.setProperty('--rc', T.c);
   card.className = 'card' + (c.rarity >= 4 ? ' holo' : '');
   card.innerHTML = cardHTML(c);
-  $('#rvTier').textContent = isNew ? (c.rarity >= 5 ? 'ДЖЕКПОТ · ' : '') + T.n : T.n;
-  $('#rvXp').textContent = isNew ? '+' + fmt(c.xp) + ' XP' : '';
+  $('#rvTier').textContent = isNew ? 'ЧТО ЖЕ ТАМ' : T.n;
+  $('#rvXp').innerHTML = isNew ? '+' + fmt(c.xp) + ' XP' + (c.why ? `<small>${esc(c.why)}</small>` : '') : '';
   $('#rvXp').classList.toggle('hide', !isNew);
   $('#rvBtns').innerHTML = isNew
     ? '<button class="btn" data-a="close">В гараж</button><button class="btn pri" data-a="drive">За руль</button>'
     : '<button class="btn dng" data-a="del">Продать</button><button class="btn pri" data-a="drive">За руль</button>';
   rvT = now(); rvc.style.transition = ''; rvc.style.transform = ''; tilt.x = tilt.y = tilt.tx = tilt.ty = 0;
-  rv.classList.remove('on'); void rv.offsetWidth; rv.classList.add('on');
-  setTimeout(() => card.querySelectorAll('.bar i').forEach(i => i.style.width = i.dataset.w + '%'), 500);
-  if (isNew) { setTimeout(() => { burst(T.c, c.rarity); sfx.reveal(c.rarity); vib(c.rarity >= 4 ? [30, 60, 30, 60, 80] : [25]); }, 420); }
+  rv.classList.remove('on', 'open', 'quake'); void rv.offsetWidth; rv.classList.add('on');
+  clearTimeout(flipT); clearTimeout(quakeT);
+  if (!isNew) { rv.classList.add('open'); setTimeout(() => card.querySelectorAll('.bar i').forEach(i => i.style.width = i.dataset.w + '%'), 450); return; }
+  const back = document.createElement('div'); back.className = 'cback';
+  back.innerHTML = '<svg viewBox="0 0 38 38"><rect width="38" height="38" rx="11" fill="#ff8a5c"/><path d="M9 15v-4a2 2 0 0 1 2-2h4M23 9h4a2 2 0 0 1 2 2v4M29 23v4a2 2 0 0 1-2 2h-4M15 29h-4a2 2 0 0 1-2-2v-4" stroke="#2a0f04" stroke-width="2.6" fill="none" stroke-linecap="round"/></svg><small>Тапни, чтобы открыть</small>';
+  card.style.setProperty('--pt', (0.75 - c.rarity * .07).toFixed(2) + 's');
+  card.append(back);
+  back.onclick = e => { e.stopPropagation(); doFlip(); };
+  const wait = 1100 + c.rarity * 260;
+  if (c.rarity >= 5) quakeT = setTimeout(() => { rv.classList.add('quake'); vib([20, 40, 20, 40, 20]); }, wait - 900);
+  flipT = setTimeout(doFlip, wait);
+  function doFlip() {
+    if (!back.isConnected || card.classList.contains('flip')) return;
+    clearTimeout(flipT); clearTimeout(quakeT); rv.classList.remove('quake'); card.classList.add('flip'); vib(15);
+    setTimeout(() => {
+      back.remove(); $('#rvTier').textContent = (c.rarity >= 5 ? 'ДЖЕКПОТ · ' : '') + T.n;
+      burst(T.c, c.rarity); sfx.reveal(c.rarity); vib(c.rarity >= 4 ? [30, 60, 30, 60, 80] : [25]);
+    }, 300);
+    setTimeout(() => { card.classList.remove('flip'); rv.classList.add('open'); card.querySelectorAll('.bar i').forEach(i => i.style.width = i.dataset.w + '%'); }, 640);
+  }
 }
+let flipT = 0, quakeT = 0;
 $('#rvBtns').addEventListener('click', e => {
   const a = e.target.closest('button'); if (!a) return;
   const act = a.dataset.a;
   if (act === 'del') {
-    if (a.dataset.sure) { S.cars = S.cars.filter(c => c !== rvCar); save(); closeReveal(); renderGarage(); pushScore(); toast('Тачка продана', 'Опыт остаётся с тобой'); return; }
+    if (a.dataset.sure) { S.cars = S.cars.filter(c => c !== rvCar); dropPhoto(rvCar.id); save(); closeReveal(); renderGarage(); pushScore(); toast('Тачка продана', 'Опыт остаётся с тобой'); return; }
     a.dataset.sure = 1; a.textContent = 'Точно?'; setTimeout(() => { if (a.isConnected) { a.textContent = 'Продать'; delete a.dataset.sure; } }, 2500); return;
   }
   closeReveal();
   if (act === 'drive') { S.sel = rvCar.id; save(); setTimeout(() => openMap(true), 300); }
 });
-function closeReveal() { $('#rv').classList.remove('on'); }
+function closeReveal() { clearTimeout(flipT); clearTimeout(quakeT); $('#rv').classList.remove('on', 'quake'); setTimeout(ambKick, 50); }
 $('#rv').addEventListener('click', e => { if (e.target.id === 'rv' || e.target.id === 'fx') closeReveal(); });
 // tilt
 let tilt = {x: 0, y: 0, tx: 0, ty: 0}, tiltRaf = 0;
@@ -969,11 +1070,12 @@ function renderMe() {
 }
 const cleanNick = v => String(v || '').replace(/[^\p{L}\p{N}_.-]/gu, '').slice(0, 18);
 $('#pnick').addEventListener('change', e => { const v = cleanNick(e.target.value); if (v) { S.nick = v; save(); hud(); pushScore(); } e.target.value = S.nick; });
-$('#pcc').addEventListener('change', e => { S.cc = e.target.value; save(); pushScore(); renderBoardData(); toast('Страна: ' + cname(S.cc), 'Топ и карта переключены'); });
+$('#pcc').addEventListener('change', e => { S.cc = e.target.value; save(); pushScore(); subCountry(); renderBoardData(); toast('Страна: ' + cname(S.cc), 'Топ и карта переключены'); });
 $('#psound').onclick = () => { S.sound = !S.sound; save(); renderMe(); };
 $('#preset').onclick = e => {
   const b = e.currentTarget;
   if (!b.dataset.sure) { b.dataset.sure = 1; b.textContent = 'Точно стереть всё? Жми ещё раз'; setTimeout(() => { b.textContent = 'Сбросить прогресс'; delete b.dataset.sure; }, 3000); return; }
+  for (const c of S.cars) dropPhoto(c.id);
   const keep = {nick: S.nick, cc: S.cc, sound: S.sound}; S = Object.assign(fresh(), keep); shownXp = 0; save(); hud(); pushScore(); closeSheets(); toast('Прогресс сброшен', 'Начинаем с чистого листа');
 };
 function renderHelp() { $('#tiers').innerHTML = TIERS.slice(1).map(t => `<div><i style="background:${t.c}"></i>${t.n.toLowerCase()} — ${fmt(t.xp)} XP<span>${esc(t.d)}</span></div>`).join(''); }
@@ -987,12 +1089,19 @@ function welcome() {
 $('#wgo').onclick = () => {
   const v = cleanNick($('#wnick').value);
   if (!v) { $('#wnick').style.borderColor = 'var(--hot)'; $('#wnick').focus(); return; }
-  S.nick = v; S.cc = $('#wcc').value; save(); hud(); pushScore(); closeSheets(); audio();
+  S.nick = v; S.cc = $('#wcc').value; save(); hud(); pushScore(); closeSheets(); audio(); startCam();
   toast('Йо, @' + v, 'Первая тачка ждёт тебя на улице');
 };
 
 /* ================= leaderboard ================= */
-let bView = 'cc', players = [], boardLive = false, unsubBoard = null;
+let bView = 'cc', players = [], cplayers = [], boardLive = false, unsubBoard = null, unsubCC = null, subCC = '';
+const rowOf = d => { const x = d.data() || {}, cc = String(x.cc || ''); return {id: d.id, nick: cleanNick(x.nick) || 'игрок', cc: /^[A-Z]{2}$/.test(cc) ? cc : '', xp: clamp(+x.xp || 0, 0, 5e6), cars: clamp(Math.round(+x.cars || 0), 0, 1e5), best: clamp(Math.round(+x.best || 0), 0, 6)}; };
+const sane = p => p.xp <= p.cars * 6000 + 2e5;
+function subCountry() {
+  if (!db || subCC === S.cc) return;
+  if (unsubCC) unsubCC(); subCC = S.cc; cplayers = [];
+  try { unsubCC = db.collection('players').where('cc', '==', S.cc).orderBy('xp', 'desc').limit(100).onSnapshot(snap => { cplayers = snap.docs.map(rowOf).filter(sane); renderBoardData(); }, () => {}); } catch (e) {}
+}
 const DEMO = [
   ['vtec_kicked_in', 'JP', 14230, 61], ['nightrider77', 'RU', 9810, 44], ['lada_sport', 'RU', 6120, 39], ['dubai_spotter', 'AE', 25110, 102],
   ['autobahn_wolf', 'DE', 11840, 58], ['kievhunter', 'UA', 7410, 33], ['la_cars', 'US', 18990, 77], ['minsk_drift', 'BY', 3900, 21],
@@ -1004,16 +1113,17 @@ function subBoard() {
   try {
     unsubBoard = db.collection('players').orderBy('xp', 'desc').limit(200).onSnapshot(snap => {
       clearTimeout(timer); boardLive = true;
-      players = snap.docs.map(d => { const x = d.data() || {}; return {id: d.id, nick: cleanNick(x.nick) || 'игрок', cc: String(x.cc || '').slice(0, 2), xp: +x.xp || 0, cars: +x.cars || 0, best: +x.best || 0}; });
+      players = snap.docs.map(rowOf).filter(sane);
       renderBoardData();
     }, () => { clearTimeout(timer); boardFallback(); });
   } catch (e) { clearTimeout(timer); boardFallback(); }
+  subCountry();
 }
 function boardFallback() { if (boardLive) return; players = DEMO.slice(); renderBoardData(); }
 let pushing = false, pushAgain = false, lastPush = '';
 async function pushScore() {
   if (!db || !uid || !S.nick) return;
-  const body = {nick: S.nick, cc: S.cc, xp: S.xp, cars: S.cars.length, best: S.cars.reduce((m, c) => Math.max(m, c.rarity), 0), lvl: level(S.xp), t: Date.now()};
+  const body = {nick: S.nick, cc: S.cc, xp: S.xp, cars: S.cars.length, best: S.cars.filter(real).reduce((m, c) => Math.max(m, c.rarity), 0), lvl: level(S.xp), t: Date.now()};
   const sig = JSON.stringify([body.nick, body.cc, body.xp, body.cars, body.best]);
   if (sig === lastPush) return;
   if (pushing) { pushAgain = true; return; }
@@ -1023,17 +1133,19 @@ async function pushScore() {
   if (pushAgain) { pushAgain = false; pushScore(); }
 }
 $('#bseg').addEventListener('click', e => { const b = e.target.closest('button'); if (!b) return; bView = b.dataset.v; $$('#bseg button').forEach(x => x.classList.toggle('on', x === b)); renderBoardData(); });
-function renderBoard() { $('#bseg button').textContent = flag(S.cc) + ' ' + cname(S.cc); renderBoardData(); }
+function renderBoard() { subCountry(); $('#bseg button').textContent = flag(S.cc) + ' ' + cname(S.cc); const sc = $('#sh-board .sc'); sc.classList.add('anim'); renderBoardData(); setTimeout(() => sc.classList.remove('anim'), 900); }
 function renderBoardData() {
   if (!$('#sh-board').classList.contains('on') && openId !== 'board') return;
   const me = {id: uid || 'me', nick: S.nick || 'ты', cc: S.cc, xp: S.xp, cars: S.cars.length, me: true};
-  let list = players.filter(p => !(uid && p.id === uid));
+  const src = bView === 'cc' ? (boardLive && subCC === S.cc && cplayers.length ? cplayers : players.filter(p => p.cc === S.cc)) : players;
+  let list = src.filter(p => !(uid && p.id === uid));
   list.push(me);
-  if (bView === 'cc') list = list.filter(p => p.cc === S.cc);
   list.sort((a, b) => b.xp - a.xp);
   const top = list.slice(0, 3), ord = [top[1], top[0], top[2]];
   $('#pod').innerHTML = ord.map((p, i) => p ? `<div style="animation-delay:${i * 80}ms"><em style="color:${[TIERS[1].c, '#ff8a5c', TIERS[5].c][i]}">${[2, 1, 3][i]}</em><b>${esc(p.me ? 'ты' : p.nick)}</b><span>${fmt(p.xp)} XP</span></div>` : '<div style="visibility:hidden"></div>').join('');
-  $('#blist').innerHTML = list.slice(3, 100).map((p, i) => `<div class="row ${p.me ? 'me' : ''}" style="animation-delay:${Math.min(i, 15) * 25}ms"><em>${i + 4}</em><div><b>${flag(p.cc)} ${esc(p.me ? p.nick + ' · ты' : p.nick)}</b><small>${p.cars} машин · ур. ${level(p.xp)}</small></div><strong>${fmt(p.xp)}</strong></div>`).join('');
+  const myIdx = list.findIndex(p => p.me), shown = list.slice(3, 100);
+  if (myIdx >= 100) shown.push(me);
+  $('#blist').innerHTML = shown.map((p, i) => `<div class="row ${p.me ? 'me' : ''}" style="animation-delay:${Math.min(i, 15) * 25}ms"><em>${p.me && myIdx >= 100 ? myIdx + 1 : i + 4}</em><div><b>${flag(p.cc)} ${esc(p.me ? p.nick + ' · ты' : p.nick)}</b><small>${p.cars} машин · ур. ${level(p.xp)}</small></div><strong>${fmt(p.xp)}</strong></div>`).join('');
   const myPos = list.findIndex(p => p.me) + 1;
   $('#bnote').textContent = (boardLive ? `Ты на ${myPos} месте. ` : 'Онлайн-топ недоступен в этом окне — это демо-игроки для примера. ') + (bView === 'cc' ? 'Топ страны: ' + cname(S.cc) + '.' : 'Мировой топ.');
 }
@@ -1067,7 +1179,9 @@ const cellAt = (i, j) => (i < 0 || j < 0 || i >= N || j >= N) ? null : city[j * 
 // sprites
 const spriteCache = {};
 function carSprite(col) {
+  col = '#' + col.slice(1, 7).replace(/([0-9a-f])[0-9a-f]/gi, '$1$1');
   if (spriteCache[col]) return spriteCache[col];
+  if (Object.keys(spriteCache).length > 64) for (const k in spriteCache) delete spriteCache[k];
   const c = document.createElement('canvas'), L = 52, W = 26, p = 8; c.width = (L + p * 2) * 2; c.height = (W + p * 2) * 2;
   const x = c.getContext('2d'); x.scale(2, 2); x.translate(p, p);
   x.fillStyle = 'rgba(0,0,0,.45)'; rr(x, 2, 3, L, W, 8); x.fill();
@@ -1090,8 +1204,9 @@ const keys = {};
 const EL = {spd: $('#spdv'), cpd: $('#cpd'), nitro: $('#pdN'), pick: $('#carpick')};
 addEventListener('keydown', e => { if (!G.on) return; keys[e.code] = true; if (['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Space'].includes(e.code)) e.preventDefault(); if (e.code === 'Escape') closeMap(); });
 addEventListener('keyup', e => { keys[e.code] = false; });
+addEventListener('blur', () => { for (const k in keys) keys[k] = false; G.hbP = G.nP = false; });
 
-function gSize() { const d = Math.min(devicePixelRatio || 1, 2); gc.width = innerWidth * d; gc.height = innerHeight * d; G.dpr = d; mc.width = mc.height = 112 * d; }
+function gSize() { const d = Math.min(devicePixelRatio || 1, G.lowQ ? 1 : 1.5); gc.width = innerWidth * d; gc.height = innerHeight * d; G.dpr = d; mc.width = mc.height = 112 * d; }
 addEventListener('resize', () => { if (G.on) gSize(); });
 
 $('#tomap').onclick = () => { audio(); openMap(false); };
@@ -1100,14 +1215,14 @@ function openMap(direct) {
   closeSheets();
   if (!city || cityCC !== S.cc) { city = buildCity(S.cc); cityCC = S.cc; G.bots = []; }
   $('#mcity').textContent = flag(S.cc) + ' ' + ccity(S.cc);
-  gSize(); $('#map').classList.add('on'); G.on = true;
+  gSize(); $('#map').classList.add('on'); G.on = true; G.startT = now(); G.ft = 16;
   const sel = S.cars.find(c => c.id === S.sel);
   if (direct && sel) startDrive(sel); else showPicker();
   G.last = now(); requestAnimationFrame(loop);
   joinRoom();
 }
 function closeMap() {
-  G.on = false; $('#map').classList.remove('on'); stopEngine();
+  G.on = false; G.joinTok = (G.joinTok || 0) + 1; setTimeout(ambKick, 50); $('#map').classList.remove('on'); stopEngine();
   if (G.roomN) { G.roomN.leave().catch(() => {}); G.roomN = null; }
   G.peers.clear(); save(); checkAch(); pushScore(); hud();
 }
@@ -1182,17 +1297,19 @@ async function joinRoom() {
   $('#monline').textContent = 'в сети: 1';
   if (!room) { $('#monline').textContent = 'соло · ИИ-водители'; return; }
   try {
-    const nm = 'spot-' + S.cc.toLowerCase();
-    G.roomN = await room.join(nm);
-    G.roomN.onPeers(ch => {
+    const nm = 'spot-' + S.cc.toLowerCase(), tok = G.joinTok = (G.joinTok || 0) + 1;
+    const rm = await room.join(nm);
+    if (tok !== G.joinTok || !G.on) { rm.leave().catch(() => {}); return; }
+    G.roomN = rm;
+    rm.onPeers(ch => {
       const live = new Set();
       for (const p of ch.peers) {
         if (p.sameTab || p.kind !== 'viewer') continue;
-        const pr = p.presence || {}; if (typeof pr.x !== 'number' || typeof pr.y !== 'number') continue;
+        const pr = p.presence || {}; if (!Number.isFinite(pr.x) || !Number.isFinite(pr.y)) continue;
         live.add(p.peer);
         let q = G.peers.get(p.peer);
-        if (!q) { q = {x: pr.x, y: pr.y, a: +pr.a || 0}; G.peers.set(p.peer, q); if (!G.metSet.has(p.peer)) { G.metSet.add(p.peer); S.met++; toast('На районе @' + (cleanNick(pr.n) || 'игрок'), 'Живой игрок рядом — гоняйте'); } }
-        q.tx = clamp(pr.x, 0, WORLD); q.ty = clamp(pr.y, 0, WORLD); q.ta = +pr.a || 0; q.vx = +pr.vx || 0; q.vy = +pr.vy || 0; q.n = cleanNick(pr.n) || 'игрок'; q.col = /^#[0-9a-f]{6}$/i.test(pr.c) ? pr.c : '#8d98a5'; q.m = String(pr.m || '').slice(0, 40); q.r = clamp(+pr.r || 1, 1, 6); q.ts = now();
+        if (!q) { q = {x: clamp(pr.x, 0, WORLD), y: clamp(pr.y, 0, WORLD), a: Number.isFinite(pr.a) ? pr.a : 0}; G.peers.set(p.peer, q); if (!G.metSet.has(p.peer)) { G.metSet.add(p.peer); S.met++; if (G.metSet.size <= 3) toast('На районе @' + (cleanNick(pr.n) || 'игрок'), 'Живой игрок рядом — гоняйте'); } }
+        q.tx = clamp(pr.x, 0, WORLD); q.ty = clamp(pr.y, 0, WORLD); q.ta = Number.isFinite(pr.a) ? pr.a : 0; q.vx = clamp(+pr.vx || 0, -1500, 1500); q.vy = clamp(+pr.vy || 0, -1500, 1500); q.n = cleanNick(pr.n) || 'игрок'; q.col = /^#[0-9a-f]{6}$/i.test(pr.c) ? pr.c : '#8d98a5'; q.m = String(pr.m || '').slice(0, 40); q.r = clamp(Math.round(+pr.r) || 1, 1, 6); q.ts = now();
       }
       for (const k of [...G.peers.keys()]) if (!live.has(k)) G.peers.delete(k);
       $('#monline').textContent = 'в сети: ' + (G.peers.size + 1) + ' · ' + cname(S.cc);
@@ -1204,13 +1321,23 @@ async function joinRoom() {
 function angDiff(a, b) { return Math.atan2(Math.sin(a - b), Math.cos(a - b)); }
 function loop(t) {
   if (!G.on) return;
-  const dt = Math.min(.033, (t - G.last) / 1000 || .016); G.last = t;
-  if (G.car && !EL.pick.classList.contains('on')) physics(dt);
-  for (const b of G.bots) stepBot(b, dt);
-  for (const q of G.peers.values()) { q.tx += q.vx * dt; q.ty += q.vy * dt; const k = 1 - Math.exp(-dt * 10); q.x = lerp(q.x, q.tx, k); q.y = lerp(q.y, q.ty, k); q.a += angDiff(q.ta, q.a) * k; }
-  draw(t); drawMini();
   requestAnimationFrame(loop);
+  const dt = Math.min(.033, (t - G.last) / 1000 || .016); G.last = t;
+  try {
+    if (G.car && !EL.pick.classList.contains('on')) physics(dt);
+    for (const b of G.bots) stepBot(b, dt);
+    const k = 1 - Math.exp(-dt * 10), tn = now();
+    for (const q of G.peers.values()) { if (tn - q.ts < 350) { q.tx = clamp(q.tx + q.vx * dt, 0, WORLD); q.ty = clamp(q.ty + q.vy * dt, 0, WORLD); } q.x = lerp(q.x, q.tx, k); q.y = lerp(q.y, q.ty, k); q.a += angDiff(q.ta, q.a) * k; }
+    draw(t, dt); drawMini();
+    if (tn - (G.saveT || 0) > 10000) { G.saveT = tn; save(); }
+    G.ft = lerp(G.ft || 16, dt * 1000, .05);
+    if (!G.lowQ && G.ft > 24 && tn - (G.startT || 0) > 4000) { G.lowQ = true; gSize(); }
+  } catch (e) { if (!G.errShown) { G.errShown = true; console.error(e); } }
 }
+const DRIVE_CAP = 600;
+function driveXp(n) { const td = today(); if (!S.dx || S.dx.d !== td) S.dx = {d: td, xp: 0}; const gx = Math.max(0, Math.min(n, DRIVE_CAP - S.dx.xp)); S.dx.xp += gx; S.xp += gx; return gx; }
+const floats = [];
+function float(x, y, txt) { floats.push({x, y, txt, t: now()}); if (floats.length > 8) floats.shift(); }
 function solidAABB(i, j) { const c = cellAt(i, j); if (!c) return {x: i * CELL, y: j * CELL, w: CELL, h: CELL}; if (c.type !== 'b') return null; return {x: i * CELL + ROAD, y: j * CELL + ROAD, w: CELL - ROAD, h: CELL - ROAD}; }
 function physics(dt) {
   const sp = G.spec; let thr = 0, st = 0;
@@ -1258,18 +1385,19 @@ function physics(dt) {
   const moved = Math.hypot(G.x - ox, G.y - oy); G.kmAcc += moved * .1 / 1000 * 1.6; // arcade km
   if (G.kmAcc > .05) { S.km += G.kmAcc; G.kmAcc = 0; }
   const drifting = Math.abs(vr) > 70 && Math.abs(vf) > 80;
-  if (drifting) { S.drift += dt; G.driftAcc += dt; if (G.driftAcc > 3) { G.driftAcc = 0; S.xp += 3; } }
+  if (drifting) { S.drift += dt; G.driftAcc += dt; if (G.driftAcc > 3) { G.driftAcc = 0; const gx = driveXp(3); if (gx) float(G.x, G.y, '+' + gx + ' дрифт'); } }
   if (drifting || (G.hb && Math.abs(vf) > 60)) {
     const bx = G.x - nfx * 16, by = G.y - nfy * 16;
+    if (!G.lmp || Math.hypot(bx - G.lmp.x, by - G.lmp.y) > 6) { G.lmp = {x: bx, y: by};
     for (const s of [-1, 1]) G.marks.push({x: bx - nfy * 9 * s, y: by + nfx * 9 * s, px: (G.lmx && G.lmx[s]) || null, a: .5});
     G.lmx = {'-1': {x: bx + nfy * 9, y: by - nfx * 9}, '1': {x: bx - nfy * 9, y: by + nfx * 9}};
-    if (G.marks.length > 900) G.marks.splice(0, G.marks.length - 900);
-  } else G.lmx = null;
+    if (G.marks.length > 1200) G.marks = G.marks.slice(-800); }
+  } else { G.lmx = null; G.lmp = null; }
   // checkpoint
   if (G.cp && Math.hypot(G.x - G.cp.x, G.y - G.cp.y) < 70) {
     G.combo = now() - G.comboT < 30000 ? G.combo + 1 : 1; G.comboT = now();
-    const gain = 10 + G.combo * 5; S.xp += gain; S.cps++; sfx.cp(); vib([15, 30, 15]);
-    toast('Чекпоинт +' + gain + ' XP', G.combo > 1 ? 'Комбо x' + G.combo + ' — не тормози' : 'Следующий уже ждёт'); newCp(); hud(); checkAch();
+    const gain = driveXp(10 + Math.min(G.combo, 5) * 5); S.cps++; sfx.cp(); vib([15, 30, 15]);
+    float(G.cp.x, G.cp.y, gain ? '+' + gain + ' XP' + (G.combo > 1 ? ' · x' + Math.min(G.combo, 5) : '') : 'лимит XP на сегодня'); newCp(); hud(); checkAch();
   }
   // HUD
   const kmh = Math.round(Math.abs(vf) * .6);
@@ -1301,14 +1429,15 @@ function drawLabel(x, y, name, sub, rc) {
     g.restore();
   }
 }
-function draw(t) {
+function draw(t, dt) {
+  dt = dt || .016;
   const W = innerWidth, H = innerHeight, d = G.dpr, sp = Math.hypot(G.vx, G.vy), vm = G.spec ? G.spec.vmax : 400;
   const base = Math.min(W, H) / 560;
   const zt = base * (1.25 - clamp(sp / vm, 0, 1) * .5 - (G.boosting ? .08 : 0));
-  G.cam.z = lerp(G.cam.z, zt, .05);
-  G.cam.x = lerp(G.cam.x, G.x + G.vx * .32, .09); G.cam.y = lerp(G.cam.y, G.y + G.vy * .32, .09);
-  shake *= .88;
-  const z = G.cam.z, cx = G.cam.x + (Math.random() - .5) * shake, cy = G.cam.y + (Math.random() - .5) * shake;
+  G.cam.z = lerp(G.cam.z, zt, 1 - Math.exp(-dt * 3));
+  const kc = 1 - Math.exp(-dt * 5.5); G.cam.x = lerp(G.cam.x, G.x + G.vx * .32, kc); G.cam.y = lerp(G.cam.y, G.y + G.vy * .32, kc);
+  shake *= Math.exp(-dt * 8);
+  const z = G.cam.z, cx = G.cam.x + Math.sin(t * .07) * shake, cy = G.cam.y + Math.cos(t * .09) * shake;
   g.setTransform(d, 0, 0, d, 0, 0);
   g.fillStyle = '#161e2c'; g.fillRect(0, 0, W, H);
   g.setTransform(d * z, 0, 0, d * z, d * (W / 2 - cx * z), d * (H / 2 - cy * z));
@@ -1333,8 +1462,9 @@ function draw(t) {
   // intersections: crosswalk-ish
   g.fillStyle = '#222b3a';
   for (let j = j0; j <= j1 + 1; j++) for (let i = i0; i <= i1 + 1; i++) g.fillRect(i * CELL - 2, j * CELL - 2, ROAD + 4, ROAD + 4);
-  g.fillStyle = 'rgba(255,255,255,.08)';
-  for (let j = j0; j <= j1 + 1; j++) for (let i = i0; i <= i1 + 1; i++) for (let k = 0; k < 6; k++) { g.fillRect(i * CELL + 6 + k * 9.5, j * CELL + ROAD + 4, 5, 14); g.fillRect(i * CELL + ROAD + 4, j * CELL + 6 + k * 9.5, 14, 5); }
+  g.fillStyle = 'rgba(255,255,255,.08)'; g.beginPath();
+  for (let j = j0; j <= j1 + 1; j++) for (let i = i0; i <= i1 + 1; i++) for (let k = 0; k < 6; k++) { g.rect(i * CELL + 6 + k * 9.5, j * CELL + ROAD + 4, 5, 14); g.rect(i * CELL + ROAD + 4, j * CELL + 6 + k * 9.5, 14, 5); }
+  g.fill();
   // tire marks
   g.strokeStyle = 'rgba(8,9,11,.55)'; g.lineWidth = 5; g.lineCap = 'round';
   g.beginPath(); for (const m of G.marks) if (m.px) { g.moveTo(m.px.x, m.px.y); g.lineTo(m.x, m.y); } g.stroke();
@@ -1374,6 +1504,9 @@ function draw(t) {
     if (b.win && Wd > 40 && Hd > 40) { g.fillStyle = 'rgba(255,200,150,.22)'; for (let a = 0; a < 3; a++) g.fillRect(rx + 10 + a * (Wd - 28) / 2, ry + 10, 8, 8); }
   }
   for (const L of labels) drawLabel(...L); labels = [];
+  const tn = now();
+  for (let i = floats.length - 1; i >= 0; i--) { const f = floats[i], a = (tn - f.t) / 1400; if (a >= 1) { floats.splice(i, 1); continue; }
+    g.save(); g.globalAlpha = 1 - a * a; g.font = '900 ' + (22 / Math.max(.5, z)).toFixed(0) + 'px Unbounded,system-ui'; g.textAlign = 'center'; g.fillStyle = '#ff8a5c'; g.fillText(f.txt, f.x, f.y - 40 - a * 60 / z); g.restore(); }
   // street lights
   g.globalCompositeOperation = 'lighter';
   for (let j = j0; j <= j1 + 1; j++) for (let i = i0; i <= i1 + 1; i++) if ((i + j) % 2 === 0) g.drawImage(glow, i * CELL - 40, j * CELL - 40, 150, 150);
@@ -1412,7 +1545,8 @@ function drawMini() {
 /* ================= boot ================= */
 hud();
 if (!S.nick) setTimeout(welcome, 700);
-document.addEventListener('visibilitychange', () => { if (document.hidden) { save(); if (G.engine && AC) G.engine.gn.gain.setTargetAtTime(0.0001, AC.currentTime, .05); } });
+addEventListener('pagehide', saveNow);
+document.addEventListener('visibilitychange', () => { ambKick(); if (document.hidden) { saveNow(); if (G.engine && AC) G.engine.gn.gain.setTargetAtTime(0.0001, AC.currentTime, .05); } });
 }
 </script>
 </body>
