@@ -255,7 +255,7 @@ function sellBox(h, v, a, ownCost) {
     <p class="hint">Выше оценки — покупатели ходят реже. Ниже — быстро, но дёшево. Прибыль при этой цене: <b data-o="profit" class="${price - fee - ownCost < 0 ? 'neg' : 'pos'}">${M(price - fee - ownCost)}</b></p>
     <div class="row">
       ${btn('Выставить', 'list', '', 'primary')}
-      ${btn(`Хоумстейджинг ${M(E.round(h.area * 1500 + 20000))}`, 'stage', h.staged ? 'disabled' : '', 'ghost')}
+      ${btn(`Хоумстейджинг ${M(E.stageCost(st, h))}`, 'stage', h.staged ? 'disabled' : '', 'ghost')}
       ${btn(`Слить перекупу ${M(E.round(v * 0.82, 10000))}`, 'quick', '', 'ghost')}
     </div>
   </div>`;
