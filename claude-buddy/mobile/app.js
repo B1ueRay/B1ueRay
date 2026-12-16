@@ -821,6 +821,7 @@ document.addEventListener('visibilitychange', () => {
     markSeen();
     endWait();
     voice.stop(); // в фоне не бубним
+    if (reply && !reply.done) reply.hushed = true; // недоговорённое не догоняем с середины после возврата — дочитаешь в облачке
     // stop() не зовёт onIdle — закрываем договорённый ответ сами (иначе «Ай!» потом воскресит «жду ответа»),
     // и облачко с ним не висит вечно
     if (reply?.done && !state.busy && !reply.ended) {
@@ -1198,7 +1199,10 @@ function pushText(r, t) {
   if (shown) showBubble(shown, { sticky: true });
   // [задержка] первая фраза ответа длинная — кусок до первой запятой/двоеточия/тире в голос сразу (как на компе)
   if (!r.early && !explainer.open) {
-    const c = r.sent.match(/^([^.!?…]{6,80}?[,:;—–])(\s+)([\s\S]*)$/);
+    let c = r.sent.match(/^([^.!?…]{6,80}?[,:;—–])(\s+)([\s\S]*)$/);
+    // «*вздыхает, но…*», «"Привет, мир"», «(кстати, …)» — разрез внутри разорвал бы ремарку/цитату надвое
+    const n = (ch) => (c ? c[1].split(ch).length - 1 : 0);
+    if (n('*') % 2 || n('"') % 2 || n('«') > n('»') || n('(') > n(')')) c = null;
     if (c || /[.!?…]/.test(r.sent)) r.early = true;
     if (c) {
       enqueue(r, c[1]);
@@ -1218,7 +1222,7 @@ function flushSentence(r) {
 }
 function enqueue(r, t) {
   const c = cleanSpeech(t);
-  if (c && !document.hidden) voice.enqueue({ text: c, emotion: r.emotion, r, at: ++enqSeq }); // свернул — текст копится в облачке, голос молчит
+  if (c && !document.hidden && !r.hushed) voice.enqueue({ text: c, emotion: r.emotion, r, at: ++enqSeq }); // свернул — текст копится в облачке, голос молчит
 }
 
 let memEpoch = 0; // растёт при «стереть всё»: инструменты из старого запроса уже ничего не запишут
@@ -1453,6 +1457,12 @@ async function send(text, photo) {
 // детский режим: фильтр не пропустил реплику — в Claude она не уходит, бадди отвечает заготовкой
 const KIDS_TOPIC = { help: 'ребёнку плохо или его обижают', adult: 'взрослая тема', drugs: 'наркотики', harm: 'как навредить', swear: 'грубые слова', phone: 'номер телефона', secret: 'просьба о фото, адресе, встрече или секрете от взрослых', lonely: 'ребёнку одиноко' };
 function kidsBlocked(text, b) {
+  // как send(): «мёртвый» от тычков встаёт — заботливая заготовка не звучит из лежачего
+  endWait();
+  clearTimeout(streak.deadTimer);
+  streak.n = 0;
+  scene.revive();
+  touch();
   if (reply && !reply.done) ctl?.abort();
   reply = null; // события брошенного ответа дальше не показываем
   state.busy = false;

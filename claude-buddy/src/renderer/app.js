@@ -1253,7 +1253,10 @@ function pushText(r, text) {
   // допишется (0,7–0,9 с живого потока), а текст в облачке уже бежит. Кусок до первой запятой/двоеточия/тире — в голос сразу.
   // Один раз на ответ, только самый первый кусок и не при открытой объяснялке (там фразы листают шаги сценки)
   if (!r.early && !r.segs.length && !explainer.open) {
-    const c = r.sent.match(/^([^.!?…]{6,80}?[,:;—–])(\s+)([\s\S]*)$/);
+    let c = r.sent.match(/^([^.!?…]{6,80}?[,:;—–])(\s+)([\s\S]*)$/);
+    // «*вздыхает, но…*», «"Привет, мир"», «(кстати, …)» — разрез внутри разорвал бы ремарку/цитату надвое
+    const n = (ch) => (c ? c[1].split(ch).length - 1 : 0);
+    if (n('*') % 2 || n('"') % 2 || n('«') > n('»') || n('(') > n(')')) c = null;
     if (c || /[.!?…]/.test(r.sent)) r.early = true;
     if (c) {
       enqueueSentence(r, c[1]);
@@ -1776,7 +1779,9 @@ function replyEnded(r) {
 function waitIfAsked(r) {
   if (!r || r !== reply || !r.done || state.pendingHide || explainer.open || cbWait.on) return;
   if (state.away || !state.visible || state.seq || state.hiding || mic.recording || els.input.value.trim()) return;
-  const last = (r.segs.at(-1) || '').trim();
+  let last = (r.segs.at(-1) || '').trim();
+  const prev = (r.segs.at(-2) || '').trim();
+  if (/[,:;—–]$/.test(prev)) last = `${prev} ${last}`; // «Отлично,» + «а ты?» — это один вопрос
   if (last.length >= 6 && /\?[!?…]*["»)]?$/.test(last) && Math.random() < 0.7) waitAnswer({ quiet: true });
 }
 
