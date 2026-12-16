@@ -404,8 +404,8 @@ export class Explainer {
   frame(now) {
     this.raf = 0;
     if (!this.open && !this.closingUntil) return;
-    // всё показано и никто не крутит — хватит 30 кадров (окно оверлея не тормозится браузером в фоне)
-    if (this.manual && !this.drag && now - this.last < 1000 / 30 - 4) {
+    // ровные ~60 к/с: на 120-Гц экране второй WebGL-контекст иначе рисовал бы каждый vsync — вдвое больше работы
+    if (now - this.last < 11) {
       this.raf = requestAnimationFrame((t) => this.frame(t));
       return;
     }

@@ -2370,6 +2370,16 @@ function bubbleIdle() {
   else if (performance.now() - bubbleOffAt > 400) return true;
   return false;
 }
+// [perf] пишем стили, только если число изменилось, а высоту/«обрезку» текста (scrollHeight = принудительный
+// layout) пересчитываем, только когда сменился текст или высота сдвинулась на ступеньку 8px — а не каждый кадр
+const bubbleSet = {};
+function setPx(el, key, prop, v) {
+  const s = `${Math.round(v)}px`;
+  if (bubbleSet[key] === s) return;
+  bubbleSet[key] = s;
+  if (prop[0] === '-') el.style.setProperty(prop, s);
+  else el.style[prop] = s;
+}
 function positionBubble() {
   const h = scene.headScreen();
   const show = h.visible;
@@ -2378,30 +2388,109 @@ function positionBubble() {
   const W = els.canvas.clientWidth;
   const bw = els.bubble.offsetWidth;
   const left = Math.max(12, Math.min(W - bw - 12, h.x - bw / 2));
-  els.bubble.style.left = `${left}px`;
-  els.bubble.style.bottom = `${window.innerHeight - h.y + 8}px`;
+  setPx(els.bubble, 'l', 'left', left);
+  setPx(els.bubble, 'b', 'bottom', window.innerHeight - h.y + 8);
   // с объяснялкой колобок выше — облачко не залезает на кнопки «бла/чат/…» сверху
-  els.bubbleText.style.maxHeight = `${Math.max(60, h.y - (explainer.open ? 112 : 70))}px`;
-  els.bubbleText.classList.toggle('clip', els.bubbleText.scrollHeight > els.bubbleText.clientHeight + 2);
-  els.bubble.style.setProperty('--tail', `${Math.max(18, Math.min(bw - 18, h.x - left))}px`);
-  els.status.style.left = `${Math.max(70, Math.min(window.innerWidth - 70, h.x))}px`; // лёжа голова у края — плашка не вылезает
-  els.status.style.top = `${h.y + 6}px`;
+  const mh = Math.max(60, Math.floor((h.y - (explainer.open ? 112 : 70)) / 8) * 8);
+  const clipKey = `${mh}|${els.bubbleText.textContent.length}|${els.bubble.className}`;
+  if (bubbleSet.clip !== clipKey) {
+    bubbleSet.clip = clipKey;
+    els.bubbleText.style.maxHeight = `${mh}px`;
+    els.bubbleText.classList.toggle('clip', els.bubbleText.scrollHeight > els.bubbleText.clientHeight + 2);
+  }
+  setPx(els.bubble, 't', '--tail', Math.max(18, Math.min(bw - 18, h.x - left)));
+  setPx(els.status, 'sl', 'left', Math.max(70, Math.min(window.innerWidth - 70, h.x))); // лёжа голова у края — плашка не вылезает
+  setPx(els.status, 'st', 'top', h.y + 6);
 }
+// [perf] адаптивное качество: в «живом» режиме средний шаг кадра > 20 мс полторы секунды подряд — pixelRatio
+// ступенькой вниз (2 → 1.5 → 1.25 → 1), стабильно быстро — обратно вверх (после каждого отката ждём вдвое дольше)
+const quality = (() => {
+  const max = Math.min(window.devicePixelRatio || 1, 2);
+  const steps = [max, ...[1.5, 1.25, 1].filter((s) => s < max)];
+  let i = 0;
+  let slow = 0;
+  let fast = 0;
+  let ema = 16.7;
+  let wait = 8000;
+  const apply = () => {
+    slow = fast = 0;
+    ema = 16.7;
+    scene.renderer.setPixelRatio(steps[i]);
+    explainer.renderer?.setPixelRatio(steps[i]);
+  };
+  return {
+    get pr() {
+      return steps[i];
+    },
+    tick(gap, lively) {
+      if (state.sleeping || gap > 120) return; // сон (реже — так задумано) и вкладка в фоне — не судим
+      ema += (gap - ema) * 0.15;
+      if (ema > 20) {
+        slow += gap;
+        fast = 0;
+      } else if (ema < 17.8) {
+        fast += gap;
+        slow = 0;
+      }
+      if (slow > 1500 && i < steps.length - 1) {
+        i += 1;
+        wait *= 2;
+        apply();
+      } else if (fast > wait && i > 0) {
+        i -= 1;
+        apply();
+      }
+    },
+  };
+})();
+// [perf] счётчик кадров для отладки: ?fps=1 в адресе или __buddy.fps() — к/с, худший шаг, JS кадра, pixelRatio
+const fpsMeter = { el: null, n: 0, worst: 0, cpu: 0, from: 0 };
+function fps(on = !fpsMeter.el) {
+  if (!on) {
+    fpsMeter.el?.remove();
+    fpsMeter.el = null;
+    return false;
+  }
+  if (!fpsMeter.el) {
+    const d = document.createElement('div');
+    d.style.cssText = 'position:fixed;left:50%;transform:translateX(-50%);top:calc(4px + env(safe-area-inset-top, 0px));z-index:9;padding:3px 6px;border-radius:6px;background:rgba(0,0,0,.6);color:#8f8;font:600 11px/1.3 ui-monospace,monospace;white-space:pre;pointer-events:none';
+    document.body.append(d);
+    Object.assign(fpsMeter, { el: d, n: 0, worst: 0, cpu: 0, from: performance.now() });
+  }
+  return true;
+}
+function meterTick(now, gap, cpu, lively) {
+  if (!fpsMeter.el) return;
+  fpsMeter.n += 1;
+  fpsMeter.worst = Math.max(fpsMeter.worst, gap);
+  fpsMeter.cpu = Math.max(fpsMeter.cpu, cpu);
+  if (now - fpsMeter.from < 500) return; // текст меняем 2 раза в секунду — сам счётчик не грузит кадр
+  fpsMeter.el.textContent = `${Math.round((fpsMeter.n * 1000) / (now - fpsMeter.from))} к/с ${lively ? 'живой' : 'покой'}\nхудший ${Math.round(fpsMeter.worst)} мс · JS ${fpsMeter.cpu.toFixed(1)} мс · ×${quality.pr}`;
+  Object.assign(fpsMeter, { n: 0, worst: 0, cpu: 0, from: now });
+}
+if (/[?&]fps=1\b/.test(location.search)) fps(true);
 let lastT = 0;
 function loop(now) {
   const dt = lastT ? Math.min(0.1, (now - lastT) / 1000) : 1 / 60;
-  // в простое — 30 к/с, батарейку бережём
-  const lively = scene.lively || voice.active || down || state.busy;
-  if (lively || now - lastT >= (state.sleeping ? 45 : 30)) {
+  // ровные ~60 к/с везде (на 120-Гц экране каждый второй vsync — рисовать каждый было бы двойной работой
+  // и рваным темпом при вращении островка); во сне — пореже, батарейку бережём
+  const lively = Boolean(scene.lively || voice.active || down || state.busy);
+  if (now - lastT >= (state.sleeping ? 45 : 11)) {
+    const gap = now - lastT;
+    const t0 = performance.now();
     lastT = now;
     const lip = voice.update(dt);
     scene.setLip(lip.open, lip.round);
     scene.setActivity({ speaking: voice.speaking, busy: voice.active || state.busy });
-    spinTarget *= down ? 1 : 0.94; // отпустил — островок плавно возвращается
-    spin += (spinTarget - spin) * 0.2;
+    // отпустил — островок плавно возвращается; от dt, а не «за кадр» — при 30/60/120 к/с и пропусках кадров
+    // скорость одна и та же (0.94 и 0.2 за кадр при 60 к/с)
+    spinTarget *= down ? 1 : Math.exp(-dt * 3.7);
+    spin += (spinTarget - spin) * (1 - Math.exp(-dt * 13.4));
     scene.stage.rotation.y = spin;
     scene.frame(dt);
     positionBubble();
+    quality.tick(gap, lively);
+    meterTick(now, gap, performance.now() - t0, lively);
   }
   requestAnimationFrame(loop);
 }
@@ -2433,4 +2522,4 @@ requestAnimationFrame(loop);
   else renderMemList();
 })();
 
-window.__buddy = { scene, voice, say, send, doTrick, state, cb };
+window.__buddy = { scene, voice, say, send, doTrick, state, cb, fps, quality };

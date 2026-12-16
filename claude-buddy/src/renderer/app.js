@@ -2516,24 +2516,31 @@ function positionBubble() {
   const show = h.visible && (state.visible || scene.mode === 'peeking' || scene.mode === 'hanging' || scene.mode === 'descending');
   els.bubble.classList.toggle('hidden', !show);
   if (!show || bubbleIdle()) return;
+  // [perf] сначала все чтения раскладки, потом записи — иначе каждое чтение после записи = лишний синхронный layout
   const bw = els.bubble.offsetWidth;
   const left = Math.max(8, Math.min(window.innerWidth - bw - 8, h.x - bw / 2));
-  els.bubble.style.left = `${left}px`;
-  els.bubble.style.bottom = `${window.innerHeight - h.y + 8}px`;
-  // облачко не уезжает за верх экрана: ограничиваем высоту и показываем хвост текста
   const t = els.bubbleText;
   const lh = parseFloat(getComputedStyle(t).lineHeight) || 20;
   // облачко не залезает на чат-лог сверху
   const top = explainer.open ? explainer.root : els.log.hidden ? null : els.log;
   const logBottom = top ? top.offsetTop + top.offsetHeight + 8 : 0;
+  els.bubble.style.left = `${Math.round(left)}px`;
+  els.bubble.style.bottom = `${Math.round(window.innerHeight - h.y + 8)}px`;
+  // облачко не уезжает за верх экрана: ограничиваем высоту и показываем хвост текста
   const avail = Math.max(40, Math.min(window.innerHeight * 0.46, h.y - 16 - logBottom) - 30);
   // голова качается при речи примерно на строку — берём место по самой высокой точке качания:
   // сжимаемся сразу, а растём медленно (за несколько секунд), чтобы высота облачка не прыгала
   // пока облачко скрыто — подстраиваемся мгновенно; медленный рост — только когда оно на экране
   if (karaoke.availRef == null || avail < karaoke.availRef || !els.bubble.classList.contains('on')) karaoke.availRef = avail;
   else karaoke.availRef += (avail - karaoke.availRef) * 0.004;
-  t.style.maxHeight = `${Math.max(1, Math.floor(karaoke.availRef / lh)) * lh}px`;
-  karaokeScroll(t);
+  // [perf] караоке-прокрутка (scrollHeight/getBoundingClientRect = layout) — только когда сменилась высота, фраза или текст
+  const mh = `${Math.max(1, Math.floor(karaoke.availRef / lh)) * lh}px`;
+  const kk = `${mh}|${karaoke.cur}|${karaoke.top}|${t.textContent.length}|${els.bubble.className}`;
+  if (karaoke.key !== kk) {
+    karaoke.key = kk;
+    t.style.maxHeight = mh;
+    karaokeScroll(t);
+  }
   els.bubble.style.setProperty('--tail', `${Math.max(18, Math.min(bw - 18, h.x - left))}px`);
   els.status.style.left = `${Math.max(70, Math.min(window.innerWidth - 70, h.x))}px`; // лёжа голова у края — плашка не вылезает
   els.status.style.top = `${h.y + 6}px`;
