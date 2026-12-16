@@ -3,7 +3,7 @@
 // аккаунта пользователя (capability `sample`), фото с камеры и память в `db`.
 // Собирается в один HTML скриптом scripts/build-mobile.js.
 
-/* global BuddyScene, Voice, Sfx, KIDS_PROMPT, kidsInput, kidsMask, kidsShown, kidsSoften, kidsWhole, Explainer, EXPLAINER_NAME, EXPLAINER_DESC, EXPLAINER_SCHEMA, EXPLAINER_PROMPT, explainerSpec */
+/* global BuddyScene, Voice, Sfx, IDEA, IDEA_SHRUG, BREAK_IDEA, ideaPool, KIDS_PROMPT, KIDS_NOTICE, kidsPrompt, kidsInput, kidsMask, kidsShown, kidsSoften, kidsWhole, Explainer, EXPLAINER_NAME, EXPLAINER_DESC, EXPLAINER_SCHEMA, EXPLAINER_PROMPT, explainerSpec */
 const $ = (id) => document.getElementById(id);
 const els = {
   canvas: $('scene'), bubble: $('bubble'), bubbleText: $('bubbleText'), status: $('status'),
@@ -567,6 +567,8 @@ setInterval(() => {
   if (idle > 35000 && now > nextChat) {
     nextChat = now + (1.5 + Math.random() * 2) * 60000 * FW_PACE[dayPart()];
     nextFree = Math.max(nextFree, now + 30000);
+    // [затеи] вместо части болтовни — маленькое дело для тебя (детям чаще, взрослым изредка)
+    if (Math.random() < (settings.kids ? IDEA.kidsChance : IDEA.grownChance) && offerIdea(now)) return;
     const line = Math.random() < 0.6 && timeLine();
     if (line) say(...line);
   }
@@ -1135,6 +1137,9 @@ function contextNotes() {
   // [15] не в общий журнал (его вытеснят тычки), и держим до удачного ответа: ответ «да, взяли!» без этого непонятен
   cb.sent = cb.asked && Date.now() - cb.asked.at < 3 * 3600000 ? cb.asked : null;
   if (cb.sent) parts.push(`${Math.max(1, Math.round((Date.now() - cb.sent.at) / 60000))} мин назад ты сам спросил по памяти: «${cb.sent.q}» — если он отвечает, это про это`);
+  // [затеи] так же держим до удачного ответа
+  idea.sent = idea.asked && Date.now() - idea.asked.at < IDEA.holdMs ? idea.asked : null;
+  if (idea.sent) parts.push(`${Math.max(1, Math.round((Date.now() - idea.sent.at) / 60000))} мин назад ты сам предложил затею: «${idea.sent.t}» — если он отвечает, это про неё: подхвати и продолжи`);
   parts.push(...state.events);
   state.events = [];
   state.pokes = 0;
@@ -1400,10 +1405,10 @@ async function send(text, photo) {
   const myCtl = ctl;
   try {
     // схема объяснялки весит ~1 тыс. токенов на КАЖДЫЙ ход (кэша промпта у sample нет) — шлём её, только когда вопрос похож на «почему/как устроено»
-    const wantsExpl = canTools && settings.explainers && (explainer.open || Boolean(photo) || EXPLAIN_RE.test(text || ''));
+    const wantsExpl = canTools && settings.explainers && (explainer.open || Boolean(photo) || EXPLAIN_RE.test(text || '') || Boolean(idea.sent?.show));
     const base = wantsExpl ? `${RULES}\n\n${EXPLAINER_PROMPT}` : RULES;
     // детям строка «мат разрешён» спорила с детскими правилами — убираем её, а не надеемся, что победит KIDS_PROMPT
-    const rules = settings.kids ? `${base.replace(SWEAR_OK, '')}\n\n${KIDS_PROMPT}` : base;
+    const rules = settings.kids ? `${base.replace(SWEAR_OK, '')}\n\n${kidsPrompt()}` : base; // [номера] по локали телефона
     const { text: full } = await sample([{ role: 'user', content: `${rules}\n\n${memoryBlock()}` }, ...trimTurns(turns)], {
       cache: false,
       signal: myCtl.signal,
@@ -1426,6 +1431,7 @@ async function send(text, photo) {
     turns.push({ role: 'assistant', content: full });
     logChat('buddy', cleanBubble(r.shown));
     if (cb.sent && cb.asked === cb.sent) cb.asked = null; // [15] на вопрос ответили — дальше в контекст не тащим
+    if (idea.sent && idea.asked === idea.sent) idea.asked = null; // [затеи] и на затею тоже
     if (!cleanBubble(r.shown)) hideBubble();
     else showBubble(cleanBubble(r.shown), { sticky: voice.active });
   } catch (e) {
@@ -1677,7 +1683,7 @@ setInterval(async () => {
 const cbWait = { on: false, timer: 0, quiet: false };
 const CB_SHRUG = ['ну ладно, потом расскажешь', 'ладно, не горит… потом расскажешь', 'молчишь? значит, секрет. уважаю', 'ок, в другой раз спрошу', 'эх… ну, потом так потом'];
 const CB_OH = ['о!', 'о! слушаю!', 'о-о, рассказывай!', 'ну-ну?'];
-function waitAnswer({ quiet = false } = {}) {
+function waitAnswer({ quiet = false, shrug = settings.kids ? IDEA_SHRUG : CB_SHRUG } = {}) {
   cbWait.on = true;
   cbWait.quiet = quiet;
   scene.setActivity({ hopeful: true });
@@ -1691,8 +1697,8 @@ function waitAnswer({ quiet = false } = {}) {
     endWait();
     if (quiet) return; // ждал на свой вопрос из ответа — молча перестаёт
     if (document.hidden || !state.visible || state.seq || state.busy || voice.active || els.input.value.trim()) return;
-    showBubble(pick(CB_SHRUG), { micro: true });
-    scene.setEmotion('sad', 1.6);
+    showBubble(pick(shrug), { micro: true });
+    scene.setEmotion(shrug === CB_SHRUG ? 'sad' : 'happy', 1.6); // ребёнку и на затею — без грустной рожицы
   }, quiet ? 12000 : 22000);
 }
 // его ответ кончился вопросом — ждёт: голова набок, взгляд на строку ввода, ~12 с, молча
@@ -1730,6 +1736,52 @@ els.input.addEventListener('input', () => {
   scene.setEmotion('happy', 2);
   scene.waveHello(0.8);
 });
+// [затеи] сам предлагает маленькое дело и ждёт ответа: заготовка (без запроса к Claude), подсказка в строке ввода,
+// а в контекст следующего сообщения — «ты сам предложил затею…», чтобы «мячик!» Claude понял и продолжил.
+// forced — затея вне очереди (перерыв): без мешка и без паузы между затеями, но не ночью
+const idea = { asked: null, sent: null, next: performance.now() + IDEA.firstMs, active: 0 };
+function offerIdea(now, forced = null) {
+  if ((!forced && now < idea.next) || state.busy || explainer.open || cbWait.on) return false;
+  const pool = ideaPool({ kids: settings.kids, hour: new Date().getHours(), photo: canImages });
+  const it = forced && pool ? forced : pool?.length ? pick(pool) : null;
+  if (!it) return false;
+  const [t, emo, hint] = it;
+  const f = it[3] || {};
+  idea.next = now + (settings.kids ? IDEA.kidsGapMs : IDEA.grownGapMs);
+  idea.asked = { t, at: Date.now(), show: Boolean(f.show) };
+  say(t, emo, { noNote: true });
+  clearTimeout(bubbleTimer);
+  bubbleTimer = setTimeout(hideBubble, 15000); // дать прочитать и подумать
+  els.input.placeholder = hint || 'Ответь ему — он ждёт';
+  clearTimeout(cb.phTimer);
+  cb.phTimer = setTimeout(() => {
+    if (!els.input.value.trim()) els.input.placeholder = PLACEHOLDER;
+  }, 3 * 60000);
+  if (!f.nowait) waitAnswer({ shrug: IDEA_SHRUG });
+  nextChat = Math.max(nextChat, now + 3 * 60000);
+  nextFree = Math.max(nextFree, now + 4 * 60000);
+  return true;
+}
+// [перерыв] детям: ~45 минут активного общения (трогал его за последние 2 мин) — по-доброму позвать размяться
+setInterval(() => {
+  if (!settings.kids) return void (idea.active = 0);
+  if (document.hidden) return;
+  const now = performance.now();
+  const since = now - state.lastTouch;
+  if (since > IDEA.restMs) idea.active = 0; // отходил 10+ минут — перерыв уже был
+  else if (since < IDEA.activeMs) idea.active += 30000;
+  if (idea.active < IDEA.breakMs || since < 8000) return; // только что тыкал или писал — дадим договорить
+  if (!state.visible || state.seq || state.sleeping || voice.active || !calm()) return;
+  if (offerIdea(now, BREAK_IDEA)) idea.active = 0;
+}, 30000);
+// [18+] плашка при первом включении детского режима: Claude — для взрослых, детский режим — вместе со взрослым
+function kidsNotice() {
+  if (!settings.kids || lsGet('buddy.kidsNotice', false)) return;
+  // на узком экране тост ложится на облачко — ждём, пока он договорит
+  if (!state.visible || state.seq || els.toast.classList.contains('on') || els.bubble.classList.contains('on')) return void setTimeout(kidsNotice, 2000);
+  toast(KIDS_NOTICE, 12000);
+  lsSet('buddy.kidsNotice', true);
+}
 
 // ---------------- ввод ----------------
 let pendingPhoto = null;
@@ -1897,6 +1949,7 @@ function setKids(on) {
   settings.kids = on;
   voice.configure({ kidsMode: on });
   saveSettings();
+  if (on) setTimeout(kidsNotice, 600); // [18+]
   renderSettings();
   turns = []; // правила поменялись — старый разговор (с матом или без) не тащим
   // и ответ, который пишется по старым правилам, до ребёнка не доходит
@@ -2023,6 +2076,7 @@ els.forgetBtn.addEventListener('click', () => {
   // вопрос из памяти и всё, что о нём знает контекст, — тоже стираем
   endWait(); // и ожидание ответа на стёртый вопрос
   cb.asked = cb.sent = null;
+  idea.asked = idea.sent = null;
   clearTimeout(cb.phTimer);
   state.events = [];
   els.input.placeholder = PLACEHOLDER;
@@ -2515,6 +2569,7 @@ requestAnimationFrame(loop);
 // ---------------- старт ----------------
 (async () => {
   setTimeout(() => appear(), 500);
+  setTimeout(kidsNotice, 3000); // [18+] первый запуск в детском режиме
   const claude = window.claude;
   if (!claude?.use) {
     toast('Открой страницу в claude.ai, чтобы со мной поговорить.', 8000);
@@ -2538,4 +2593,4 @@ requestAnimationFrame(loop);
   else renderMemList();
 })();
 
-window.__buddy = { scene, voice, say, send, doTrick, state, cb, fps, quality };
+window.__buddy = { scene, voice, say, send, doTrick, state, cb, fps, quality, idea, offerIdea };

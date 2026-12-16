@@ -4,7 +4,19 @@
 const AnthropicMod = require('@anthropic-ai/sdk');
 const memory = require('./memory');
 // общий с окном и мобилкой модуль (ESM): Node 22 в Electron умеет require() для .mjs
-const { KIDS_PROMPT, kidsMask } = require('../renderer/kids.mjs');
+const { kidsPrompt, kidsMask } = require('../renderer/kids.mjs');
+// [номера] страна для детских экстренных телефонов: язык и регион ОС из Electron, вне Electron — Intl
+function osLocale() {
+  try {
+    const { app } = require('electron');
+    const lang = String(app.getLocale() || '').split('-')[0];
+    const cc = app.getLocaleCountryCode?.() || '';
+    if (lang) return cc ? `${lang}-${cc}` : app.getLocale();
+  } catch {
+    /* не Electron (тесты) */
+  }
+  return Intl.DateTimeFormat().resolvedOptions().locale;
+}
 const { EXPLAINER_NAME, EXPLAINER_DESC, EXPLAINER_SCHEMA, EXPLAINER_PROMPT, explainerSpec } = require('../renderer/explainer-spec.mjs');
 
 const Anthropic = AnthropicMod.default || AnthropicMod;
@@ -227,7 +239,7 @@ class Brain {
         // своя точка кэша: правка памяти не заставляет заново писать инструменты и сам промпт
         { type: 'text', text: `${cfg.kidsMode ? KIDS_SYSTEM_PROMPT : SYSTEM_PROMPT}\n\n${EXPLAINER_PROMPT}`, cache_control: { type: 'ephemeral', ttl: '1h' } },
         // детский режим — отдельным блоком после промпта: его правила главнее и промпта, и памяти ниже
-        ...(cfg.kidsMode ? [{ type: 'text', text: KIDS_PROMPT }] : []),
+        ...(cfg.kidsMode ? [{ type: 'text', text: kidsPrompt(osLocale()) }] : []),
         { type: 'text', text: this.memoryBlock(cfg), cache_control: { type: 'ephemeral', ttl: '1h' } },
       ],
       // авто-кэш последнего блока: старые реплики и скриншоты читаются по цене кэша.

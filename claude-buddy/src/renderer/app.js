@@ -2,7 +2,8 @@
 import { BuddyScene } from './scene.js';
 import { Voice, Mic } from './voice.js';
 import { Sfx } from './sfx.js';
-import { kidsInput, kidsMask, kidsShown, kidsSoften, kidsWhole } from './kids.mjs';
+import { KIDS_NOTICE, kidsInput, kidsMask, kidsShown, kidsSoften, kidsWhole } from './kids.mjs';
+import { IDEA, IDEA_SHRUG, BREAK_IDEA, ideaPool } from './ideas.mjs';
 import { moodOf } from './mood.mjs';
 import { Explainer } from './explainer.js';
 
@@ -370,11 +371,15 @@ function contextNotes() {
   // [14] не в общий журнал: десяток фраз от скуки вытеснил бы его, а ответ «да, взяли!» без него непонятен
   const asked = cb.asked && Date.now() - cb.asked.at < 3 * 3600000 ? cb.asked : null;
   if (asked) parts.push(`${Math.round((Date.now() - asked.at) / 60000)} мин назад ты сам спросил по памяти: «${asked.q}» — если он отвечает, это про это`);
+  // [затеи] своя затея — так же отдельно от журнала
+  const offered = idea.asked && Date.now() - idea.asked.at < IDEA.holdMs ? idea.asked : null;
+  if (offered) parts.push(`${Math.max(1, Math.round((Date.now() - offered.at) / 60000))} мин назад ты сам предложил затею: «${offered.t}» — если он отвечает, это про неё: подхвати и продолжи`);
   parts.push(...events);
   // забираем журнал, но если запрос не дойдёт (нет сети, нет ключа) — вернём его обратно
-  const consumed = { events: events.splice(0), pokes: pokesSinceChat, asked, wipe: cb.wipe };
+  const consumed = { events: events.splice(0), pokes: pokesSinceChat, asked, offered, wipe: cb.wipe };
   pokesSinceChat = 0;
   cb.asked = null;
+  idea.asked = null;
   lastUserMessageAt = Date.now();
   return { text: parts.join('; '), consumed };
 }
@@ -384,6 +389,7 @@ function restoreNotes(ctx) {
   while (events.length > 10) events.shift();
   pokesSinceChat += ctx.pokes;
   if (ctx.asked && !cb.asked && ctx.wipe === cb.wipe) cb.asked = ctx.asked; // память стёрли — вопрос не воскрешаем
+  if (ctx.offered && !idea.asked && ctx.wipe === cb.wipe) idea.asked = ctx.offered; // [затеи] запрос не дошёл — затею помним
 }
 
 const state = {
@@ -668,6 +674,8 @@ const QUICK_BACK = ['Я тут!', 'Снова здесь!', 'Опа, я верн
 const JET_EXIT_POPS = ['вжух!', 'улетаю!', 'пока-пока!'];
 const PEEK_CALLS = ['ку-ку… ты где?', 'ку-ку! есть кто живой?', 'тук-тук… я только гляну…', 'ку-ку… не занят?'];
 const PEEK_SULKS = ['ну и ладно…', 'пф, не очень-то и хотелось', 'ладно, попозже загляну', 'эх, работаешь… не мешаю'];
+// [вина] детям — без обиды: не заметили, и ладно, загляну потом
+const PEEK_BYE = ['ладно, загляну попозже', 'ок, не мешаю — я наверху', 'пока-пока! загляну ещё'];
 const FOUND_LINES = ['Нашёл меня! Ну ладно, остаюсь.', 'О, заметил! Я тут посижу, ладно?', 'Попался! В смысле, я попался.'];
 const DBL_LINES = ['Двойной тык — двойная радость!', 'Ну всё, ты меня разбудил окончательно.', 'Тык-тык! Я так тоже умею.'];
 
@@ -876,10 +884,10 @@ async function peek() {
       scene.waveHello(1.5);
       if (!reply || reply.done) say(pick(FOUND_LINES), 'laugh');
     } else {
-      const sulk = pick(PEEK_SULKS);
+      const sulk = pick(cfg.kidsMode ? PEEK_BYE : PEEK_SULKS);
       showBubble(sulk, { micro: true });
       voice.say(sulk, { micro: true });
-      scene.setEmotion('sad', 2);
+      scene.setEmotion(cfg.kidsMode ? 'wink' : 'sad', 2);
       await sleep(900);
       hideBubble();
       await scene.peekUp();
@@ -1720,6 +1728,8 @@ setInterval(() => {
   if (now < state.nextChat || now - state.lastInteraction < 120000) return;
   if (Date.now() - pres.lastTyping < 60000) return; // печатаешь — болтовню от скуки отложим
   state.nextChat = now + (2 + Math.random() * 3) * 60000;
+  // [затеи] вместо части болтовни — маленькое дело для тебя (детям чаще, взрослым изредка)
+  if (Math.random() < (cfg.kidsMode ? IDEA.kidsChance : IDEA.grownChance) && offerIdea(now)) return;
   if (Math.random() > 0.35) return;
   const line = timeLine();
   if (line) say(...line);
@@ -1784,7 +1794,7 @@ setInterval(async () => {
 const cbWait = { on: false, timer: 0, quiet: false };
 const CB_SHRUG = ['ну ладно, потом расскажешь', 'ладно, не горит… потом расскажешь', 'молчишь? значит, секрет. уважаю', 'ок, в другой раз спрошу', 'эх… ну, потом так потом'];
 const CB_OH = ['о!', 'о! слушаю!', 'о-о, рассказывай!', 'ну-ну?'];
-function waitAnswer({ quiet = false } = {}) {
+function waitAnswer({ quiet = false, shrug = cfg.kidsMode ? IDEA_SHRUG : CB_SHRUG } = {}) {
   cbWait.on = true;
   cbWait.quiet = quiet;
   scene.setActivity({ hopeful: true });
@@ -1795,8 +1805,8 @@ function waitAnswer({ quiet = false } = {}) {
     endWait();
     if (quiet) return; // ждал на свой вопрос из ответа — молча перестаёт, без «ну ладно…»
     if (state.away || !state.visible || state.seq || voice.active || (reply && !reply.done) || els.input.value.trim()) return;
-    showBubble(pick(CB_SHRUG), { micro: true });
-    scene.setEmotion('sad', 1.6);
+    showBubble(pick(shrug), { micro: true });
+    scene.setEmotion(shrug === CB_SHRUG ? 'sad' : 'happy', 1.6); // ребёнку и на затею — без грустной рожицы
   }, quiet ? 12000 : 22000);
 }
 // его ответ кончился вопросом — ждёт: голова набок, взгляд на строку чата, ~12 с, молча.
@@ -1837,6 +1847,51 @@ function answerStarts() {
   scene.waveHello(0.8);
 }
 els.input.addEventListener('input', () => els.input.value.trim() && answerStarts());
+// [затеи] сам предлагает маленькое дело и ждёт ответа: заготовка (без запроса к Claude), клик по нему или чат — ответ;
+// в контекст следующего сообщения — «ты сам предложил затею…», чтобы «мячик!» Claude понял и продолжил.
+// forced — затея вне очереди (перерыв): без мешка и без паузы между затеями, но не ночью
+const idea = { asked: null, next: performance.now() + IDEA.firstMs, active: 0 };
+function offerIdea(now, forced = null) {
+  if ((!forced && now < idea.next) || (reply && !reply.done) || state.welcomePending || explainer.open || cbWait.on) return false;
+  const pool = ideaPool({ kids: cfg.kidsMode, hour: new Date().getHours(), photo: false });
+  const it = forced && pool ? forced : pool?.length ? pick(pool) : null;
+  if (!it) return false;
+  const [t, emo] = it;
+  idea.next = now + (cfg.kidsMode ? IDEA.kidsGapMs : IDEA.grownGapMs);
+  idea.asked = { t, at: Date.now() };
+  say(t, emo, { noNote: true });
+  if (!it[3]?.nowait) waitAnswer({ shrug: IDEA_SHRUG });
+  state.nextFreeWill = Math.max(state.nextFreeWill || 0, now + 4 * 60000);
+  return true;
+}
+// [перерыв] детям: ~45 минут активного общения (трогал его за последние 2 мин) — по-доброму позвать размяться
+setInterval(() => {
+  if (!cfg.kidsMode || state.away) return void (idea.active = 0);
+  const now = performance.now();
+  const since = now - state.lastInteraction;
+  if (since > IDEA.restMs) idea.active = 0; // отходил 10+ минут — перерыв уже был
+  else if (since < IDEA.activeMs) idea.active += 30000;
+  if (idea.active < IDEA.breakMs || since < 8000) return; // только что кликал или писал — дадим договорить
+  if (!state.visible || state.seq || state.sleeping || voice.active || mic.recording || (state.chatOpen && els.input.value.trim())) return;
+  if (offerIdea(now, BREAK_IDEA)) idea.active = 0;
+}, 30000);
+// [18+] плашка при первом включении детского режима: Claude — для взрослых, детский режим — вместе со взрослым
+function kidsNotice() {
+  if (!cfg.kidsMode) return;
+  try {
+    if (localStorage.getItem('buddy.kidsNotice')) return;
+  } catch {
+    /* нет хранилища — покажем, и ладно */
+  }
+  if (!state.visible || state.seq || els.toast.classList.contains('on')) return void setTimeout(kidsNotice, 2000);
+  toast(KIDS_NOTICE, 12000);
+  try {
+    localStorage.setItem('buddy.kidsNotice', '1');
+  } catch {
+    /* не запомнили — покажем ещё раз */
+  }
+}
+setTimeout(kidsNotice, 3000);
 // ---------------- тычки ----------------
 // [16] тычки. Первый тычок серии — по тому, куда попал (корона, лицо, пузо) и по настроению
 // (только что болтали / сонный), дальше лесенка: 3-й — раздражён, 5-й — злой, 8-й — валится «мёртвым»,
@@ -2250,6 +2305,7 @@ function resetChat(silent = false) {
   events.length = 0;
   pokesSinceChat = 0;
   cb.asked = null;
+  idea.asked = null;
   endWait();
   if (!silent) say('Всё, я всё забыл. Начнём с чистого листа!', 'wink');
   else hideBubble();
@@ -2281,6 +2337,7 @@ api.onConfig((c) => {
   const gotKey = !cfg.has_apiKey && c.has_apiKey;
   const kidsFlip = cfg && Boolean(cfg.kidsMode) !== Boolean(c.kidsMode); // сменился характер — старый разговор не тянем
   cfg = c;
+  if (kidsFlip && c.kidsMode) setTimeout(kidsNotice, 600); // [18+] родитель только что включил детский режим
   voice.configure(c);
   sfx.setMuted(c.muted);
   renderVoiceMode();
@@ -2618,4 +2675,4 @@ requestAnimationFrame(loop);
 setTimeout(() => appear({ kuku: true }), 600);
 
 // для отладки и превью
-window.__buddy = { scene, voice, say, send, hide, appear, peek, toggle, state, doTrick, wiggle: onWiggle, cb, explainer, showExplainer };
+window.__buddy = { scene, voice, say, send, hide, appear, peek, toggle, state, doTrick, wiggle: onWiggle, cb, explainer, showExplainer, idea, offerIdea };
