@@ -203,9 +203,9 @@ export class Voice {
   }
 
   // нейроголос сейчас в деле? (без ключа/после отказа/без звука — системный путь, как раньше)
-  wantNeural(text) {
+  wantNeural(text, item) {
     return Boolean(
-      this.cfg.mode === 'tts' && !this.cfg.muted && text && text.length <= 600 && this.cfg.ttsReady && this.neural && performance.now() >= this.neuralOffUntil,
+      (this.cfg.mode === 'tts' || item?.words) && !this.cfg.muted && text && text.length <= 600 && this.cfg.ttsReady && this.neural && performance.now() >= this.neuralOffUntil,
     );
   }
 
@@ -235,7 +235,7 @@ export class Voice {
     for (const it of this.queue) {
       if (n >= 2) break;
       const t = it.text.trim();
-      if (!this.wantNeural(t)) continue;
+      if (!this.wantNeural(t, it)) continue;
       n += 1;
       if (!it.np) it.np = this.prepare(t, it);
     }
@@ -288,7 +288,7 @@ export class Voice {
     this.busy = true;
     this.current = item;
     const text = item.text.trim();
-    const neural = this.wantNeural(text) || Boolean(item.np && this.cfg.mode === 'tts' && !this.cfg.muted);
+    const neural = this.wantNeural(text, item) || Boolean(item.np && (this.cfg.mode === 'tts' || item.words) && !this.cfg.muted);
     // нейроголос: облачко-караоке и сценка объяснялки листаются, когда фраза ЗАЗВУЧАЛА (а не пока грузится)
     if (!neural) this.onSentenceStart?.(item);
     const finish = () => {
@@ -307,7 +307,9 @@ export class Voice {
       }, item.micro ? 60 : pauseAfter(text, item.emotion) * (item.neural ? 0.5 : 1)); // в нейро-звуке уже есть своя тишина по краям
     };
 
-    if (this.cfg.mode === 'babble' && !this.cfg.muted && text) {
+    // мультик (item.words): словами, даже если выбран «бла», — если для языка есть голос; нет — лучше «бла», чем тишина
+    const words = item.words && !this.cfg.muted && (neural || this.pickVoice(text));
+    if (this.cfg.mode === 'babble' && !words && !this.cfg.muted && text) {
       this.babble(item, text, finish);
       return;
     }

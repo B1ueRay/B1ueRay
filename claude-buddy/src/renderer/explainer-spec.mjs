@@ -54,13 +54,15 @@ export const EXPLAINER_SCHEMA = {
       items: {
         type: 'object',
         properties: {
-          text: { type: 'string', description: 'Подпись шага, одно короткое предложение.' },
+          text: { type: 'string', description: 'Подпись шага, одно короткое предложение. В мультике — твоя реплика к сцене вслух, 1–2 коротких предложения.' },
           show: { type: 'array', items: { type: 'string' }, description: 'id видимых объектов; нет — видны все.' },
           focus: { type: 'string', description: 'id объекта, на который смотрит камера.' },
         },
         required: ['text'],
       },
     },
+    cartoon: { type: 'boolean', description: 'Мультик: шаги — сцены, сами идут одна за другой под твой голос, с субтитрами; можно сохранить видео.' },
+    quiz: { type: 'string', description: 'Только для мультика: одна лёгкая загадка по теме, мультик задаст её в конце.' },
   },
   required: ['title', 'objects', 'steps'],
 };
@@ -71,7 +73,10 @@ export const EXPLAINER_PROMPT =
   '3–10 объектов, крупные эмодзи вместо сложных фигур, движение там, где оно и есть суть (орбита, капля падает, росток растёт). ' +
   'Перед вызовом — одна короткая фраза («Смотри!»), потом show_explainer. Рассказ — после того, как окошко показано: ' +
   'шаги переключаются в такт твоим предложениям, сколько шагов — примерно столько коротких фраз. ' +
-  'Подписи шагов не повторяют твою речь слово в слово, а дополняют её (что видно на картинке).';
+  'Подписи шагов не повторяют твою речь слово в слово, а дополняют её (что видно на картинке). ' +
+  'Просят мультик, видео или ролик — сделай мультик: cartoon:true, 3–6 сцен по порядку, как это происходит; text сцены — твоя реплика вслух, ' +
+  '1–2 коротких тёплых предложения; quiz — одна лёгкая загадка по теме. Только эмодзи и фигуры, без реальных людей. ' +
+  'Сцены и загадку мультик озвучит сам — после вызова скажи только 2–4 слова («Ну что, отгадаешь?»).';
 
 const KINDS = new Set(['sphere', 'box', 'cylinder', 'cone', 'torus', 'ring', 'emoji', 'text', 'arrow']);
 const clampN = (v, lo, hi, d) => (typeof v === 'number' && Number.isFinite(v) ? Math.min(hi, Math.max(lo, v)) : d);
@@ -154,5 +159,33 @@ export function explainerSpec(input, mask = (t) => t) {
     steps.push({ text, show: show && show.length ? show : null, focus });
   }
   if (!steps.length) steps.push({ text: title, show: null, focus: '' });
-  return { title, objects: objs, steps };
+  const spec = { title, objects: objs, steps };
+  if (input.cartoon === true) cartoonize(spec, input.quiz, m); // старые спеки — ровно как раньше, без новых полей
+  return spec;
 }
+
+// мультик: вся озвучка (заставка, сцены, загадка, финал) — не дольше минуты; лишние сцены с конца отрезаем.
+// Речь ≈ 14 знаков в секунду плюс пауза между фразами
+export const CARTOON_MAX_SEC = 60;
+export const cartoonSec = (t) => 1.1 + t.length / 14;
+function cartoonize(spec, quiz, m) {
+  spec.cartoon = true;
+  // реплики звучат как есть: теги эмоций, если модель их туда сунула, не читаем вслух
+  for (const s of spec.steps) s.text = s.text.replace(/\[[a-z_ ]{2,20}\]/gi, '').replace(/\s+/g, ' ').trim() || spec.title;
+  const q = m(str(quiz, 140));
+  if (q) spec.quiz = q;
+  let sec = 2 + 2.5 + (q ? cartoonSec(`Загадка! ${q}`) : 0);
+  const keep = [];
+  for (const s of spec.steps) {
+    sec += cartoonSec(s.text);
+    if (keep.length >= 2 && sec > CARTOON_MAX_SEC) break;
+    keep.push(s);
+  }
+  spec.steps = keep;
+}
+
+// tool_result для мультика (комп и телефон): сцены уже стоят в очереди голоса — модель не пересказывает
+export const cartoonResult = (spec) =>
+  `Мультик запущен (сцен: ${spec.steps.length}${spec.quiz ? ', в конце загадка' : ''}); реплики сцен${spec.quiz ? ' и загадку' : ''} ты озвучиваешь автоматически. ` +
+  'Не пересказывай их: скажи только 2–4 слова, они прозвучат после мультика (например «Ну что, отгадаешь?»), и жди ответа ребёнка. ' +
+  'Ответит на загадку — похвали или мягко подскажи. Второй раз окошко не вызывай.';

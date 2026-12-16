@@ -112,12 +112,41 @@ explainer.hold = () => voice.active && Boolean(explainer.r) && explainer.r === r
 // «Смотри!» и открытие окошка попадают в одну миллисекунду
 let enqSeq = 0;
 function explainerOnSentence(item) {
+  if (item?.scene != null) return explainer.cartoonAt(item.scene); // мультик: началась реплика сцены — показываем её сцену
   const r = item?.r;
   if (!explainer.open || explainer.manual || !r || r !== explainer.r) return;
   // «Смотри!», сказанное до окошка, в шаги не считаем — даже если голос дошёл до него уже после открытия
   if ((item.at || 0) <= (explainer.openedAt || 0)) return;
   if (explainer.heard++ > 0 && explainer.step < explainer.spec.steps.length - 1) explainer.go(explainer.step + 1);
 }
+
+// мультик (cartoon:true): реплики сцен — в общую очередь голоса (тот же голос, что у ответов, но словами — words);
+// сцену листает начало реплики (item.scene). restart — пауза/перемотка/запись: прошлую озвучку обрываем
+explainer.narrate = (lines, restart) => {
+  if (restart) voice.stop();
+  const g = voice.gen;
+  lines.forEach((l, k) =>
+    voice.enqueue({
+      text: l.text, emotion: l.emotion, scene: l.scene, words: true, at: ++enqSeq,
+      done: () => (voice.gen !== g ? explainer.cartoonStopped() : k === lines.length - 1 && explainer.cartoonDone()),
+    }),
+  );
+};
+explainer.hush = () => voice.stop();
+// звук в видео: всё, что играет через WebAudio. sfx.master (лепет, звуки) — после общей громкости ≈0,2, поэтому ×3;
+// нейро-голос (если есть) — его шина voice.bus, её создаёт captureStream(). Системный голос в запись не попадает
+explainer.audioTap = () => {
+  voice.captureStream?.();
+  return [[voice.bus, 1], [sfx.ready() && sfx.master, 3]];
+};
+explainer.onVideo = async (v) => {
+  if (!v) return toast('Тут видео не записать — но мультик можно смотреть сколько хочешь!');
+  const res = api.saveVideo ? await api.saveVideo(await v.blob.arrayBuffer(), v.ext, v.name).catch(() => null) : null;
+  if (res?.ok) {
+    pop('сохранил!', 'small');
+    toast('Мультик лежит в папке «Видео» → Claude Buddy', 6000);
+  } else toast('Не получилось сохранить мультик.');
+};
 
 function showExplainer(spec) {
   if (cfg.explainers === false || state.away) return; // экран заблокирован — сценку никто не увидит, а рисовать будет
@@ -2585,12 +2614,15 @@ function positionBubble() {
   const h = scene.headScreen();
   // невысокий экран: окошко объяснялки не опускается ниже, чем нужно облачку над головой (~3 строки)
   if (explainer.open && h.visible) {
-    const eh = `${Math.round(Math.max(270, Math.min(340, window.innerHeight * 0.36, h.y - 140)))}px`;
+    // мультик — окошко повыше: сцена не теряется под субтитрами
+    const big = explainer.cartoon ? 1.25 : 1;
+    const eh = `${Math.round(Math.max(270, Math.min(340 * big, window.innerHeight * 0.36 * big, h.y - 140)))}px`;
     if (explainer.root.style.height !== eh) explainer.root.style.height = eh;
   }
   // совсем мало места (голова у самого окошка) — облачко с ответом поверх окошка, а не под ним
   els.bubble.classList.toggle('over', explainer.open && h.visible && h.y - 140 < 270);
-  const show = h.visible && (state.visible || scene.mode === 'peeking' || scene.mode === 'hanging' || scene.mode === 'descending');
+  // пока идёт мультик, его слова — субтитры в окошке; облачко (там уже «Ну что, отгадаешь?») ждёт конца мультика
+  const show = h.visible && !explainer.cartoon?.playing && (state.visible || scene.mode === 'peeking' || scene.mode === 'hanging' || scene.mode === 'descending');
   els.bubble.classList.toggle('hidden', !show);
   if (!show || bubbleIdle()) return;
   // [perf] сначала все чтения раскладки, потом записи — иначе каждое чтение после записи = лишний синхронный layout

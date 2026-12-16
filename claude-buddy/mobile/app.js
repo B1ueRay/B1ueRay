@@ -3,7 +3,7 @@
 // аккаунта пользователя (capability `sample`), фото с камеры и память в `db`.
 // Собирается в один HTML скриптом scripts/build-mobile.js.
 
-/* global BuddyScene, Voice, Sfx, IDEA, IDEA_SHRUG, BREAK_IDEA, ideaPool, KIDS_PROMPT, KIDS_NOTICE, kidsPrompt, kidsInput, kidsMask, kidsShown, kidsSoften, kidsWhole, Explainer, EXPLAINER_NAME, EXPLAINER_DESC, EXPLAINER_SCHEMA, EXPLAINER_PROMPT, explainerSpec */
+/* global BuddyScene, Voice, Sfx, IDEA, IDEA_SHRUG, BREAK_IDEA, ideaPool, KIDS_PROMPT, KIDS_NOTICE, kidsPrompt, kidsInput, kidsMask, kidsShown, kidsSoften, kidsWhole, Explainer, EXPLAINER_NAME, EXPLAINER_DESC, EXPLAINER_SCHEMA, EXPLAINER_PROMPT, explainerSpec, cartoonResult */
 const $ = (id) => document.getElementById(id);
 const els = {
   canvas: $('scene'), bubble: $('bubble'), bubbleText: $('bubbleText'), status: $('status'),
@@ -1534,6 +1534,7 @@ explainer.hold = () => voice.active && Boolean(explainer.r) && explainer.r === r
 // «Смотри!» и открытие окошка попадают в одну миллисекунду
 let enqSeq = 0;
 function explainerOnSentence(item) {
+  if (item?.scene != null) return explainer.cartoonAt(item.scene); // мультик: началась реплика сцены — показываем её сцену
   const r = item?.r;
   if (!explainer.open || explainer.manual || !r || r !== explainer.r) return;
   // «Смотри!», сказанное до окошка, в шаги не считаем — даже если голос дошёл до него уже после открытия
@@ -1541,11 +1542,59 @@ function explainerOnSentence(item) {
   if (explainer.heard++ > 0 && explainer.step < explainer.spec.steps.length - 1) explainer.go(explainer.step + 1);
 }
 
+// мультик (cartoon:true): реплики сцен — в общую очередь голоса словами (words), сцену листает начало реплики
+explainer.narrate = (lines, restart) => {
+  if (restart) voice.stop();
+  const g = voice.gen;
+  lines.forEach((l, k) =>
+    voice.enqueue({
+      text: l.text, emotion: l.emotion, scene: l.scene, words: true, at: ++enqSeq,
+      done: () => (voice.gen !== g ? explainer.cartoonStopped() : k === lines.length - 1 && explainer.cartoonDone()),
+    }),
+  );
+};
+explainer.hush = () => voice.stop();
+explainer.audioTap = () => {
+  voice.captureStream?.();
+  return [[voice.bus, 1], [sfx.ready() && sfx.master, 3]];
+};
+// файл зрителю: в claude.ai — capability downloads (её надо объявить при публикации: {downloads: true});
+// без неё — «Поделиться» с файлом или ссылка-скачивание, но им нужен свежий тап (вернуть false → кнопка «Забрать видео»)
+let downloads = null;
+explainer.onVideo = async (v, byTap) => {
+  if (!v) return toast('Тут видео не записать — но мультик можно смотреть сколько хочешь!');
+  const filename = `${v.name}.${v.ext}`;
+  try {
+    if (downloads) {
+      await downloads.save({ filename, data: v.blob });
+      toast('Мультик сохранён! 🎬');
+      return true;
+    }
+    if (!byTap) {
+      toast('Мультик записан — нажми «Забрать видео».');
+      return false;
+    }
+    const file = new File([v.blob], filename, { type: v.blob.type });
+    if (navigator.canShare?.({ files: [file] })) {
+      await navigator.share({ files: [file], title: v.name });
+      return true;
+    }
+    const a = Object.assign(document.createElement('a'), { href: URL.createObjectURL(v.blob), download: filename });
+    a.click();
+    setTimeout(() => URL.revokeObjectURL(a.href), 60000);
+    return true;
+  } catch (e) {
+    if (e?.code === 'declined' || e?.name === 'AbortError') return false;
+    toast(e?.code === 'rate_limited' ? 'Секунду — и нажми «Забрать видео» ещё раз.' : 'Не получилось сохранить видео.');
+    return false;
+  }
+};
+
 function layoutExplainer() {
   document.body.classList.toggle('explaining', explainer.open);
   scene.resize();
 }
-const EXPLAIN_RE = /почему|зачем|отчего|откуда|как\s+(?:устро|работа|появ|получа|раст|лета|плава|делают|сделан|выгляд|образ)|объясни|расскажи\s+(?:как|про|о)|что\s+(?:такое|будет|если)|из\s+чего|покажи|нарисуй|сколько|где\s+живут|why|how\s|what\s+is|explain|show\s+me/i;
+const EXPLAIN_RE = /почему|зачем|отчего|откуда|как\s+(?:устро|работа|появ|получа|раст|лета|плава|делают|сделан|выгляд|образ)|объясни|расскажи\s+(?:как|про|о)|что\s+(?:такое|будет|если)|из\s+чего|покажи|нарисуй|мульт|видео|ролик|сколько|где\s+живут|why|how\s|what\s+is|explain|show\s+me/i;
 function explainerTool(r) {
   return {
     name: EXPLAINER_NAME,
@@ -1573,6 +1622,7 @@ function explainerTool(r) {
       sfx.tink?.();
       setStatus(''); // «рисую…» снимаем, как только окошко открылось
       scene.setActivity({ thinking: false });
+      if (spec.cartoon) return cartoonResult(spec);
       return `окошко показано: ${spec.objects.length} объектов, шагов: ${spec.steps.length}. Теперь расскажи по шагам — по короткой фразе на шаг, не повторяя уже сказанное. Второй раз окошко не вызывай.`;
     },
   };
@@ -2452,7 +2502,7 @@ function setPx(el, key, prop, v) {
 }
 function positionBubble() {
   const h = scene.headScreen();
-  const show = h.visible;
+  const show = h.visible && !explainer.cartoon?.playing; // мультик говорит субтитрами в окошке, облачко — после него
   els.bubble.classList.toggle('hidden', !show);
   if (!show || bubbleIdle()) return;
   const W = els.canvas.clientWidth;
@@ -2586,6 +2636,7 @@ requestAnimationFrame(loop);
     els.photoBtn.hidden = true;
     toast('Здесь нет доступа к Claude — я только кривляюсь. Открой меня в claude.ai.', 8000);
   }
+  claude.use('downloads').then((d) => (downloads = d), () => {}); // не ждём: без неё всё работает, просто иначе отдаём файл
   const user = await claude.use('user');
   uid = user ? await user.id().catch(() => null) : null;
   db = uid ? await claude.use('db') : null;

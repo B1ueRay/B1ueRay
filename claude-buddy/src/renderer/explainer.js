@@ -6,6 +6,56 @@ import * as THREE from '../../node_modules/three/build/three.module.js';
 const PALETTE = ['#ff8a5b', '#4fb3ff', '#7ad36b', '#ffd04d', '#c58bff', '#ff6f91', '#46d5c3'];
 const EMOJI_FONT = '"Apple Color Emoji", "Segoe UI Emoji", "Noto Color Emoji", sans-serif';
 const TEXT_FONT = 'system-ui, -apple-system, "Segoe UI", sans-serif';
+// мультик: рожица колобка на сцену; кадр видео 640×360 (16:9), не дольше минуты
+const CARTOON_EMO = ['happy', 'surprised', 'thinking', 'happy', 'love', 'smug'];
+const CARTOON_MAX_SEC = 60;
+const REC_W = 640;
+const REC_H = 360;
+// mp4 (H.264) открывается везде, включая телефоны; нет — webm (Chromium/Electron), vp8 дешевле vp9 для процессора
+const REC_TYPES = ['video/mp4;codecs=avc1,mp4a.40.2', 'video/mp4;codecs=avc1,opus', 'video/webm;codecs=vp8,opus', 'video/webm', 'video/mp4'];
+export const recMime = () => (typeof MediaRecorder === 'undefined' ? '' : REC_TYPES.find((t) => MediaRecorder.isTypeSupported(t)) || '');
+
+// надпись для кадра видео: перенос по словам, до lines строк; full — во весь кадр (заставка, загадка)
+function hudTexture(text, { px = 24, weight = 700, maxW = REC_W - 40, lines = 3, full = false, bg = 'rgba(20, 16, 34, 0.74)' } = {}) {
+  const font = `${weight} ${px}px ${TEXT_FONT}`;
+  const probe = document.createElement('canvas').getContext('2d');
+  probe.font = font;
+  const pad = 14;
+  const rows = [];
+  let cur = '';
+  for (const w of text.split(' ')) {
+    const t = cur ? `${cur} ${w}` : w;
+    if (cur && probe.measureText(t).width > maxW - pad * 2) {
+      rows.push(cur);
+      cur = w;
+    } else cur = t;
+  }
+  if (cur) rows.push(cur);
+  if (rows.length > lines) {
+    rows.length = lines;
+    rows[lines - 1] += '…';
+  }
+  const lh = Math.round(px * 1.28);
+  const w = full ? REC_W : Math.min(maxW, Math.ceil(Math.max(...rows.map((r) => probe.measureText(r).width))) + pad * 2);
+  const h = full ? REC_H : Math.ceil(rows.length * lh + pad * 1.2);
+  const tex = canvasTexture(w, h, (g) => {
+    g.fillStyle = bg;
+    if (full) g.fillRect(0, 0, w, h);
+    else {
+      const r = Math.min(16, h / 2);
+      g.beginPath();
+      g.roundRect ? g.roundRect(0, 0, w, h, r) : g.rect(0, 0, w, h);
+      g.fill();
+    }
+    g.font = font;
+    g.fillStyle = '#fff6ef';
+    g.textAlign = 'center';
+    g.textBaseline = 'middle';
+    const top = h / 2 - ((rows.length - 1) * lh) / 2;
+    rows.forEach((r, i) => g.fillText(r, w / 2, top + i * lh));
+  });
+  return { tex, w, h };
+}
 
 const CSS = `
 .explainer { display: flex; flex-direction: column; overflow: hidden; border-radius: 18px;
@@ -33,6 +83,21 @@ const CSS = `
 .explainer .ex-dots { flex: 1; display: flex; justify-content: center; gap: 6px; }
 .explainer .ex-dots i { width: 7px; height: 7px; border-radius: 50%; background: rgba(255, 255, 255, 0.3); transition: background 0.2s, transform 0.2s; }
 .explainer .ex-dots i.on { background: #ffb38a; transform: scale(1.35); }
+.explainer .ex-play, .explainer .ex-save, .explainer .ex-rec { display: none; }
+.explainer.cartoon .ex-play, .explainer.cartoon .ex-save:not([hidden]) { display: inline-block; }
+.explainer.cartoon .ex-cap { text-align: center; font-size: 16px; text-shadow: 0 1px 2px rgba(0, 0, 0, 0.45); }
+.explainer .ex-card { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 8px;
+  padding: 12px 16px; text-align: center; font-size: 21px; font-weight: 800; background: rgba(20, 16, 34, 0.5); pointer-events: none; animation: capIn 0.3s ease-out; }
+.explainer .ex-card[hidden] { display: none; }
+.explainer .ex-card.end { pointer-events: auto; font-size: 17px; background: rgba(20, 16, 34, 0.62); }
+.explainer .ex-card small { font-size: 13px; font-weight: 600; opacity: 0.85; }
+.explainer .ex-card .row { display: flex; flex-wrap: wrap; justify-content: center; gap: 8px; }
+.explainer .ex-card .row button { height: 36px; padding: 0 14px; background: #ffb38a; color: #2a1a12; }
+.explainer.rec .ex-rec { display: inline; color: #ff7b7b; font-size: 12px; font-weight: 800; animation: recBlink 1s steps(2) infinite; }
+@keyframes recBlink { 50% { opacity: 0.35; } }
+.explainer.rec .ex-cap, .explainer.rec .ex-card { visibility: hidden; }
+.explainer.rec canvas { object-fit: contain; pointer-events: none; }
+.explainer.rec .ex-nav button { opacity: 0.35; pointer-events: none; }
 `;
 
 function injectCss() {
@@ -234,15 +299,25 @@ export class Explainer {
     root.hidden = true;
     root.setAttribute('role', 'dialog');
     root.innerHTML = `
-      <div class="ex-head"><div class="ex-title"></div><button type="button" class="ex-close" aria-label="Закрыть">✕</button></div>
-      <div class="ex-stage"><canvas></canvas></div>
+      <div class="ex-head"><div class="ex-title"></div><span class="ex-rec">● запись</span><button type="button" class="ex-close" aria-label="Закрыть">✕</button></div>
+      <div class="ex-stage"><canvas></canvas><div class="ex-card" hidden></div></div>
       <div class="ex-cap" aria-live="polite"></div>
-      <div class="ex-nav"><button type="button" class="ex-prev" aria-label="Назад">‹</button><div class="ex-dots"></div><button type="button" class="ex-next" aria-label="Дальше">›</button></div>`;
+      <div class="ex-nav"><button type="button" class="ex-prev" aria-label="Назад">‹</button><button type="button" class="ex-play" aria-label="Пауза">❚❚</button><div class="ex-dots"></div><button type="button" class="ex-save" aria-label="Сохранить видео">🎬</button><button type="button" class="ex-next" aria-label="Дальше">›</button></div>`;
     const q = (s) => root.querySelector(s);
-    this.els = { title: q('.ex-title'), stage: q('.ex-stage'), canvas: q('canvas'), cap: q('.ex-cap'), dots: q('.ex-dots'), prev: q('.ex-prev'), next: q('.ex-next') };
+    this.els = { title: q('.ex-title'), stage: q('.ex-stage'), canvas: q('canvas'), cap: q('.ex-cap'), dots: q('.ex-dots'), prev: q('.ex-prev'), next: q('.ex-next'), play: q('.ex-play'), save: q('.ex-save'), card: q('.ex-card') };
     q('.ex-close').addEventListener('click', () => this.close());
-    this.els.prev.addEventListener('click', () => this.go(this.step - 1, true));
-    this.els.next.addEventListener('click', () => this.go(this.step + 1 >= this.spec.steps.length ? 0 : this.step + 1, true));
+    // в мультике стрелки — перемотка по сценам с озвучкой
+    const seek = (i) => (this.cartoon ? this.cartoonSeek(i) : this.go(i, true));
+    this.els.prev.addEventListener('click', () => seek(this.step - 1));
+    this.els.next.addEventListener('click', () => seek(this.step + 1 >= this.spec.steps.length ? 0 : this.step + 1));
+    this.els.play.addEventListener('click', () => this.cartoonToggle());
+    this.els.save.addEventListener('click', () => this.record());
+    this.els.card.addEventListener('click', (e) => {
+      const act = e.target.closest?.('[data-act]')?.dataset.act;
+      if (act === 'again') this.cartoonSeek(0, true);
+      else if (act === 'save') this.record();
+      else if (act === 'take' && this.video) this.takeVideo(true);
+    });
     this.open = false;
     this.renderer = null;
     this.raf = 0;
@@ -293,6 +368,7 @@ export class Explainer {
   show(spec) {
     this.ensureRenderer();
     this.clearWorld();
+    this.cartoonReset();
     this.spec = spec;
     this.byId = new Map();
     spec.objects.forEach((o, i) => {
@@ -303,7 +379,7 @@ export class Explainer {
     this.els.title.textContent = spec.title;
     this.els.dots.innerHTML = spec.steps.map(() => '<i></i>').join('');
     this.els.dots.hidden = spec.steps.length < 2;
-    this.manual = false;
+    this.manual = Boolean(spec.cartoon); // мультик листает его голос (cartoonAt), а не таймер и не фразы ответа; рисуем 30 к/с
     this.userYaw = 0;
     this.pitch = 0.42;
     this.t = 0;
@@ -315,6 +391,7 @@ export class Explainer {
     this.root.hidden = false;
     this.open = true;
     this.go(0, false, true);
+    if (spec.cartoon) this.cartoonStart();
     if (!this.raf) {
       this.last = performance.now();
       this.raf = requestAnimationFrame((t) => this.frame(t));
@@ -337,6 +414,7 @@ export class Explainer {
     for (const [id, g] of this.byId) g.userData.target = !vis || vis.has(id) ? 1 : 0;
     const cap = this.els.cap;
     cap.textContent = st.text;
+    if (this.rec) this.hudSet('sub', st.text);
     cap.classList.remove('swap');
     void cap.offsetWidth;
     cap.classList.add('swap');
@@ -383,6 +461,11 @@ export class Explainer {
     const tall = size.y + size.z * Math.sin(this.pitch) * 0.6;
     const d = Math.max(tall / 2 / tan, wide / 2 / (tan * aspect)) + Math.max(size.x, size.z) * 0.35;
     this.distTo = Math.max(2.2, d * (f ? 0.8 : 1));
+    // кадр видео: снизу субтитры на треть высоты — чуть отъезжаем и поднимаем сцену над ними
+    if (this.rec) {
+      this.distTo *= 1.15;
+      this.centerTo.y -= this.distTo * 0.1;
+    }
     if (snap) {
       this.center.copy(this.centerTo);
       this.dist = this.distTo;
@@ -390,11 +473,13 @@ export class Explainer {
   }
 
   resize() {
-    const { clientWidth: w, clientHeight: h } = this.els.stage;
+    // запись: кадр видео 640×360 при любом окошке (на экране — с полями, object-fit: contain)
+    const [w, h] = this.rec ? [REC_W, REC_H] : [this.els.stage.clientWidth, this.els.stage.clientHeight];
     if (!w || !h) return;
     if (w === this.w && h === this.h) return;
     this.w = w;
     this.h = h;
+    this.renderer.setPixelRatio(this.rec ? 1 : Math.min(2, window.devicePixelRatio || 1));
     this.renderer.setSize(w, h, false);
     this.camera.aspect = w / h;
     this.camera.updateProjectionMatrix();
@@ -405,7 +490,8 @@ export class Explainer {
     this.raf = 0;
     if (!this.open && !this.closingUntil) return;
     // ровные ~60 к/с: на 120-Гц экране второй WebGL-контекст иначе рисовал бы каждый vsync — вдвое больше работы
-    if (now - this.last < 11) {
+    // мультик идёт сам и никто не крутит — 30 к/с хватает (и запись видео 30 к/с): второй WebGL-контекст вдвое дешевле
+    if (now - this.last < (this.cartoon && !this.drag ? 1000 / 30 - 4 : 11)) {
       this.raf = requestAnimationFrame((t) => this.frame(t));
       return;
     }
@@ -436,7 +522,16 @@ export class Explainer {
       this.center.z + Math.cos(this.yaw) * cp * this.dist
     );
     this.camera.lookAt(this.center);
-    this.renderer.render(this.scene, this.camera);
+    if (this.rec) {
+      // кадр видео: сцена на фоне-градиенте + субтитры/заставка поверх, тем же WebGL-контекстом (без второго холста и readPixels)
+      const R = this.renderer;
+      R.autoClear = false;
+      R.clear();
+      R.render(this.scene, this.camera);
+      R.clearDepth();
+      R.render(this.hud, this.hudCam);
+      R.autoClear = true;
+    } else this.renderer.render(this.scene, this.camera);
     this.raf = requestAnimationFrame((t) => this.frame(t));
   }
 
@@ -469,6 +564,286 @@ export class Explainer {
     if (o.spin && o.kind === 'emoji') u.body.material.rotation += o.spin * Math.PI * 2 * dt * 0.25;
   }
 
+  // ---------- мультик: сцены играют сами под голос колобка ----------
+  // Платформа даёт: narrate(lines, restart) — поставить реплики в очередь голоса (каждая с scene), hush() — замолчать,
+  // audioTap() — AudioNode(ы) для звука в видео, onVideo(video, byTap) — отдать файл (false — нужен тап по «Забрать видео»).
+  // Обратно платформа зовёт cartoonAt(scene) на старте реплики, cartoonDone() после последней, cartoonStopped() если голос оборвали.
+  cartoonReset() {
+    this.recFinish(false);
+    clearTimeout(this.cardTimer);
+    this.cartoon = null;
+    this.video = null;
+    this.root.classList.remove('cartoon');
+    this.els.card.hidden = true;
+  }
+
+  cartoonStart() {
+    this.cartoon = { playing: false, ended: false, paused: false };
+    this.root.classList.add('cartoon');
+    this.els.save.hidden = !recMime() || !this.els.canvas.captureStream;
+    this.showCard(`🎬 ${this.spec.title}`, 1800);
+    this.cartoonPlay(0, false); // «Смотри!» перед окошком не обрываем — сцены встают в очередь за ним
+  }
+
+  cartoonLines(from) {
+    const lines = this.spec.steps.slice(from).map((s, k) => ({ text: s.text, scene: from + k, emotion: CARTOON_EMO[(from + k) % CARTOON_EMO.length] }));
+    if (this.spec.quiz) lines.push({ text: `Загадка! ${this.spec.quiz}`, scene: 'quiz', emotion: 'wink' });
+    return lines;
+  }
+
+  cartoonPlay(from, restart) {
+    const c = this.cartoon;
+    if (!c || !this.narrate) return;
+    this.narrate(this.cartoonLines(from), restart);
+    Object.assign(c, { playing: true, ended: false, paused: false });
+    this.els.play.textContent = '❚❚';
+    this.els.play.setAttribute('aria-label', 'Пауза');
+  }
+
+  cartoonAt(i) {
+    if (!this.open || !this.cartoon) return;
+    if (i !== 'quiz') {
+      if (i !== this.step) this.go(i);
+      return;
+    }
+    const text = `❓ ${this.spec.quiz}`;
+    this.els.cap.textContent = text;
+    if (this.rec) this.hudSet('sub', text);
+  }
+
+  cartoonDone() {
+    const c = this.cartoon;
+    if (!c || !this.open) return;
+    Object.assign(c, { playing: false, ended: true });
+    this.els.play.textContent = '↻';
+    this.els.play.setAttribute('aria-label', 'Ещё раз');
+    this.endCard();
+    if (this.rec) this.rec.end = setTimeout(() => this.recFinish(true), 2500); // финальная карточка — 2,5 с в кадре
+  }
+
+  cartoonStopped() {
+    const c = this.cartoon;
+    if (!c?.playing) return;
+    c.playing = false;
+    this.els.play.textContent = '▶';
+    this.els.play.setAttribute('aria-label', 'Смотреть дальше');
+    if (this.rec) this.recFinish(false); // запись с дыркой не отдаём
+  }
+
+  cartoonToggle() {
+    const c = this.cartoon;
+    if (!c || this.rec) return;
+    if (c.playing) {
+      this.hush?.();
+      this.cartoonStopped();
+      c.paused = true;
+    } else this.cartoonSeek(c.ended ? 0 : this.step, true);
+  }
+
+  cartoonSeek(i, play = !this.cartoon?.paused) {
+    if (!this.cartoon || this.rec) return;
+    i = Math.max(0, Math.min(this.spec.steps.length - 1, i));
+    this.showCard('');
+    this.go(i, true);
+    if (play) this.cartoonPlay(i, true);
+  }
+
+  showCard(text, ms = 0) {
+    const card = this.els.card;
+    clearTimeout(this.cardTimer);
+    card.classList.remove('end');
+    card.hidden = !text;
+    card.textContent = text;
+    if (this.rec) this.hudSet('card', text);
+    if (text && ms) this.cardTimer = setTimeout(() => this.showCard(''), ms);
+  }
+
+  endCard() {
+    const q = this.spec.quiz;
+    this.showCard(q ? `❓ ${q}` : 'Конец! 🎬');
+    const card = this.els.card;
+    card.classList.add('end');
+    const hint = document.createElement('small');
+    hint.textContent = q ? 'Скажи мне ответ — я жду!' : 'Понравилось?';
+    const row = document.createElement('div');
+    row.className = 'row';
+    const btn = (act, label) => {
+      const b = document.createElement('button');
+      b.type = 'button';
+      b.dataset.act = act;
+      b.textContent = label;
+      row.append(b);
+    };
+    btn('again', '↻ Ещё раз');
+    if (!this.els.save.hidden) btn(this.video?.pending ? 'take' : 'save', this.video?.pending ? '📥 Забрать видео' : '🎬 Сохранить видео');
+    card.append(hint, row);
+    if (this.rec) {
+      this.hudSet('sub', ''); // загадка уже крупно на карточке
+      this.hudSet('card', q ? `❓ ${q}` : 'Конец!');
+    }
+  }
+
+  // «Сохранить видео»: проигрываем мультик заново с начала и пишем кадр окошка (30 к/с) + звук WebAudio
+  record() {
+    const c = this.cartoon;
+    const mime = recMime();
+    if (!c || this.rec || !this.open || !this.narrate) return;
+    const cv = this.els.canvas;
+    if (!mime || !cv.captureStream) return this.onVideo?.(null);
+    this.video = null;
+    this.go(0, true);
+    this.cartoonPlay(0, true);
+    const video = cv.captureStream(30);
+    const audio = this.recAudio();
+    const tracks = [...video.getVideoTracks(), ...(audio ? audio.dest.stream.getAudioTracks() : [])];
+    let mr;
+    try {
+      mr = new MediaRecorder(new MediaStream(tracks), { mimeType: mime, videoBitsPerSecond: 1500000 });
+    } catch {
+      video.getTracks().forEach((t) => t.stop());
+      audio?.off();
+      return this.onVideo?.(null);
+    }
+    const chunks = [];
+    mr.ondataavailable = (e) => e.data?.size && chunks.push(e.data);
+    // предохранитель: даже если голос завис, дольше минуты не пишем
+    this.rec = { mr, chunks, video, audio, mime, t0: performance.now(), cap: setTimeout(() => this.recFinish(true), (CARTOON_MAX_SEC + 3) * 1000) };
+    this.root.classList.add('rec');
+    this.hudOn();
+    this.w = 0; // resize() переключит холст на кадр 640×360
+    this.showCard(`🎬 ${this.spec.title}`, 1800);
+    mr.start(1000);
+  }
+
+  // звук в видео: узлы WebAudio от платформы — [узел, усиление] (лепет и звуки — sfx.master, нейро-голос — его шина;
+  // узел из другого AudioContext тоже годится — сведём через поток). Системный speechSynthesis сюда не попадает никак
+  recAudio() {
+    try {
+      const taps = [].concat(this.audioTap?.() || []).map((x) => (Array.isArray(x) ? x : [x, 1])).filter((x) => x[0]);
+      if (!taps.length) return null;
+      const ctx = taps[0][0].context;
+      const dest = ctx.createMediaStreamDestination();
+      const undo = [];
+      for (const [n, gain] of taps) {
+        const g = ctx.createGain();
+        g.gain.value = gain;
+        g.connect(dest);
+        if (n.context === ctx) {
+          n.connect(g);
+          undo.push(() => n.disconnect(g), () => g.disconnect());
+        } else {
+          const d = n.context.createMediaStreamDestination();
+          n.connect(d);
+          const src = ctx.createMediaStreamSource(d.stream);
+          src.connect(g);
+          undo.push(() => n.disconnect(d), () => src.disconnect(), () => g.disconnect());
+        }
+      }
+      return {
+        dest,
+        off: () => {
+          for (const f of undo) {
+            try {
+              f();
+            } catch {
+              /* узел уже отключён */
+            }
+          }
+        },
+      };
+    } catch {
+      return null; // звука нет — видео всё равно пишем, с субтитрами
+    }
+  }
+
+  recFinish(keep) {
+    const r = this.rec;
+    if (!r) return;
+    this.rec = null;
+    clearTimeout(r.cap);
+    clearTimeout(r.end);
+    this.root.classList.remove('rec');
+    this.hudOff();
+    this.w = 0; // вернуть холсту размер окошка
+    const done = () => {
+      r.video.getTracks().forEach((t) => t.stop());
+      r.audio?.off();
+      if (!keep || !r.chunks.length) return;
+      const type = r.mime.split(';')[0];
+      const name = (this.spec?.title || 'Мультик').replace(/[\\/:*?"<>|]/g, ' ').trim() || 'Мультик';
+      this.video = { blob: new Blob(r.chunks, { type }), name, ext: type === 'video/mp4' ? 'mp4' : 'webm', sec: (performance.now() - r.t0) / 1000 };
+      this.takeVideo(false);
+    };
+    if (r.mr.state === 'inactive') done();
+    else {
+      r.mr.onstop = done;
+      r.mr.stop();
+    }
+  }
+
+  async takeVideo(byTap) {
+    const v = this.video;
+    if (!v) return;
+    let ok = true;
+    try {
+      ok = (await this.onVideo?.(v, byTap)) !== false;
+    } catch {
+      ok = false;
+    }
+    v.pending = !ok;
+    if (this.open && this.cartoon?.ended && this.video === v) this.endCard();
+  }
+
+  // надписи кадра видео: отдельная орто-сцена; текстуры пересоздаются только при смене текста (раз в сцену), не каждый кадр
+  hudOn() {
+    if (!this.hud) {
+      this.hud = new THREE.Scene();
+      this.hudCam = new THREE.OrthographicCamera(0, REC_W, REC_H, 0, -1, 1);
+      this.hudItems = {};
+      this.bgTex = canvasTexture(4, 256, (g, w, h) => {
+        const grd = g.createLinearGradient(0, 0, 0, h);
+        grd.addColorStop(0, '#1b2140');
+        grd.addColorStop(1, '#342648');
+        g.fillStyle = grd;
+        g.fillRect(0, 0, w, h);
+      });
+    }
+    this.scene.background = this.bgTex; // в видео нет прозрачности — фон как у окошка
+    this.hudSet('title', `🎬 ${this.spec.title}`);
+    this.hudSet('sub', this.els.cap.textContent);
+  }
+
+  hudOff() {
+    if (!this.hud) return;
+    this.scene.background = null;
+    for (const k of Object.keys(this.hudItems)) this.hudSet(k, '');
+  }
+
+  hudSet(key, text) {
+    const old = this.hudItems?.[key];
+    if (old) {
+      this.hud.remove(old);
+      old.geometry.dispose();
+      old.material.map.dispose();
+      old.material.dispose();
+      delete this.hudItems[key];
+    }
+    if (!text || !this.hud) return;
+    const o =
+      key === 'card'
+        ? hudTexture(text, { px: 34, weight: 800, maxW: REC_W - 80, lines: 4, full: true, bg: 'rgba(20, 16, 34, 0.55)' })
+        : key === 'title'
+          ? hudTexture(text, { px: 18, lines: 1, maxW: REC_W - 24 })
+          : hudTexture(text, { px: 24, weight: 700, lines: 3 });
+    const mesh = new THREE.Mesh(new THREE.PlaneGeometry(o.w, o.h), new THREE.MeshBasicMaterial({ map: o.tex, transparent: true, depthTest: false, depthWrite: false }));
+    if (key === 'card') mesh.position.set(REC_W / 2, REC_H / 2, 0);
+    else if (key === 'title') mesh.position.set(12 + o.w / 2, REC_H - 12 - o.h / 2, 0);
+    else mesh.position.set(REC_W / 2, 14 + o.h / 2, 0);
+    mesh.renderOrder = key === 'card' ? 2 : 1;
+    this.hud.add(mesh);
+    this.hudItems[key] = mesh;
+  }
+
   clearWorld() {
     if (!this.world) return;
     for (const c of [...this.world.children]) {
@@ -479,6 +854,8 @@ export class Explainer {
 
   close() {
     if (!this.open) return;
+    if (this.cartoon?.playing) this.hush?.(); // закрыли мультик — его голос тоже замолкает
+    this.recFinish(false);
     this.open = false;
     this.root.classList.add('closing');
     this.closingUntil = performance.now() + 240;

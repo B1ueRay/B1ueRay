@@ -425,6 +425,24 @@ function setupIpc() {
     if (trusted(e)) tts.cancelAll();
   });
 
+  // мультик → файл: сразу в «Видео/Claude Buddy» (диалог сохранения у оверлея поверх всех окон легко прячется под ним)
+  ipcMain.handle('video:save', async (e, buf, ext, name) => {
+    if (!trusted(e, 'index.html')) return { ok: false, message: 'denied' };
+    try {
+      const data = Buffer.from(buf);
+      if (!data.length || data.length > 200 * 1024 * 1024) return { ok: false, message: 'size' };
+      const base = String(name || '').replace(/[\\/:*?"<>|\u0000-\u001f]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 60) || 'Мультик';
+      const dir = path.join(app.getPath('videos'), 'Claude Buddy');
+      await require('fs').promises.mkdir(dir, { recursive: true });
+      const stamp = new Date().toISOString().slice(0, 16).replace(/[:T]/g, '-');
+      const file = path.join(dir, `${base} ${stamp}.${ext === 'mp4' ? 'mp4' : 'webm'}`);
+      await require('fs').promises.writeFile(file, data);
+      shell.showItemInFolder(file);
+      return { ok: true, file };
+    } catch (err) {
+      return { ok: false, message: String(err?.message || err) };
+    }
+  });
   ipcMain.on('chat:abort', (e) => {
     if (!trusted(e, 'index.html')) return;
     latestChatId = Infinity; // отменяет и снимок экрана, который ещё не успел сделаться

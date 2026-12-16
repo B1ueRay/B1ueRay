@@ -17,7 +17,7 @@ function osLocale() {
   }
   return Intl.DateTimeFormat().resolvedOptions().locale;
 }
-const { EXPLAINER_NAME, EXPLAINER_DESC, EXPLAINER_SCHEMA, EXPLAINER_PROMPT, explainerSpec } = require('../renderer/explainer-spec.mjs');
+const { EXPLAINER_NAME, EXPLAINER_DESC, EXPLAINER_SCHEMA, EXPLAINER_PROMPT, explainerSpec, cartoonResult } = require('../renderer/explainer-spec.mjs');
 
 const Anthropic = AnthropicMod.default || AnthropicMod;
 
@@ -511,7 +511,7 @@ class Brain {
         return {
           type: 'tool_result',
           tool_use_id: tu.id,
-          content: `Окошко показано: ${spec.objects.length} объектов, шагов: ${spec.steps.length}. Теперь расскажи по шагам — по короткой фразе на шаг, не повторяя уже сказанное. Второй раз окошко не вызывай.`,
+          content: spec.cartoon ? cartoonResult(spec) : `Окошко показано: ${spec.objects.length} объектов, шагов: ${spec.steps.length}. Теперь расскажи по шагам — по короткой фразе на шаг, не повторяя уже сказанное. Второй раз окошко не вызывай.`,
         };
       }
       return { type: 'tool_result', tool_use_id: tu.id, is_error: true, content: `Нет такого инструмента: ${tu.name}` };

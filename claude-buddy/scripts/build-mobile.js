@@ -41,7 +41,7 @@ const js = [
   asModule(read('src/renderer/mood.mjs'), ['moodOf']),
   asModule(read('src/renderer/ideas.mjs'), ['IDEA', 'IDEA_SHRUG', 'BREAK_IDEA', 'ideaPool']),
   asModule(read('src/renderer/kids.mjs'), ['KIDS_PROMPT', 'KIDS_NOTICE', 'kidsPrompt', 'kidsInput', 'kidsMask', 'kidsShown', 'kidsSoften', 'kidsWhole']),
-  asModule(read('src/renderer/explainer-spec.mjs'), ['EXPLAINER_NAME', 'EXPLAINER_DESC', 'EXPLAINER_SCHEMA', 'EXPLAINER_PROMPT', 'explainerSpec']),
+  asModule(read('src/renderer/explainer-spec.mjs'), ['EXPLAINER_NAME', 'EXPLAINER_DESC', 'EXPLAINER_SCHEMA', 'EXPLAINER_PROMPT', 'explainerSpec', 'cartoonResult']),
   asModule(read('src/renderer/explainer.js'), ['Explainer']),
   read('mobile/app.js'),
 ].join('\n');
