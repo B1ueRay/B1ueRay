@@ -36,6 +36,26 @@ const sfx = new Sfx();
 sfx.setMuted(cfg.muted);
 voice.babbler = (freq, dur, off, vol) => sfx.blipVoice(freq, dur, off, vol); // «бла-бла» звучит через общий WebAudio
 voice.hush = () => sfx.hushVoice();
+// нейроголос: звук фразы готовит main (ключ там), играет WebAudio того же контекста, что «бла» — липсинк по громкости,
+// и мультик может записать голос (voice.captureStream()). Без ключа / при ошибке — системный голос, как раньше
+voice.neural = api.tts ? (text, o) => api.tts(text, o) : null;
+voice.neuralCancel = () => api.ttsCancel?.();
+voice.audioCtx = () => (sfx.ready(), sfx.ctx);
+voice.onNeuralFail = (code) => {
+  if (code === 'tts_not_configured' || code === 'tts_cancelled') return;
+  const why = { tts_auth: 'ключ не подошёл', tts_model: 'сервис отключил эту модель' }[code];
+  toast(why ? `Нейроголос: ${why} — говорю системным голосом. Загляни в настройки голоса.` : 'Нейроголос не отвечает — пока говорю системным.', 6000);
+};
+voice.onPoorVoice = () => {
+  if (cfg.ttsReady) return;
+  try {
+    if (localStorage.getItem('buddy.poorVoiceHint')) return;
+    localStorage.setItem('buddy.poorVoiceHint', '1');
+  } catch {
+    /* без памяти — подскажем и в следующий раз */
+  }
+  toast('Системный голос звучит как робот. Живой голос: Настройки → Голос → Нейроголос (ключ OpenAI, ElevenLabs или Яндекса).', 9000);
+};
 // прозрачная кнопка в уголке: «бла-бла» писками ↔ настоящий голос
 function renderVoiceMode() {
   const tts = cfg.voiceMode === 'tts';

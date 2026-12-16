@@ -1,6 +1,6 @@
 /* global buddy */
 const $ = (id) => document.getElementById(id);
-const FIELDS = ['model', 'effort', 'userName', 'language', 'voiceName', 'voicePitch', 'voiceRate', 'sttBaseUrl', 'sttModel', 'sleepAfterMin', 'size'];
+const FIELDS = ['model', 'effort', 'userName', 'language', 'voiceName', 'voicePitch', 'voiceRate', 'sttBaseUrl', 'sttModel', 'sleepAfterMin', 'size', 'ttsProvider', 'ttsBaseUrl', 'ttsModel', 'ttsVoice', 'ttsStyle', 'ttsFolderId'];
 const PICKS = ['voiceMode']; // меняются и снаружи (кнопка «бла» в оверлее) — шлём только если тронули тут
 const CHECKS = ['muted', 'allowScreen', 'peekWhileHidden', 'freeWill', 'launchAtLogin', 'kidsMode', 'showLog', 'explainers'];
 
@@ -42,6 +42,7 @@ async function load() {
   $('hk_look').value = short(cfg.hotkeys?.look);
   $('apiKeyState').textContent = cfg.has_apiKey ? 'ключ сохранён (оставь поле пустым, чтобы не менять)' : '';
   $('sttKeyState').textContent = cfg.has_sttApiKey ? 'ключ сохранён' : '';
+  $('ttsKeyState').textContent = cfg.has_ttsApiKey ? 'ключ сохранён' : cfg.ttsReady ? 'ключ «ушей» подойдёт' : '';
   $('kidsPinState').textContent = cfg.has_kidsPin ? 'ПИН задан' : 'ПИН не задан — выключить режим сможет кто угодно';
   fillVoices(cfg.voiceName);
   savedVoice = cfg.voiceName;
@@ -80,6 +81,7 @@ async function save() {
   if (now.hotkeys !== shown.hotkeys) patch.hotkeys = { talk: $('hk_talk').value.trim(), toggle: $('hk_toggle').value.trim(), look: $('hk_look').value.trim() };
   if ($('apiKey').value.trim()) patch.apiKey = $('apiKey').value.trim();
   if ($('sttApiKey').value.trim()) patch.sttApiKey = $('sttApiKey').value.trim();
+  if ($('ttsApiKey').value.trim()) patch.ttsApiKey = $('ttsApiKey').value.trim();
   if ($('kidsPin').value.trim()) {
     if (!/^\d{4,8}$/.test($('kidsPin').value.trim())) {
       $('saved').textContent = 'ПИН — от 4 до 8 цифр';
@@ -100,6 +102,7 @@ async function save() {
   }
   $('apiKey').value = '';
   $('sttApiKey').value = '';
+  $('ttsApiKey').value = '';
   $('saved').textContent = 'Сохранено ✓';
   setTimeout(() => ($('saved').textContent = ''), 2500);
   load();
@@ -189,5 +192,23 @@ $('testVoice').addEventListener('click', () => {
   u.pitch = Number($('voicePitch').value);
   u.rate = Number($('voiceRate').value);
   speechSynthesis.speak(u);
+});
+// нейроголос слушаем тут же: звук готовит main по СОХРАНЁННЫМ настройкам
+let testCtx = null;
+$('testNeural').addEventListener('click', async () => {
+  $('ttsTestState').textContent = '…';
+  const t0 = performance.now();
+  const r = await buddy.tts('Привет! Это я, Клод. Хочешь, расскажу, почему небо голубое?', { emotion: 'happy' });
+  if (!r?.ok) {
+    $('ttsTestState').textContent = r?.code === 'tts_not_configured' ? 'не настроен: нужен ключ' : `не вышло: ${r?.message || r?.code}`;
+    return;
+  }
+  testCtx = testCtx || new AudioContext();
+  const buf = await testCtx.decodeAudioData(r.audio);
+  const src = testCtx.createBufferSource();
+  src.buffer = buf;
+  src.connect(testCtx.destination);
+  src.start();
+  $('ttsTestState').textContent = `ответ за ${Math.round(performance.now() - t0)} мс`;
 });
 load();

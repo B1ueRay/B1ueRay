@@ -18,6 +18,15 @@ const DEFAULTS = {
   voicePitch: 1.3,
   voiceRate: 1.08,
   voiceVolume: 1,
+  // нейроголос для режима «словами»: openai (любой OpenAI-совместимый /audio/speech), elevenlabs, yandex; 'off' — только системный.
+  // Без ключа или при ошибке — системный голос. Ключ OpenAI можно не вводить второй раз: возьмём ключ «ушей», если адрес тот же
+  ttsProvider: 'openai',
+  ttsBaseUrl: 'https://api.openai.com/v1',
+  ttsApiKey: '',
+  ttsModel: 'gpt-4o-mini-tts',
+  ttsVoice: 'coral',
+  ttsStyle: '', // свой тон (instructions); пусто — тёплый «рассказчик для ребёнка» в детском режиме, живой колобок — во взрослом
+  ttsFolderId: '',
   // распознавание речи (любой OpenAI-совместимый /audio/transcriptions: OpenAI, Groq, локальный whisper-сервер)
   sttBaseUrl: 'https://api.openai.com/v1',
   sttApiKey: '',
@@ -42,7 +51,7 @@ const DEFAULTS = {
   },
 };
 
-const SECRET_FIELDS = ['apiKey', 'sttApiKey'];
+const SECRET_FIELDS = ['apiKey', 'sttApiKey', 'ttsApiKey'];
 
 function file() {
   return path.join(app.getPath('userData'), 'config.json');
@@ -111,6 +120,7 @@ function publicView(cfg) {
   view.has_kidsPin = Boolean(cfg.kidsPinHash);
   delete view.kidsPinHash;
   view.sttReady = Boolean(cfg.sttApiKey && cfg.sttBaseUrl && cfg.sttModel);
+  view.ttsReady = require('./tts').ready(cfg); // renderer знает только «нейроголос есть / нет»
   return view;
 }
 
@@ -124,6 +134,9 @@ function merge(current, patch) {
   }
   next.size = Math.min(1.6, Math.max(0.6, Number(next.size) || 1));
   next.voiceMode = next.voiceMode === 'tts' ? 'tts' : 'babble';
+  next.ttsProvider = ['openai', 'elevenlabs', 'yandex', 'off'].includes(next.ttsProvider) ? next.ttsProvider : 'openai';
+  for (const k of ['ttsBaseUrl', 'ttsModel', 'ttsVoice', 'ttsFolderId']) next[k] = String(next[k] ?? '').trim().slice(0, 200);
+  next.ttsStyle = String(next.ttsStyle ?? '').slice(0, 600);
   next.kidsMode = Boolean(next.kidsMode);
   next.showLog = next.showLog !== false;
   next.explainers = next.explainers !== false;

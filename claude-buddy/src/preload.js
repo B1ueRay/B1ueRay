@@ -38,4 +38,6 @@ contextBridge.exposeInMainWorld('buddy', {
   removeAsk: (kind, index, text) => ipcRenderer.invoke('memory:unask', kind, index, text),
   takeCallback: () => ipcRenderer.invoke('memory:callback'),
   transcribe: (arrayBuffer, mime) => ipcRenderer.invoke('stt:transcribe', arrayBuffer, mime),
+  tts: (text, opts) => ipcRenderer.invoke('tts:speak', String(text || ''), { emotion: opts?.emotion || '' }),
+  ttsCancel: () => ipcRenderer.send('tts:cancel'),
 });

@@ -9,6 +9,7 @@ const {
 const config = require('./config');
 const { Brain } = require('./brain');
 const { transcribe } = require('./stt');
+const tts = require('./tts');
 
 const BASE_WIDTH = 440;
 const ROOT = path.join(__dirname, '..', '..');
@@ -406,6 +407,22 @@ function setupIpc() {
     } catch (err) {
       return { ok: false, code: err.code || 'stt_error', message: err.message };
     }
+  });
+
+  // нейроголос: текст фразы → байты звука. Ключ и инструкции тона — здесь; из renderer только текст и эмоция
+  ipcMain.handle('tts:speak', async (e, text, opts) => {
+    if (!trusted(e, 'index.html') && !trusted(e, 'settings.html')) return { ok: false, code: 'denied' };
+    const o = { emotion: typeof opts?.emotion === 'string' ? opts.emotion.slice(0, 20) : '' };
+    try {
+      const r = await tts.speak(String(text || '').slice(0, 2000), o, cfg);
+      // ArrayBuffer ровно по данным (Buffer из пула мог бы утащить чужие байты)
+      return { ok: true, audio: r.buf.buffer.slice(r.buf.byteOffset, r.buf.byteOffset + r.buf.length), mime: r.mime, cached: r.cached };
+    } catch (err) {
+      return { ok: false, code: err.code || 'tts_error', message: String(err.message || '').slice(0, 200) };
+    }
+  });
+  ipcMain.on('tts:cancel', (e) => {
+    if (trusted(e)) tts.cancelAll();
   });
 
   ipcMain.on('chat:abort', (e) => {

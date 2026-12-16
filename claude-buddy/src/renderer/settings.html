@@ -61,6 +61,22 @@
           <label>Скорость <output id="rateOut"></output><input id="voiceRate" type="range" min="0.6" max="1.8" step="0.02" /></label>
         </div>
         <button id="testVoice" type="button" class="ghost">Проверить голос</button>
+        <h3>Нейроголос (живой, для «словами»)</h3>
+        <p class="hint">Тёплый человеческий голос вместо системного. Ключ хранится только на этом компьютере. Без ключа или если сервис не ответил — говорит системным. В детском режиме тон — «спокойный добрый рассказчик».</p>
+        <label>Сервис
+          <select id="ttsProvider"><option value="openai">OpenAI-совместимый /audio/speech</option><option value="elevenlabs">ElevenLabs</option><option value="yandex">Яндекс SpeechKit</option><option value="off">выключен (только системный)</option></select>
+        </label>
+        <label>Адрес API (для OpenAI-совместимого) <input id="ttsBaseUrl" type="text" /></label>
+        <div class="row">
+          <label>Ключ <input id="ttsApiKey" type="password" autocomplete="off" placeholder="OpenAI: можно пусто — возьмём ключ «ушей»" /><small id="ttsKeyState"></small></label>
+          <label>Модель <input id="ttsModel" type="text" placeholder="gpt-4o-mini-tts / eleven_flash_v2_5" /></label>
+        </div>
+        <div class="row">
+          <label>Голос <input id="ttsVoice" type="text" placeholder="coral · ElevenLabs: voice_id · Яндекс: alena" /></label>
+          <label>Каталог Яндекса (folderId) <input id="ttsFolderId" type="text" /></label>
+        </div>
+        <label>Тон (необязательно) <input id="ttsStyle" type="text" placeholder="пусто — по умолчанию: тёплый, спокойный" /></label>
+        <button id="testNeural" type="button" class="ghost">Проверить нейроголос (после «Сохранить»)</button> <small id="ttsTestState"></small>
       </section>
 
       <section>

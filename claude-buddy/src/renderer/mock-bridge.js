@@ -52,6 +52,9 @@ export function createMock() {
       return q;
     },
     transcribe: async () => ({ ok: false, code: 'stt_not_configured', message: 'превью' }),
+    // для тестов: window.__mockTts(text, opts) → {ok, audio: ArrayBuffer} (и cfg.ttsReady в __mockCfg)
+    tts: async (text, opts) => (window.__mockTts ? window.__mockTts(text, opts) : { ok: false, code: 'tts_not_configured' }),
+    ttsCancel: () => window.__mockTtsCancel?.(),
     chat: (id, _text, withScreen, notes) => {
       window.__mockLastNotes = notes; // для тестов: что ушло в [контекст, не зачитывай: …]
       window.__mockChats = (window.__mockChats || 0) + 1; // для тестов: сколько ушло «в Claude»

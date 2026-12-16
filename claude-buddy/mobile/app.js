@@ -27,7 +27,22 @@ scene.resize();
 const voice = new Voice();
 const sfx = new Sfx();
 const settings = loadSettings();
-voice.configure({ muted: settings.muted, voiceMode: settings.voiceMode, voicePitch: 1.25, voiceRate: 1.0, language: 'ru' });
+// «бла» — 1.25/1.0 как было; настоящий голос — родная высота и темп (1.3 звучал «бурундуком»), детям voice.js сам чуть замедлит
+voice.configure({ muted: settings.muted, voiceMode: settings.voiceMode, voicePitch: 1.25, voiceRate: 1.0, speechPitch: 1.0, speechRate: 1.0, kidsMode: settings.kids, language: 'ru' });
+// iPhone/iPad и только «компактный»/роботный русский голос — один раз подсказываем родителю, где скачать живой (бесплатно, офлайн).
+// Android/Chrome/Edge: там «Google русский»/Natural и так живые, а имена голосов ненадёжны — не тревожим
+const IOS = /iPhone|iPad|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+voice.onPoorVoice = () => {
+  if (!IOS) return;
+  try {
+    if (localStorage.getItem('buddy.voiceHint')) return;
+    localStorage.setItem('buddy.voiceHint', '1');
+  } catch {
+    /* приватный режим — подскажем и в следующий раз */
+  }
+  const how = 'Настройки → Универсальный доступ → Устный контент (в iOS 26 — Read & Speak) → Голоса → Русский → Milena или Yuri (улучшенный) — скачать';
+  setTimeout(() => toast(`Родителям: голос звучит как робот? Живой голос бесплатно: ${how}. Потом перезагрузи страницу.`, 12000), 1500);
+};
 voice.babbler = (freq, dur, off, vol) => sfx.blipVoice(freq, dur, off, vol);
 voice.hush = () => sfx.hushVoice();
 sfx.setMuted(settings.muted);
@@ -1880,6 +1895,7 @@ function closePin() {
 }
 function setKids(on) {
   settings.kids = on;
+  voice.configure({ kidsMode: on });
   saveSettings();
   renderSettings();
   turns = []; // правила поменялись — старый разговор (с матом или без) не тащим
