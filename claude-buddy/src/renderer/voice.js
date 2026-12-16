@@ -335,7 +335,8 @@ export class Voice {
     this.uttStart = now;
     this.fakeUntil = 0;
     // лепет быстрее речи, а облачко-караоке листается по фразам — держим паузу, чтобы успели прочитать
-    const hold = micro ? 0 : Math.min(9, 0.3 + text.length * 0.05);
+    // кусок, оборванный на запятой («Смотри,» — голос с первой запятой), — продолжение той же фразы: паузу «дочитать облачко» не держим
+    const hold = micro || (/[,:;—–]$/.test(text) && text.length < 90) ? 0 : Math.min(9, 0.3 + text.length * 0.05);
     const gen = this.gen;
     clearTimeout(this.safety);
     this.safety = setTimeout(() => gen === this.gen && finish(), (Math.max(off, hold) + 0.05) * 1000);

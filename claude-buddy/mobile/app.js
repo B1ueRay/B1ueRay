@@ -1766,6 +1766,21 @@ function lookAtCaret() {
 }
 els.input.addEventListener('input', lookAtCaret);
 els.input.addEventListener('focus', lookAtCaret);
+// [живость] «привет)))» — улыбается в ответ прямо по ходу набора, «эх(((» — грустнеет. Только скобки без пары в конце
+// черновика (код «f(g(x))» — нет), раз на черновик, без звука и облачка: ты же печатаешь
+let bracketMood = '';
+els.input.addEventListener('input', () => {
+  const v = els.input.value;
+  if (v.trim().length <= 1) bracketMood = ''; // новый черновик: старый ушёл по Enter, а программная очистка поля события input не шлёт
+  const m = /(\){2,}|:-?\)|\({3,}|:-?\()\s*$/.exec(v);
+  if (!m) return;
+  const open = (v.match(/\(/g) || []).length;
+  const close = (v.match(/\)/g) || []).length;
+  const mood = m[1].includes(')') ? (close > open ? 'happy' : '') : open > close ? 'sad' : '';
+  if (!mood || mood === bracketMood || !state.visible || state.seq || scene.dead || state.busy || voice.active || scene.activity.thinking) return;
+  bracketMood = mood;
+  scene.setEmotion(mood, 1.2);
+});
 // «передумал?»: набрал фразу (≥25 знаков) и стёр всё, не отправив, — морщит лоб «хм» и клюёт носом.
 // Раз в 10 минут ещё и тихое облачко — но не поверх его ответа и не поверх объяснялки.
 // Поле очистила отправка (без события) — следующая буква начинает новый черновик, ложного «передумал» нет
