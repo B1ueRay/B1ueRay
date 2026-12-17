@@ -395,7 +395,10 @@ class Brain {
         const quietCartoon =
           run.cartoonSpec && toolUses.every((tu, i) => !results[i].is_error && (SILENT_TOOLS.has(tu.name) || tu.name === EXPLAINER_NAME));
         if (quietCartoon) {
-          emit({ type: 'text', delta: `${run.hadText ? ' ' : ''}${pickOne(run.cartoonSpec.quiz ? CARTOON_TAIL : CARTOON_TAIL_NOQUIZ)}` });
+          const tail = pickOne(run.cartoonSpec.quiz ? CARTOON_TAIL : CARTOON_TAIL_NOQUIZ);
+          emit({ type: 'text', delta: `${run.hadText ? ' ' : ''}${tail}` });
+          // хвост — в историю ассистентом: строгое чередование ролей, и модель помнит, что загадала загадку
+          pending.push({ role: 'assistant', content: [{ type: 'text', text: `[wink] ${tail}` }] });
           this.commit(pending);
           emit({ type: 'done', stop: 'end_turn' });
           return;
