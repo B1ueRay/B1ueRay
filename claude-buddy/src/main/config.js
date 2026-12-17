@@ -121,6 +121,12 @@ function publicView(cfg) {
   delete view.kidsPinHash;
   view.sttReady = Boolean(cfg.sttApiKey && cfg.sttBaseUrl && cfg.sttModel);
   view.ttsReady = require('./tts').ready(cfg); // renderer знает только «нейроголос есть / нет»
+  // подпись настроек голоса (хэш, ключа в ней нет): renderer сбрасывает «нейроголос сломан», только если она поменялась
+  view.ttsSig = require('crypto')
+    .createHash('sha256')
+    .update(JSON.stringify(['ttsProvider', 'ttsBaseUrl', 'ttsApiKey', 'ttsModel', 'ttsVoice', 'ttsFolderId', 'apiKey', 'sttApiKey'].map((k) => cfg[k] ?? '')))
+    .digest('hex')
+    .slice(0, 12);
   return view;
 }
 

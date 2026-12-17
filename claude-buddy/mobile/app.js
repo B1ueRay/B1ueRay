@@ -546,7 +546,7 @@ let zAt = 0;
 let nextFree = performance.now() + 120000;
 let nextChat = performance.now() + 50000;
 // печатаешь, открыто меню или фото ждёт отправки — не кривляемся под руку
-const calm = () => els.menu.hidden && document.activeElement !== els.input && !els.input.value && !pendingPhoto && !cbWait.on && !explainer.open;
+const calm = (expl = true) => els.menu.hidden && document.activeElement !== els.input && !els.input.value && !pendingPhoto && !cbWait.on && !(expl && explainer.open);
 setInterval(() => {
   if (!state.visible || state.seq || document.hidden) return;
   const now = performance.now();
@@ -1544,6 +1544,7 @@ function explainerOnSentence(item) {
 
 // мультик (cartoon:true): реплики сцен — в общую очередь голоса словами (words), сцену листает начало реплики
 explainer.narrate = (lines, restart) => {
+  if (document.hidden) return void queueMicrotask(() => explainer.cartoonStopped()); // вкладка свёрнута — не говорим в пустоту
   if (restart) voice.stop();
   const g = voice.gen;
   lines.forEach((l, k) =>
@@ -1554,7 +1555,7 @@ explainer.narrate = (lines, restart) => {
   );
 };
 explainer.hush = () => voice.stop();
-explainer.recMusic = () => !(voice.cfg.ttsReady && voice.neural && !voice.cfg.muted); // без нейроголоса — шкатулка
+explainer.recMusic = () => !(voice.cfg.ttsReady && voice.neural && !voice.cfg.muted && performance.now() >= voice.neuralOffUntil); // без нейроголоса — шкатулка
 explainer.audioTap = () => {
   voice.captureStream?.();
   return [[voice.bus, 1], [sfx.ready() && sfx.master, 3]];
@@ -1802,10 +1803,13 @@ els.input.addEventListener('input', () => {
 // forced — затея вне очереди (перерыв): без мешка и без паузы между затеями, но не ночью
 const idea = { asked: null, sent: null, next: performance.now() + IDEA.firstMs, active: 0 };
 function offerIdea(now, forced = null) {
-  if ((!forced && now < idea.next) || state.busy || explainer.open || cbWait.on) return false;
+  if ((!forced && now < idea.next) || state.busy || cbWait.on) return false;
+  // перерыв ждёт только идущий мультик или запись; остальное окошко закрываем
+  if (forced ? explainer.cartoon?.playing || explainer.rec : explainer.open) return false;
   const pool = ideaPool({ kids: settings.kids, hour: new Date().getHours(), photo: canImages });
   const it = forced && pool ? forced : pool?.length ? pick(pool) : null;
   if (!it) return false;
+  if (forced && explainer.open) explainer.close();
   const [t, emo, hint] = it;
   const f = it[3] || {};
   idea.next = now + (settings.kids ? IDEA.kidsGapMs : IDEA.grownGapMs);
@@ -1832,7 +1836,7 @@ setInterval(() => {
   if (since > IDEA.restMs) idea.active = 0; // отходил 10+ минут — перерыв уже был
   else if (since < IDEA.activeMs) idea.active += 30000;
   if (idea.active < IDEA.breakMs || since < 8000) return; // только что тыкал или писал — дадим договорить
-  if (!state.visible || state.seq || state.sleeping || voice.active || !calm()) return;
+  if (!state.visible || state.seq || state.sleeping || voice.active || !calm(false)) return;
   if (offerIdea(now, nextBreak())) idea.active = 0;
 }, 30000);
 // [18+] плашка при первом включении детского режима: Claude — для взрослых, детский режим — вместе со взрослым
@@ -2342,7 +2346,7 @@ function poke(wasSleeping = state.sleeping, part = 'face') {
     state.wokeAt = performance.now(); // [16] разбудил тычком — следующие тычки встречает сонно
     return say(...pick(WAKE_POKE));
   }
-  if (state.busy) return;
+  if (state.busy || explainer.cartoon?.playing) return; // мультик и запись тычком не рвём
   const now = performance.now();
   if (now < streak.truceUntil) {
     // перемирие после «ты победил»: пищит и сплющивается, раз шепнёт — и всё
@@ -2547,14 +2551,15 @@ const quality = (() => {
     slow = fast = 0;
     ema = 16.7;
     scene.renderer.setPixelRatio(steps[i]);
-    explainer.renderer?.setPixelRatio(steps[i]);
+    explainer.maxPr = steps[i]; // окошко возьмёт потолок на ближайшем resize()
+    explainer.w = 0;
   };
   return {
     get pr() {
       return steps[i];
     },
     tick(gap, lively) {
-      if (state.sleeping || gap > 120) return; // сон (реже — так задумано) и вкладка в фоне — не судим
+      if (state.sleeping || gap > 120 || explainer.rec) return; // сон, фон и запись мультика (кадр видео не меняем) — не судим
       ema += (gap - ema) * 0.15;
       if (ema > 20) {
         slow += gap;

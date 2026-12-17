@@ -164,12 +164,16 @@ export class Voice {
     // а не договаривает вслух под облачком «Молчу-молчу»
     if (hush && this.utt && this.synth?.speaking) this.synth.cancel();
     if (hush && this.src) this.cutSource(this.src, false); // onended → finish → дальше беззвучно
-    if ('ttsReady' in cfg) {
-      // настройки поменялись (ключ, голос) — неудачи прошлого конфига не держим
+    // настройки голоса поменялись (ключ, сервис, голос) — неудачи прошлого конфига не держим.
+    // main шлёт весь конфиг после любой правки, поэтому сверяем подпись TTS-полей, а не наличие ttsReady
+    const sig = 'ttsSig' in cfg ? cfg.ttsSig : 'ttsReady' in cfg ? String(cfg.ttsReady) : undefined;
+    if (sig !== undefined && sig !== this.ttsSig) {
+      this.ttsSig = sig;
       this.neuralOffUntil = 0;
       this.neuralFails = 0;
       this.warnedNeural = false;
-    }    if (cfg.voiceMode === 'babble' || cfg.voiceMode === 'tts') this.cfg.mode = cfg.voiceMode; // имя поля в настройках компа
+    }
+    if (cfg.voiceMode === 'babble' || cfg.voiceMode === 'tts') this.cfg.mode = cfg.voiceMode; // имя поля в настройках компа
   }
 
   pickVoice(text = '') {

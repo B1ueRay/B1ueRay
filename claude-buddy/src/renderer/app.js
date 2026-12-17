@@ -135,7 +135,7 @@ explainer.narrate = (lines, restart) => {
 explainer.hush = () => voice.stop();
 // звук в видео: всё, что играет через WebAudio. sfx.master (лепет, звуки) — после общей громкости ≈0,2, поэтому ×3;
 // нейро-голос (если есть) — его шина voice.bus, её создаёт captureStream(). Системный голос в запись не попадает
-explainer.recMusic = () => !(voice.cfg.ttsReady && voice.neural && !voice.cfg.muted); // без нейроголоса — шкатулка
+explainer.recMusic = () => !(voice.cfg.ttsReady && voice.neural && !voice.cfg.muted && performance.now() >= voice.neuralOffUntil); // без нейроголоса — шкатулка
 explainer.audioTap = () => {
   voice.captureStream?.();
   return [[voice.bus, 1], [sfx.ready() && sfx.master, 3]];
@@ -1892,11 +1892,14 @@ els.input.addEventListener('input', () => els.input.value.trim() && answerStarts
 // forced — затея вне очереди (перерыв): без мешка и без паузы между затеями, но не ночью
 const idea = { asked: null, next: performance.now() + IDEA.firstMs, active: 0 };
 function offerIdea(now, forced = null) {
-  if ((!forced && now < idea.next) || (reply && !reply.done) || state.welcomePending || explainer.open || cbWait.on) return false;
+  if ((!forced && now < idea.next) || (reply && !reply.done) || state.welcomePending || cbWait.on) return false;
+  // перерыв ждёт только идущий мультик или запись; остальное окошко закрываем — иначе любитель мультиков перерыва не дождётся
+  if (forced ? explainer.cartoon?.playing || explainer.rec : explainer.open) return false;
   const pool = ideaPool({ kids: cfg.kidsMode, hour: new Date().getHours(), photo: false });
   const it = forced && pool ? forced : pool?.length ? pick(pool) : null;
   if (!it) return false;
   const [t, emo] = it;
+  if (forced && explainer.open) explainer.close();
   idea.next = now + (cfg.kidsMode ? IDEA.kidsGapMs : IDEA.grownGapMs);
   idea.asked = { t, at: Date.now() };
   say(t, emo, { noNote: true });
@@ -2063,7 +2066,7 @@ function poke(part = 'face') {
     say(text, emo);
     return;
   }
-  if (voice.active && reply && !reply.done) return;
+  if (voice.active && ((reply && !reply.done) || explainer.cartoon?.playing)) return; // мультик и запись тычком не рвём
   // [16] спросил по памяти и ждёт — клик по нему открывает чат: это ответ, а не тычок (openChat скажет «о!»)
   if (cbWait.on) {
     if (!cbWait.quiet) return;

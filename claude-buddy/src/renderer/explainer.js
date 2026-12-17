@@ -372,7 +372,7 @@ export class Explainer {
   ensureRenderer() {
     if (this.renderer) return;
     this.renderer = new THREE.WebGLRenderer({ canvas: this.els.canvas, antialias: true, alpha: true });
-    this.renderer.setPixelRatio(Math.min(2, window.devicePixelRatio || 1));
+    this.renderer.setPixelRatio(Math.min(this.maxPr || 2, window.devicePixelRatio || 1));
     this.renderer.outputColorSpace = THREE.SRGBColorSpace;
     this.scene = new THREE.Scene();
     this.camera = new THREE.PerspectiveCamera(40, 1, 0.1, 100);
@@ -502,7 +502,7 @@ export class Explainer {
     if (w === this.w && h === this.h) return;
     this.w = w;
     this.h = h;
-    this.renderer.setPixelRatio(this.rec ? 1 : Math.min(2, window.devicePixelRatio || 1));
+    this.renderer.setPixelRatio(this.rec ? 1 : Math.min(this.maxPr || 2, window.devicePixelRatio || 1));
     this.renderer.setSize(w, h, false);
     this.camera.aspect = w / h;
     this.camera.updateProjectionMatrix();
