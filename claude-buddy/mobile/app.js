@@ -3,7 +3,7 @@
 // аккаунта пользователя (capability `sample`), фото с камеры и память в `db`.
 // Собирается в один HTML скриптом scripts/build-mobile.js.
 
-/* global BuddyScene, Voice, Sfx, IDEA, IDEA_SHRUG, BREAK_IDEA, ideaPool, KIDS_PROMPT, KIDS_NOTICE, kidsPrompt, kidsInput, kidsMask, kidsShown, kidsSoften, kidsWhole, Explainer, EXPLAINER_NAME, EXPLAINER_DESC, EXPLAINER_SCHEMA, EXPLAINER_PROMPT, explainerSpec, cartoonResult */
+/* global BuddyScene, Voice, Sfx, IDEA, IDEA_SHRUG, nextBreak, ideaPool, KIDS_PROMPT, KIDS_NOTICE, kidsPrompt, kidsInput, kidsMask, kidsShown, kidsSoften, kidsWhole, Explainer, EXPLAINER_NAME, EXPLAINER_DESC, EXPLAINER_SCHEMA, EXPLAINER_PROMPT, explainerSpec, cartoonResult */
 const $ = (id) => document.getElementById(id);
 const els = {
   canvas: $('scene'), bubble: $('bubble'), bubbleText: $('bubbleText'), status: $('status'),
@@ -1554,6 +1554,7 @@ explainer.narrate = (lines, restart) => {
   );
 };
 explainer.hush = () => voice.stop();
+explainer.recMusic = () => !(voice.cfg.ttsReady && voice.neural && !voice.cfg.muted); // без нейроголоса — шкатулка
 explainer.audioTap = () => {
   voice.captureStream?.();
   return [[voice.bus, 1], [sfx.ready() && sfx.master, 3]];
@@ -1822,7 +1823,7 @@ setInterval(() => {
   else if (since < IDEA.activeMs) idea.active += 30000;
   if (idea.active < IDEA.breakMs || since < 8000) return; // только что тыкал или писал — дадим договорить
   if (!state.visible || state.seq || state.sleeping || voice.active || !calm()) return;
-  if (offerIdea(now, BREAK_IDEA)) idea.active = 0;
+  if (offerIdea(now, nextBreak())) idea.active = 0;
 }, 30000);
 // [18+] плашка при первом включении детского режима: Claude — для взрослых, детский режим — вместе со взрослым
 function kidsNotice() {

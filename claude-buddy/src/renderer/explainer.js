@@ -13,6 +13,29 @@ const REC_W = 640;
 const REC_H = 360;
 // mp4 (H.264) открывается везде, включая телефоны; нет — webm (Chromium/Electron), vp8 дешевле vp9 для процессора
 const REC_TYPES = ['video/mp4;codecs=avc1,mp4a.40.2', 'video/mp4;codecs=avc1,opus', 'video/webm;codecs=vp8,opus', 'video/webm', 'video/mp4'];
+// музыкальная шкатулка: 16 нот мягкой пентатоники (C-dur), один раз в буфер — потом крутится петлёй на аудиопотоке,
+// главный поток и кадры не трогает (несколько мс при старте записи)
+let boxBuf = null;
+function musicBox(rate) {
+  if (boxBuf?.sampleRate === rate) return boxBuf;
+  const notes = [72, 76, 79, 76, 74, 77, 81, 77, 72, 76, 79, 84, 81, 79, 76, 74];
+  const step = 0.5625; // ≈ 107 ударов в минуту, спокойно
+  const len = Math.ceil(notes.length * step * rate);
+  const ctx = new OfflineAudioContext(1, len, rate);
+  boxBuf = ctx.createBuffer(1, len, rate);
+  const d = boxBuf.getChannelData(0);
+  notes.forEach((m, i) => {
+    const f = 440 * 2 ** ((m - 69) / 12);
+    const s0 = Math.floor(i * step * rate);
+    const n = Math.min(len - s0, Math.floor(1.4 * rate));
+    for (let k = 0; k < n; k++) {
+      const t = k / rate;
+      const env = Math.min(1, t * 200) * Math.exp(-t * 3.2);
+      d[(s0 + k) % len] += env * 0.12 * (Math.sin(2 * Math.PI * f * t) + 0.3 * Math.sin(4 * Math.PI * f * t));
+    }
+  });
+  return boxBuf;
+}
 export const recMime = () => (typeof MediaRecorder === 'undefined' ? '' : REC_TYPES.find((t) => MediaRecorder.isTypeSupported(t)) || '');
 
 // надпись для кадра видео: перенос по словам, до lines строк; full — во весь кадр (заставка, загадка)
@@ -738,6 +761,17 @@ export class Explainer {
           src.connect(g);
           undo.push(() => n.disconnect(d), () => src.disconnect(), () => g.disconnect());
         }
+      }
+      // голоса в записи нет (системный голос в запись не попадает) — тихая музыкальная шкатулка, чтобы видео не было немым
+      if (this.recMusic?.()) {
+        const src = ctx.createBufferSource();
+        src.buffer = musicBox(ctx.sampleRate);
+        src.loop = true;
+        const g = ctx.createGain();
+        g.gain.value = 0.5;
+        src.connect(g).connect(dest);
+        src.start();
+        undo.push(() => src.stop(), () => g.disconnect());
       }
       return {
         dest,

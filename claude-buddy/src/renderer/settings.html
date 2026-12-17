@@ -63,6 +63,7 @@
         <button id="testVoice" type="button" class="ghost">Проверить голос</button>
         <h3>Нейроголос (живой, для «словами»)</h3>
         <p class="hint">Тёплый человеческий голос вместо системного. Ключ хранится только на этом компьютере. Без ключа или если сервис не ответил — говорит системным. В детском режиме тон — «спокойный добрый рассказчик».</p>
+        <p class="hint">⚠️ OpenAI выключает tts-1 и gpt-4o-mini-tts 6 января 2027 (замена через /audio/speech не работает). Чтобы голос не пропал — ElevenLabs (eleven_flash_v2_5, для мультиков лучше eleven_multilingual_v2) или Яндекс SpeechKit (alena / marina).</p>
         <label>Сервис
           <select id="ttsProvider"><option value="openai">OpenAI-совместимый /audio/speech</option><option value="elevenlabs">ElevenLabs</option><option value="yandex">Яндекс SpeechKit</option><option value="off">выключен (только системный)</option></select>
         </label>

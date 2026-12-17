@@ -3,7 +3,7 @@ import { BuddyScene } from './scene.js';
 import { Voice, Mic } from './voice.js';
 import { Sfx } from './sfx.js';
 import { KIDS_NOTICE, kidsInput, kidsMask, kidsShown, kidsSoften, kidsWhole } from './kids.mjs';
-import { IDEA, IDEA_SHRUG, BREAK_IDEA, ideaPool } from './ideas.mjs';
+import { IDEA, IDEA_SHRUG, nextBreak, ideaPool } from './ideas.mjs';
 import { moodOf } from './mood.mjs';
 import { Explainer } from './explainer.js';
 
@@ -44,7 +44,7 @@ voice.neuralCancel = () => api.ttsCancel?.();
 voice.audioCtx = () => (sfx.ready(), sfx.ctx);
 voice.onNeuralFail = (code) => {
   if (code === 'tts_not_configured' || code === 'tts_cancelled') return;
-  const why = { tts_auth: 'ключ не подошёл', tts_model: 'сервис отключил эту модель' }[code];
+  const why = { tts_auth: 'ключ не подошёл', tts_model: 'модель отключена (OpenAI tts-1 и gpt-4o-mini-tts — с 06.01.2027), возьми ElevenLabs или Яндекс' }[code];
   toast(why ? `Нейроголос: ${why} — говорю системным голосом. Загляни в настройки голоса.` : 'Нейроголос не отвечает — пока говорю системным.', 6000);
 };
 voice.onPoorVoice = () => {
@@ -135,6 +135,7 @@ explainer.narrate = (lines, restart) => {
 explainer.hush = () => voice.stop();
 // звук в видео: всё, что играет через WebAudio. sfx.master (лепет, звуки) — после общей громкости ≈0,2, поэтому ×3;
 // нейро-голос (если есть) — его шина voice.bus, её создаёт captureStream(). Системный голос в запись не попадает
+explainer.recMusic = () => !(voice.cfg.ttsReady && voice.neural && !voice.cfg.muted); // без нейроголоса — шкатулка
 explainer.audioTap = () => {
   voice.captureStream?.();
   return [[voice.bus, 1], [sfx.ready() && sfx.master, 3]];
@@ -1902,7 +1903,7 @@ setInterval(() => {
   else if (since < IDEA.activeMs) idea.active += 30000;
   if (idea.active < IDEA.breakMs || since < 8000) return; // только что кликал или писал — дадим договорить
   if (!state.visible || state.seq || state.sleeping || voice.active || mic.recording || (state.chatOpen && els.input.value.trim())) return;
-  if (offerIdea(now, BREAK_IDEA)) idea.active = 0;
+  if (offerIdea(now, nextBreak())) idea.active = 0;
 }, 30000);
 // [18+] плашка при первом включении детского режима: Claude — для взрослых, детский режим — вместе со взрослым
 function kidsNotice() {
