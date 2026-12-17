@@ -66,7 +66,12 @@ export function createMock() {
       const chunks = text.match(/.{1,6}/gs);
       let i = 0;
       if (withScreen) emit('chat', { id, type: 'tool', name: 'look_at_screen', input: {} });
-      if (window.__mockExplainer) setTimeout(() => emit('chat', { id, type: 'explainer', spec: window.__mockExplainer }), 400);
+      // __mockDrawing — как живой стрим: tool_start, через миг «drawing» (заголовок из аргументов), окошко — через 3 с
+      if (window.__mockExplainer && window.__mockDrawing) {
+        setTimeout(() => emit('chat', { id, type: 'tool_start', name: 'show_explainer' }), 900);
+        setTimeout(() => emit('chat', { id, type: 'drawing', title: window.__mockExplainer.title }), 1200);
+      }
+      if (window.__mockExplainer) setTimeout(() => emit('chat', { id, type: 'explainer', spec: window.__mockExplainer }), window.__mockDrawing ? 4000 : 400);
       setTimeout(function tick() {
         if (i < chunks.length) {
           emit('chat', { id, type: 'text', delta: chunks[i++] });

@@ -120,6 +120,10 @@ const MAX_HISTORY = 40;
 // Объяснялка — не тихая: после неё нужен второй круг, где он рассказывает по шагам (шаги листаются в такт фразам),
 // а если окошки выключены — объясняет словами.
 const SILENT_TOOLS = new Set(['remember', 'forget']);
+// после мультика модель сказала бы только «Ну что, отгадаешь?» — говорим заготовкой, без второго круга к API
+const CARTOON_TAIL = ['Ну что, отгадаешь?', 'Угадаешь загадку?', 'Ну-ка, какой ответ?', 'Знаешь ответ?'];
+const CARTOON_TAIL_NOQUIZ = ['Ну как, понравилось?', 'Вот так это и бывает!', 'Здорово, правда?'];
+const pickOne = (a) => a[Math.floor(Math.random() * a.length)];
 
 // Эхо после mid-output fallback: до ПОСЛЕДНЕГО блока fallback выкидываем thinking, redacted_thinking, tool_use,
 // непарные server_tool_use и прочие модельные внутренности. text, все блоки fallback и парные серверные
@@ -386,6 +390,16 @@ class Brain {
           }
         }
         pending.push({ role: 'user', content: results });
+        // мультик показан (и рядом только память) — сцены и загадку он озвучит сам, второй круг к API не нужен:
+        // хвост говорим заготовкой. История валидна: tool_result, следом — следующая реплика пользователя
+        const quietCartoon =
+          run.cartoonSpec && toolUses.every((tu, i) => !results[i].is_error && (SILENT_TOOLS.has(tu.name) || tu.name === EXPLAINER_NAME));
+        if (quietCartoon) {
+          emit({ type: 'text', delta: `${run.hadText ? ' ' : ''}${pickOne(run.cartoonSpec.quiz ? CARTOON_TAIL : CARTOON_TAIL_NOQUIZ)}` });
+          this.commit(pending);
+          emit({ type: 'done', stop: 'end_turn' });
+          return;
+        }
         if (allSilent && hasText) {
           // реплика уже сказана — память записали молча, без лишнего круга к API
           this.commit(pending);
@@ -427,7 +441,25 @@ class Brain {
       for await (const ev of stream) {
         if (run.aborted) break;
         if (ev.type === 'content_block_start' && ev.content_block.type === 'tool_use') {
+          run.toolArgs = ev.content_block.name === EXPLAINER_NAME && !run.drawingSaid ? '' : null;
           emit({ type: 'tool_start', name: ev.content_block.name });
+        } else if (ev.type === 'content_block_delta' && ev.delta.type === 'input_json_delta' && typeof run.toolArgs === 'string') {
+          // сцену модель пишет 5–15 с: как только в потоке аргументов дописан "title" — говорим «Рисую: …» сразу
+          run.toolArgs += ev.delta.partial_json || '';
+          const m = /"title"\s*:\s*"((?:[^"\\]|\\.){1,80})"/.exec(run.toolArgs);
+          if (m) {
+            let title = m[1];
+            try {
+              title = JSON.parse(`"${m[1]}"`);
+            } catch {
+              /* недописанный escape — берём как есть */
+            }
+            const cfg = this.getConfig();
+            if (cfg.kidsMode) title = kidsMask(title).text;
+            run.toolArgs = null;
+            run.drawingSaid = true;
+            emit({ type: 'drawing', title: title.trim().slice(0, 60) });
+          } else if (run.toolArgs.length > 4000) run.toolArgs = null; // заголовка так и не было — не копим
         } else if (ev.type === 'content_block_start' && ev.content_block.type === 'text' && run.hadText) {
           emit({ type: 'text', delta: ' ' }); // «Ща гляну!» + «Ого…» не должны слипаться
         } else if (ev.type === 'content_block_delta' && ev.delta.type === 'text_delta') {
@@ -507,6 +539,7 @@ class Brain {
         if (run.explained) throw new Error('окошко в этом ответе уже показано — расскажи словами');
         const spec = explainerSpec(input, cfg.kidsMode ? (t) => kidsMask(t).text : undefined);
         run.explained = true; // только удачное: сцена без годных объектов бросает выше — исправленная попытка пройдёт
+        if (spec.cartoon) run.cartoonSpec = spec;
         emit({ type: 'explainer', spec });
         return {
           type: 'tool_result',

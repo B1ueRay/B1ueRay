@@ -621,7 +621,7 @@ voice.onNoVoice = () => {
 voice.onIdle = () => {
   // «Смотри!» договорил, а окошко ещё рисуется (5–15 с JSON) — задумчиво «рисует», а не сидит истуканом.
   // Снимут первый текст второго круга или само окошко (они уже ставят thinking:false)
-  if (els.status.textContent === 'рисую…' && reply && !reply.done) scene.setActivity({ thinking: true });
+  if (els.status.textContent.startsWith('рисую') && reply && !reply.done) scene.setActivity({ thinking: true });
   if (karaoke.r && karaoke.r.done && karaoke.r === reply) {
     clearTimeout(bubbleTimer);
     const last = karaoke.r.segs.at(-1) || '';
@@ -1378,6 +1378,12 @@ api.onChatEvent((ev) => {
           }
         }
       }
+      break;
+    case 'drawing':
+      // заголовок сцены уже в потоке — вслух «Рисую: круговорот воды…», пока модель дописывает сцену (5–15 с)
+      if (cfg.explainers === false || !ev.title) break;
+      setStatus(`рисую: ${ev.title}…`);
+      voice.enqueue({ text: `Рисую: ${ev.title}…`, emotion: 'thinking', at: ++enqSeq });
       break;
     case 'explainer':
       setStatus('');
