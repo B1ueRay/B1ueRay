@@ -3,7 +3,7 @@ import { BuddyScene } from './scene.js';
 import { Voice, Mic } from './voice.js';
 import { Sfx } from './sfx.js';
 import { KIDS_NOTICE, kidsInput, kidsMask, kidsShown, kidsSoften, kidsWhole } from './kids.mjs';
-import { IDEA, IDEA_SHRUG, IDEA_TASK, IDEA_NUDGE, KID_IDLE, nextBreak, ideaPool } from './ideas.mjs';
+import { IDEA, IDEA_SHRUG, IDEA_TASK, IDEA_NUDGE, KID_IDLE, nextBreak, breakShown, ideaPool } from './ideas.mjs';
 import { moodOf } from './mood.mjs';
 import { Explainer } from './explainer.js';
 
@@ -95,6 +95,7 @@ renderLogBtn();
 // объяснялка: окошко с 3D-сценкой, которое рисует Claude (show_explainer); пока оно открыто — чат-лог под ним спрятан
 const GLANCE_Y = 0.8; // окошко сверху
 // закрыли из-за блокировки экрана — это не «ты вернулся»: спящего не будим
+$('explainer').addEventListener('pointerdown', () => touch(), true); // листает окошко — ребёнок тут (перерыв не рвёт)
 const explainer = new Explainer($('explainer'), { onClose: () => { if (state.away) return; touch(); scene.setEmotion('wink', 1.5); }, onStep: (i, n) => onExplainerStep(i, n) });
 // шаг объяснялки: колобок бросает взгляд на окошко; когда он молчит (листают кнопками или по таймеру) — ещё и рожица под шаг
 const STEP_EMO = (i, n) => (i === 0 ? 'thinking' : i === n - 1 ? 'smug' : i % 2 ? 'surprised' : 'happy');
@@ -138,7 +139,8 @@ explainer.hush = () => voice.stop();
 explainer.recMusic = () => !(voice.cfg.ttsReady && voice.neural && !voice.cfg.muted && performance.now() >= voice.neuralOffUntil); // без нейроголоса — шкатулка
 explainer.audioTap = () => {
   voice.captureStream?.();
-  return [[voice.bus, 1], [sfx.ready() && sfx.master, 3]];
+  sfx.ready(); // создаёт и будит контекст; master берём и спящим — запись идёт из тапа, он проснётся
+  return [[voice.bus, 1], [sfx.master, 3]];
 };
 explainer.onVideo = async (v) => {
   if (!v) return toast('Тут видео не записать — но мультик можно смотреть сколько хочешь!');
@@ -1744,7 +1746,7 @@ const COUNT_LINES = [
 ];
 function timeLine() {
   const r = Math.random();
-  if (r < 0.2) {
+  if (r < 0.2 && !cfg.kidsMode) {
     const ok = COUNT_LINES.filter(([t, , cond]) => cond() && fresh(t, 4 * 3600000));
     if (ok.length) {
       const [t, emo] = ok[Math.floor(Math.random() * ok.length)];
@@ -1900,7 +1902,7 @@ const idea = { asked: null, next: performance.now() + IDEA.firstMs, active: 0 };
 function offerIdea(now, forced = null) {
   if ((!forced && now < idea.next) || (reply && !reply.done) || state.welcomePending || cbWait.on) return false;
   // перерыв ждёт только идущий мультик или запись; остальное окошко закрываем — иначе любитель мультиков перерыва не дождётся
-  if (forced ? explainer.cartoon?.playing || explainer.rec : explainer.open) return false;
+  if (forced ? explainer.cartoon?.playing || explainer.rec || explainer.video?.pending : explainer.open) return false;
   const pool = ideaPool({ kids: cfg.kidsMode, hour: new Date().getHours(), photo: false });
   const it = forced && pool ? forced : pool?.length ? pick(pool) : null;
   if (!it) return false;
@@ -1922,7 +1924,10 @@ setInterval(() => {
   else if (since < IDEA.activeMs) idea.active += 30000;
   if (idea.active < IDEA.breakMs || since < 8000) return; // только что кликал или писал — дадим договорить
   if (!state.visible || state.seq || state.sleeping || voice.active || mic.recording || (state.chatOpen && els.input.value.trim())) return;
-  if (offerIdea(now, nextBreak())) idea.active = 0;
+  if (offerIdea(now, nextBreak())) {
+    breakShown();
+    idea.active = 0;
+  }
 }, 30000);
 // [18+] плашка при первом включении детского режима: Claude — для взрослых, детский режим — вместе со взрослым
 function kidsNotice() {

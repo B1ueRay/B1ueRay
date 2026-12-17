@@ -32,6 +32,14 @@ export function tzCountry(tz) {
 export function hotlineFor(locale, tz) {
   const byTz = tzCountry(tz);
   if (byTz) return HOTLINES[byTz];
+  // пояс настоящий (Asia/Almaty, Europe/Kyiv…), но не из таблицы — общий 112, а не номер страны по языку телефона
+  let zone = tz;
+  try {
+    zone = zone ?? Intl.DateTimeFormat().resolvedOptions().timeZone;
+  } catch {
+    zone = '';
+  }
+  if (/\//.test(zone || '') && !/^Etc\//.test(zone)) return HOTLINES.XX;
   let loc = locale;
   try {
     loc = loc || globalThis.navigator?.language || Intl.DateTimeFormat().resolvedOptions().locale;

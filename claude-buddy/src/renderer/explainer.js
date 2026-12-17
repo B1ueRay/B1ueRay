@@ -743,8 +743,11 @@ export class Explainer {
   recAudio() {
     try {
       const taps = [].concat(this.audioTap?.() || []).map((x) => (Array.isArray(x) ? x : [x, 1])).filter((x) => x[0]);
-      if (!taps.length) return null;
-      const ctx = taps[0][0].context;
+      const music = this.recMusic?.();
+      if (!taps.length && !music) return null;
+      // звуков нет (выключен звук, контекст ещё не создан) — шкатулке хватит своего контекста; запись идёт из тапа — разбудить можно
+      const ctx = taps[0]?.[0].context || (this.musicCtx ||= new AudioContext());
+      if (ctx.state !== 'running') ctx.resume?.().catch(() => {});
       const dest = ctx.createMediaStreamDestination();
       const undo = [];
       for (const [n, gain] of taps) {
@@ -763,7 +766,7 @@ export class Explainer {
         }
       }
       // голоса в записи нет (системный голос в запись не попадает) — тихая музыкальная шкатулка, чтобы видео не было немым
-      if (this.recMusic?.()) {
+      if (music) {
         const src = ctx.createBufferSource();
         src.buffer = musicBox(ctx.sampleRate);
         src.loop = true;

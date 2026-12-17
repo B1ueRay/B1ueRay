@@ -3,7 +3,7 @@
 // аккаунта пользователя (capability `sample`), фото с камеры и память в `db`.
 // Собирается в один HTML скриптом scripts/build-mobile.js.
 
-/* global BuddyScene, Voice, Sfx, IDEA, IDEA_SHRUG, IDEA_TASK, IDEA_NUDGE, KID_IDLE, nextBreak, ideaPool, KIDS_PROMPT, KIDS_NOTICE, kidsPrompt, kidsInput, kidsMask, kidsShown, kidsSoften, kidsWhole, Explainer, EXPLAINER_NAME, EXPLAINER_DESC, EXPLAINER_SCHEMA, EXPLAINER_PROMPT, explainerSpec, cartoonResult */
+/* global BuddyScene, Voice, Sfx, IDEA, IDEA_SHRUG, IDEA_TASK, IDEA_NUDGE, KID_IDLE, nextBreak, breakShown, ideaPool, KIDS_PROMPT, KIDS_NOTICE, kidsPrompt, kidsInput, kidsMask, kidsShown, kidsSoften, kidsWhole, Explainer, EXPLAINER_NAME, EXPLAINER_DESC, EXPLAINER_SCHEMA, EXPLAINER_PROMPT, explainerSpec, cartoonResult */
 const $ = (id) => document.getElementById(id);
 const els = {
   canvas: $('scene'), bubble: $('bubble'), bubbleText: $('bubbleText'), status: $('status'),
@@ -708,6 +708,7 @@ const COUNT_LINES = [
   ['Я сегодня сделал уже {tricks}, а ты ни одного. Хоть потянись.', 'smug', () => dayStat('tricks') >= 5],
 ];
 function countLine() {
+  if (settings.kids) return null; // детям — без «счётчиков» («кожаный», «ни одного трюка»)
   const ok = COUNT_LINES.filter(([t, , cond]) => cond() && fresh(t, 4 * 3600000));
   if (!ok.length) return null;
   const [t, emo] = rnd(ok);
@@ -1517,6 +1518,7 @@ function renderLog() {
 }
 // объяснялка: окошко-шторка с 3D-сценкой над строкой ввода (рисует Claude через show_explainer)
 const GLANCE_Y = -0.6; // шторка ниже головы
+$('explainer').addEventListener('pointerdown', () => touch(), true); // листает окошко — ребёнок тут (перерыв не рвёт)
 const explainer = new Explainer($('explainer'), { onClose: () => { layoutExplainer(); renderLog(); touch(); scene.setEmotion('wink', 1.5); }, onStep: (i, n) => onExplainerStep(i, n) });
 // шаг объяснялки: колобок бросает взгляд на окошко; когда он молчит (листают кнопками или по таймеру) — ещё и рожица под шаг
 const STEP_EMO = (i, n) => (i === 0 ? 'thinking' : i === n - 1 ? 'smug' : i % 2 ? 'surprised' : 'happy');
@@ -1558,7 +1560,8 @@ explainer.hush = () => voice.stop();
 explainer.recMusic = () => !(voice.cfg.ttsReady && voice.neural && !voice.cfg.muted && performance.now() >= voice.neuralOffUntil); // без нейроголоса — шкатулка
 explainer.audioTap = () => {
   voice.captureStream?.();
-  return [[voice.bus, 1], [sfx.ready() && sfx.master, 3]];
+  sfx.ready(); // создаёт и будит контекст; master берём и спящим — запись идёт из тапа, он проснётся
+  return [[voice.bus, 1], [sfx.master, 3]];
 };
 // файл зрителю: в claude.ai — capability downloads (её надо объявить при публикации: {downloads: true});
 // без неё — «Поделиться» с файлом или ссылка-скачивание, но им нужен свежий тап (вернуть false → кнопка «Забрать видео»)
@@ -1805,7 +1808,7 @@ const idea = { asked: null, sent: null, next: performance.now() + IDEA.firstMs, 
 function offerIdea(now, forced = null) {
   if ((!forced && now < idea.next) || state.busy || cbWait.on) return false;
   // перерыв ждёт только идущий мультик или запись; остальное окошко закрываем
-  if (forced ? explainer.cartoon?.playing || explainer.rec : explainer.open) return false;
+  if (forced ? explainer.cartoon?.playing || explainer.rec || explainer.video?.pending : explainer.open) return false;
   const pool = ideaPool({ kids: settings.kids, hour: new Date().getHours(), photo: canImages });
   const it = forced && pool ? forced : pool?.length ? pick(pool) : null;
   if (!it) return false;
@@ -1837,7 +1840,10 @@ setInterval(() => {
   else if (since < IDEA.activeMs) idea.active += 30000;
   if (idea.active < IDEA.breakMs || since < 8000) return; // только что тыкал или писал — дадим договорить
   if (!state.visible || state.seq || state.sleeping || voice.active || !calm(false)) return;
-  if (offerIdea(now, nextBreak())) idea.active = 0;
+  if (offerIdea(now, nextBreak())) {
+    breakShown();
+    idea.active = 0;
+  }
 }, 30000);
 // [18+] плашка при первом включении детского режима: Claude — для взрослых, детский режим — вместе со взрослым
 function kidsNotice() {
@@ -2017,6 +2023,9 @@ function setKids(on) {
   if (on) setTimeout(kidsNotice, 600); // [18+]
   renderSettings();
   turns = []; // правила поменялись — старый разговор (с матом или без) не тащим
+  endWait(); // и детская затея-дело больше не ждёт ответа
+  idea.asked = idea.sent = null;
+  cb.asked = cb.sent = null;
   // и ответ, который пишется по старым правилам, до ребёнка не доходит
   if (reply && !reply.done) ctl?.abort();
   reply = null;

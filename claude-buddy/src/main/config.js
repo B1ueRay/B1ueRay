@@ -124,7 +124,7 @@ function publicView(cfg) {
   // подпись настроек голоса (хэш, ключа в ней нет): renderer сбрасывает «нейроголос сломан», только если она поменялась
   view.ttsSig = require('crypto')
     .createHash('sha256')
-    .update(JSON.stringify(['ttsProvider', 'ttsBaseUrl', 'ttsApiKey', 'ttsModel', 'ttsVoice', 'ttsFolderId', 'apiKey', 'sttApiKey'].map((k) => cfg[k] ?? '')))
+    .update(JSON.stringify(['ttsProvider', 'ttsBaseUrl', 'ttsApiKey', 'ttsModel', 'ttsVoice', 'ttsFolderId', 'apiKey', 'sttApiKey', 'sttBaseUrl'].map((k) => cfg[k] ?? '')))
     .digest('hex')
     .slice(0, 12);
   return view;

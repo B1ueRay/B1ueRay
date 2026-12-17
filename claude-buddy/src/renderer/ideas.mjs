@@ -51,7 +51,8 @@ export const BREAK_IDEAS = [
   ['Глазкам пора отдохнуть: погуляй, поиграй или расскажи маме, папе или другому взрослому, что мы узнали.', 'love', 'Отдохнул!', { nowait: true }],
 ];
 let breakI = -1;
-export const nextBreak = () => BREAK_IDEAS[(breakI = (breakI + 1) % BREAK_IDEAS.length)];
+export const nextBreak = () => BREAK_IDEAS[(breakI + 1) % BREAK_IDEAS.length]; // смотрим, не двигая
+export const breakShown = () => void (breakI = (breakI + 1) % BREAK_IDEAS.length); // перерыв правда показан
 export const BREAK_IDEA = BREAK_IDEAS[0];
 // не ответил — без обид и без грустной рожицы: затея — приглашение, а не задание. Детям — и на вопросы «на потом»
 // затея-дело (task): нарисовать, найти, подышать — это минуты. Ждём дольше, раз тихонько подбадриваем, «ладно, потом» — не через 22 с
