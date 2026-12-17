@@ -93,15 +93,15 @@ import { RISKS, VERDICT, UNIT_ECONOMICS, KPIS, CHECKLIST, STOP_CRITERIA } from "
     <article class="offer">
       <div class="car">${carSvg(o.cls)}<div>
         <h3>${esc(o.car.label)} · <span class="mute" style="font-weight:500">${esc(o.car.model)}</span></h3>
-        <div class="mute">${esc(o.supplier)} · ${o.rating}★ (${o.reviews.toLocaleString("ru-RU")}) · осталось ${o.avail}</div>
+        <div class="mute">${esc(o.supplier)} · ${o.rating}★ (${o.reviews.toLocaleString("ru-RU")} отзывов после аренды)</div>
         <div class="trust" title="Индекс надёжности">Надёжность ${o.trust}<i><span style="width:${o.trust}%"></span></i></div>
         <div class="chips" style="margin-top:6px">${[o.car.gear, `${o.car.seats} мест`, o.car.fuel, o.fuel === "full-to-full" ? "полный—полный" : "предоплата топлива", o.kmPerDay ? `${o.kmPerDay} км/сут` : "без лимита км", `бесплатная отмена за ${o.freeCancelHours} ч`].map((t) => `<span class="chip">${esc(t)}</span>`).join("")}</div>
       </div></div>
       <div class="price">
-        <small>Итого за ${o.days} сут., всё включено</small>
+        <small>Итого за ${o.days} сут., все обязательные сборы включены</small>
         <b>${money(o.total)}</b>
         <small>сейчас ${money(o.payNow)} · на стойке ${money(o.payAtDesk)}</small>
-        <small>депозит ${money(o.deposit)} · франшиза ${o.excess ? money(o.excess) : "0 (возмещаем)"}</small>
+        <small>депозит ${money(o.deposit)} · франшиза ${money(o.excess)}${o.excessCovered ? ", возместит страховщик-партнёр" : ""}</small>
         <button class="pri" data-i="${i}" style="margin-top:6px">Детали и бронь</button>
       </div>
       ${o.warnings.length ? `<ul class="warn">${o.warnings.map((w) => `<li>${esc(w)}</li>`).join("")}</ul>` : ""}
@@ -132,7 +132,7 @@ import { RISKS, VERDICT, UNIT_ECONOMICS, KPIS, CHECKLIST, STOP_CRITERIA } from "
         <div><span>Платите сейчас</span><span>${money(o.payNow)}</span></div>
         <div><span>Платите на стойке</span><span>${money(o.payAtDesk)}</span></div>
         <div><span>Блокировка депозита на кредитной карте</span><span>${money(o.deposit)}</span></div></div>
-      <p class="note" style="margin:0">Права на 14-дневный отказ при аренде авто на даты нет (Директива 2011/83/ЕС, ст. 16). Бесплатная отмена у этого прокатчика — до ${o.freeCancelHours} ч до выдачи, позже — стоимость суток.</p>
+      <p class="note" style="margin:0">${o.paymentModel === "prepaid" ? `Онлайн оплачивается вся аренда. Прокатчик получит деньги через ${o.payoutAfterPickupDays} дня после выдачи машины.` : "Онлайн оплачиваются комиссия площадки и защита от франшизы, остальное — прокатчику на стойке."} Права на 14-дневный отказ при аренде авто на даты нет (Директива 2011/83/ЕС, ст. 16). Бесплатная отмена у этого прокатчика — до ${o.freeCancelHours} ч до выдачи, позже — стоимость суток.</p>
       <form id="bf" class="grid2">
         <label>Имя водителя<input id="bName" required autocomplete="name" value="Alex Demo"></label>
         <label>Email<input id="bEmail" type="email" required value="alex@example.com"></label>
@@ -155,7 +155,7 @@ import { RISKS, VERDICT, UNIT_ECONOMICS, KPIS, CHECKLIST, STOP_CRITERIA } from "
     const recent = books.filter((b) => b.createdAt > hourAgo).length;
     const driver = { name: $("bName").value, email: $("bEmail").value, licenceCountry: $("bLic").value, cardCountry: $("bCardC").value, idp: $("bIdp").checked };
     const risk = riskAssess(o, q, driver, new Date(), recent);
-    const msg = { approve: "Бронь подтверждена автоматически.", review: "Бронь на проверке: нужна верификация прав и селфи (KYC) и 3-D Secure.", decline: "Бронь отклонена антифродом. Деньги не списаны." }[risk.decision];
+    const msg = { approve: "Бронь подтверждена после 3-D Secure.", review: "Бронь на проверке: 3-D Secure, плюс верификация прав и селфи (KYC) и ручное одобрение.", decline: "Бронь отклонена антифродом. Деньги не списаны." }[risk.decision];
     let code = "";
     if (risk.decision !== "decline") {
       code = bookingCode(Date.now() + books.length);
@@ -191,7 +191,7 @@ import { RISKS, VERDICT, UNIT_ECONOMICS, KPIS, CHECKLIST, STOP_CRITERIA } from "
     const p = { bookingsPerMonth: +$("pb").value, avgDays: +$("pd").value, dayRate: +$("pr").value, commission: +$("pc").value / 100 };
     $("pbV").textContent = p.bookingsPerMonth; $("pdV").textContent = p.avgDays; $("prV").textContent = money(p.dayRate); $("pcV").textContent = $("pc").value + "%";
     const e = supplierEconomics(p);
-    $("pK").innerHTML = [["Оборот через площадку в месяц", money(e.gmv)], ["Комиссия площадке", money(e.fee)], ["Вам на счёт", money(e.net)], ["Удержано с неявок (no-show)", money(e.noShowSaved)]].map(([l, v]) => `<div class="kpi"><span class="mute">${l}</span><b>${v}</b></div>`).join("");
+    $("pK").innerHTML = [["Оборот через площадку в месяц", money(e.gmv)], ["Комиссия площадке", money(e.fee)], ["Вам после комиссии", money(e.net)], ["Средний чек брони", money(e.avgBooking)]].map(([l, v]) => `<div class="kpi"><span class="mute">${l}</span><b>${v}</b></div>`).join("");
     $("supRows").innerHTML = [...SUPPLIERS].sort((a, b) => trustScore(b) - trustScore(a)).map((s) => `<tr><td>${esc(s.name)}</td><td>${{ network: "сеть", regional: "регион", local: "локальный" }[s.tier]}</td><td><b>${trustScore(s)}</b></td><td>${s.rating} (${s.reviews})</td><td>${(s.fulfilment * 100).toFixed(1)}%</td><td>${s.complaints}</td><td>${s.debitOk ? "да" : "нет"}</td><td>${Math.round(s.commission * 100)}%</td></tr>`).join("");
   }
   for (const id of ["pb", "pd", "pr", "pc"]) $(id).addEventListener("input", renderPartners);

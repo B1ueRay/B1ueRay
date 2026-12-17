@@ -6,9 +6,13 @@ export const GRACE_MINUTES = 59;
 export const cityById = (id) => CITIES.find((c) => c.id === id);
 const round2 = (n) => Math.round(n * 100) / 100;
 
+// Inputs are local wall-clock times at the rental desk ("YYYY-MM-DDTHH:MM").
+// Parse them as UTC so a DST switch in the viewer's zone never adds a day.
+export const wall = (s) => Date.parse(String(s).slice(0, 16) + ":00Z");
+
 // Rental days: 24h blocks, with a 59-minute grace period, minimum one day.
 export function rentalDays(pickup, dropoff) {
-  const ms = new Date(dropoff) - new Date(pickup);
+  const ms = wall(dropoff) - wall(pickup);
   if (!Number.isFinite(ms) || ms <= 0) return 0;
   return Math.max(1, Math.ceil((ms - GRACE_MINUTES * 60e3) / (24 * HOUR)));
 }
@@ -21,7 +25,7 @@ export function distanceKm(a, b) {
 }
 
 export function seasonFactor(date) {
-  const m = new Date(date).getMonth() + 1;
+  const m = Number(String(date).slice(5, 7));
   if (m === 7 || m === 8) return 1.35;
   if (m === 6) return 1.15;
   if (m === 9 || m === 12) return 1.1;
@@ -70,6 +74,7 @@ function crossBorderCheck(s, cls, countries) {
     const info = COUNTRIES[c];
     if (!info) return `Неизвестная страна ${c}`;
     if (info.zone === "sanctioned") return `Въезд в ${info.name} запрещён (санкции ЕС)`;
+    if (info.zone === "blocked") return `Прокатчики не страхуют выезд в ${info.name}`;
     const cb = s.crossBorder;
     if (cb.onlyCountries && !cb.onlyCountries.includes(c)) return `Выезд в ${info.name} не разрешён прокатчиком`;
     if (cb.banned.includes(c) || !cb.zones.includes(info.zone)) return `Выезд в ${info.name} не разрешён прокатчиком`;
@@ -148,9 +153,13 @@ export function quoteOffer(s, cls, query) {
     quote: {
       supplierId: s.id, supplier: s.name, cls, car: c, days, dayRate, avail, distance, countries,
       lines: { base, discount, youngFee, airportFee, crossBorderFee, oneWayFee, fuelCharge, coverage },
-      rental, total, payNow, payAtDesk, deposit, excess: coverageKey === "full" ? 0 : excess, excessRaw: excess,
+      rental, total, payNow, payAtDesk, deposit, excess, excessCovered: coverageKey === "full",
       commission, coverageMargin, platformRevenue: round2(commission + coverageMargin),
-      supplierPayout: round2(rental - commission), payoutAfterPickupDays: 2,
+      paymentModel: s.paymentModel,
+      // "counter": the desk collects rental − commission directly; the platform pays nothing out
+      // and has nothing to withhold from, so compensations need an invoice to the supplier.
+      supplierPayout: s.paymentModel === "prepaid" ? round2(rental - commission) : 0,
+      payoutAfterPickupDays: s.paymentModel === "prepaid" ? 2 : null,
       freeCancelHours: s.freeCancelHours, fuel: s.fuel, kmPerDay: s.kmPerDay,
       trust: trustScore(s), rating: s.rating, reviews: s.reviews, coverage: coverageKey,
       warnings,
@@ -181,21 +190,26 @@ export function sortResults(list, sort = "value") {
 }
 
 // Cancellation fee given a cancel moment.
+// The fee never exceeds what was paid online, and the excess-cover premium is always refunded
+// (cover that never started is not kept).
 export function cancellationFee(quote, pickup, cancelAt) {
-  const hoursLeft = (new Date(pickup) - new Date(cancelAt)) / HOUR;
+  const hoursLeft = (wall(pickup) - cancelAt) / HOUR;
+  const cap = Math.max(0, round2(quote.payNow - (quote.lines?.coverage || 0)));
   if (hoursLeft >= quote.freeCancelHours) return 0;
-  if (hoursLeft > 0) return quote.dayRate;
-  return quote.payNow; // no-show
+  if (hoursLeft > 0) return Math.min(quote.dayRate, cap);
+  return cap; // no-show
 }
 
 // Booking-level fraud/ops scoring. Returns score, decision, reasons.
-export function riskAssess(quote, query, driver, now = new Date(), recentBookings = 0) {
+// Every payment goes through 3-D Secure; "review" adds driver KYC (licence + liveness)
+// and manual approval. Thresholds: review ≥ 30, decline ≥ 60.
+export function riskAssess(quote, query, driver, now = Date.now(), recentBookings = 0) {
   const reasons = [];
   const add = (pts, why) => { reasons.push({ pts, why }); };
-  const leadH = (new Date(query.pickup) - now) / HOUR;
+  const leadH = (wall(query.pickup) - now) / HOUR;
   const zones = quote.countries.map((c) => COUNTRIES[c].zone);
-  if (zones.includes("high")) add(40, "Маршрут в страну повышенного риска угона");
-  else if (zones.includes("balkans")) add(15, "Маршрут за пределы ЕС (Балканы)");
+  if (zones.includes("high")) add(45, "Маршрут в страну повышенного риска угона: только ручное одобрение");
+  else if (zones.includes("balkans")) add(30, "Маршрут за пределы ЕС (Балканы): ручное одобрение");
   if (leadH < 24 && ["premium", "suv", "van", "ev"].includes(quote.cls)) add(20, "Бронь дорогого класса меньше чем за 24 ч");
   if (Number(query.driverAge) < 25 && ["premium", "ev"].includes(quote.cls)) add(25, "Молодой водитель + премиум/электро");
   const pick = cityById(query.pickupCity), drop = cityById(query.dropoffCity || query.pickupCity);
@@ -203,9 +217,11 @@ export function riskAssess(quote, query, driver, now = new Date(), recentBooking
   const domain = String(driver.email || "").split("@")[1]?.toLowerCase();
   if (domain && DISPOSABLE_EMAIL_DOMAINS.includes(domain)) add(30, "Одноразовый email");
   if (driver.cardCountry && driver.licenceCountry && driver.cardCountry !== driver.licenceCountry) add(10, "Страна карты ≠ страна прав");
-  if (driver.licenceCountry && !COUNTRIES[driver.licenceCountry]?.eu && driver.licenceCountry !== "CH" && !driver.idp) add(15, "Права не ЕЭЗ без международного удостоверения (IDP)");
-  if (recentBookings >= 3) add(30, `Velocity: ${recentBookings} брони за последний час`);
-  if (quote.total > 1500) add(10, "Сумма аренды > 1500 €");
+  const lic = COUNTRIES[driver.licenceCountry];
+  if (driver.licenceCountry && !(lic?.eu || lic?.eea) && !driver.idp) add(15, "Права не ЕЭЗ без международного удостоверения (IDP)");
+  if (recentBookings > 3) add(100, `Velocity: ${recentBookings} брони за последний час — блок`);
+  else if (recentBookings >= 2) add(30, `Velocity: ${recentBookings} брони за последний час`);
+  if (quote.total > 1500 || quote.cls === "premium") add(30, "Премиум или аренда > 1500 €: обязательный KYC");
   const score = reasons.reduce((a, r) => a + r.pts, 0);
   const decision = score >= 60 ? "decline" : score >= 30 ? "review" : "approve";
   return { score, decision, reasons };
@@ -219,9 +235,8 @@ export function bookingCode(seed = Date.now()) {
 }
 
 // Supplier-side economics for the partner calculator.
-export function supplierEconomics({ bookingsPerMonth, avgDays, dayRate, commission, noShowRate = 0.03 }) {
+export function supplierEconomics({ bookingsPerMonth, avgDays, dayRate, commission }) {
   const gmv = bookingsPerMonth * avgDays * dayRate;
   const fee = gmv * commission;
-  const noShowSaved = bookingsPerMonth * noShowRate * dayRate; // first-day charge kept on no-shows
-  return { gmv: Math.round(gmv), fee: Math.round(fee), net: Math.round(gmv - fee + noShowSaved), noShowSaved: Math.round(noShowSaved) };
+  return { gmv: Math.round(gmv), fee: Math.round(fee), net: Math.round(gmv - fee), avgBooking: Math.round(avgDays * dayRate) };
 }

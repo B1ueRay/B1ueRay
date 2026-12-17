@@ -119,7 +119,8 @@ footer{border-top:1px solid var(--line)}
   <div class="layout">
     <aside>
       <section><h3>Сортировка</h3>
-        <select id="sort"><option value="value">Цена с учётом надёжности</option><option value="price">Самая низкая цена</option><option value="trust">Самые надёжные</option><option value="deposit">Минимальный депозит</option></select></section>
+        <select id="sort"><option value="value">Цена с учётом надёжности</option><option value="price">Самая низкая цена</option><option value="trust">Самые надёжные</option><option value="deposit">Минимальный депозит</option></select>
+        <p class="note">«С учётом надёжности»: итоговая цена × (1 + (100 − индекс надёжности) / 200). Платного продвижения в выдаче нет.</p></section>
       <section><h3>Класс</h3><div id="classBoxes"></div></section>
       <section><h3>Защита от франшизы</h3>
         <label class="c"><input type="radio" name="cov" id="covBasic" value="basic" checked> Базовая, в цене</label>
