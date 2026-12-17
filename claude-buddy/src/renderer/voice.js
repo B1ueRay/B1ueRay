@@ -464,9 +464,11 @@ export class Voice {
       // без звука — рот всё равно шевелится в такт "чтению"
       this.speaking = Boolean(text);
       this.uttStart = performance.now() / 1000;
-      this.fakeUntil = this.uttStart + Math.min(12, estimate * 0.85);
+      // сцена мультика без звука — столько, чтобы ребёнок успел прочитать субтитр (~1,5 с + 70 мс на знак)
+      const dur = Math.min(12, item?.scene != null ? Math.max(estimate * 0.85, 1.5 + text.length * 0.07) : estimate * 0.85);
+      this.fakeUntil = this.uttStart + dur;
       this.gotBoundary = false;
-      this.safety = setTimeout(finish, Math.min(12, estimate * 0.85) * 1000);
+      this.safety = setTimeout(finish, dur * 1000);
       return;
     }
 

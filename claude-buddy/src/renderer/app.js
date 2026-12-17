@@ -3,7 +3,7 @@ import { BuddyScene } from './scene.js';
 import { Voice, Mic } from './voice.js';
 import { Sfx } from './sfx.js';
 import { KIDS_NOTICE, kidsInput, kidsMask, kidsShown, kidsSoften, kidsWhole } from './kids.mjs';
-import { IDEA, IDEA_SHRUG, nextBreak, ideaPool } from './ideas.mjs';
+import { IDEA, IDEA_SHRUG, IDEA_TASK, IDEA_NUDGE, KID_IDLE, nextBreak, ideaPool } from './ideas.mjs';
 import { moodOf } from './mood.mjs';
 import { Explainer } from './explainer.js';
 
@@ -969,7 +969,7 @@ setInterval(() => {
   if (state.chatOpen && !els.input.value.trim() && now - state.lastInteraction > 25000 && !voice.active && !mic.recording && (!reply || reply.done)) {
     closeChat();
   }
-  const busy = voice.active || scene.activity.thinking || scene.activity.listening || state.chatOpen;
+  const busy = voice.active || scene.activity.thinking || scene.activity.listening || state.chatOpen || cbWait.on;
   if (!state.sleeping && cfg.sleepAfterMin > 0 && awayMin > cfg.sleepAfterMin && !busy) {
     state.sleeping = true;
     state.sleptAt = now;
@@ -1747,7 +1747,7 @@ function timeLine() {
     }
   }
   // своё для времени суток — чаще; общее — остальное; всё уже звучало за 2 часа — молчим
-  const line = (r < 0.6 && pick(DAY_LINES[dayPart()], 2 * 3600000)) || pick(IDLE_LINES, 2 * 3600000);
+  const line = cfg.kidsMode ? pick(KID_IDLE, 2 * 3600000) : (r < 0.6 && pick(DAY_LINES[dayPart()], 2 * 3600000)) || pick(IDLE_LINES, 2 * 3600000);
   return line && [fill(line[0]), line[1]];
 }
 state.nextChat = performance.now() + 150000;
@@ -1824,7 +1824,7 @@ setInterval(async () => {
 const cbWait = { on: false, timer: 0, quiet: false };
 const CB_SHRUG = ['ну ладно, потом расскажешь', 'ладно, не горит… потом расскажешь', 'молчишь? значит, секрет. уважаю', 'ок, в другой раз спрошу', 'эх… ну, потом так потом'];
 const CB_OH = ['о!', 'о! слушаю!', 'о-о, рассказывай!', 'ну-ну?'];
-function waitAnswer({ quiet = false, shrug = cfg.kidsMode ? IDEA_SHRUG : CB_SHRUG } = {}) {
+function waitAnswer({ quiet = false, shrug = cfg.kidsMode ? IDEA_SHRUG : CB_SHRUG, ms = 0, nudge = 0 } = {}) {
   cbWait.on = true;
   cbWait.quiet = quiet;
   scene.setActivity({ hopeful: true });
@@ -1837,7 +1837,16 @@ function waitAnswer({ quiet = false, shrug = cfg.kidsMode ? IDEA_SHRUG : CB_SHRU
     if (state.away || !state.visible || state.seq || voice.active || (reply && !reply.done) || els.input.value.trim()) return;
     showBubble(pick(shrug), { micro: true });
     scene.setEmotion(shrug === CB_SHRUG ? 'sad' : 'happy', 1.6); // ребёнку и на затею — без грустной рожицы
-  }, quiet ? 12000 : 22000);
+  }, ms || (quiet ? 12000 : 22000));
+  // долгое дело — раз тихонько подбодрить (не сбивая ожидание)
+  clearTimeout(cbWait.nudge);
+  if (nudge) {
+    cbWait.nudge = setTimeout(() => {
+      if (!cbWait.on || state.seq || voice.active || els.input.value.trim()) return;
+      showBubble(pick(IDEA_NUDGE), { micro: true });
+      scene.setEmotion('happy', 1.4);
+    }, nudge);
+  }
 }
 // его ответ кончился вопросом — ждёт: голова набок, взгляд на строку чата, ~12 с, молча.
 // Риторическое «круто, да?» тоже даст паузу ожидания — он не давит и не обижается
@@ -1864,6 +1873,7 @@ function endWait() {
   if (!cbWait.on) return false;
   cbWait.on = false;
   clearTimeout(cbWait.timer);
+  clearTimeout(cbWait.nudge);
   scene.setActivity({ hopeful: false });
   scene.hopeAt = null;
   return true;
@@ -1890,7 +1900,7 @@ function offerIdea(now, forced = null) {
   idea.next = now + (cfg.kidsMode ? IDEA.kidsGapMs : IDEA.grownGapMs);
   idea.asked = { t, at: Date.now() };
   say(t, emo, { noNote: true });
-  if (!it[3]?.nowait) waitAnswer({ shrug: IDEA_SHRUG });
+  if (!it[3]?.nowait) waitAnswer({ shrug: IDEA_SHRUG, ...(it[3]?.task ? { ms: IDEA_TASK.waitMs, nudge: IDEA_TASK.nudgeMs } : {}) });
   state.nextFreeWill = Math.max(state.nextFreeWill || 0, now + 4 * 60000);
   return true;
 }

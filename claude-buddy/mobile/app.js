@@ -3,7 +3,7 @@
 // аккаунта пользователя (capability `sample`), фото с камеры и память в `db`.
 // Собирается в один HTML скриптом scripts/build-mobile.js.
 
-/* global BuddyScene, Voice, Sfx, IDEA, IDEA_SHRUG, nextBreak, ideaPool, KIDS_PROMPT, KIDS_NOTICE, kidsPrompt, kidsInput, kidsMask, kidsShown, kidsSoften, kidsWhole, Explainer, EXPLAINER_NAME, EXPLAINER_DESC, EXPLAINER_SCHEMA, EXPLAINER_PROMPT, explainerSpec, cartoonResult */
+/* global BuddyScene, Voice, Sfx, IDEA, IDEA_SHRUG, IDEA_TASK, IDEA_NUDGE, KID_IDLE, nextBreak, ideaPool, KIDS_PROMPT, KIDS_NOTICE, kidsPrompt, kidsInput, kidsMask, kidsShown, kidsSoften, kidsWhole, Explainer, EXPLAINER_NAME, EXPLAINER_DESC, EXPLAINER_SCHEMA, EXPLAINER_PROMPT, explainerSpec, cartoonResult */
 const $ = (id) => document.getElementById(id);
 const els = {
   canvas: $('scene'), bubble: $('bubble'), bubbleText: $('bubbleText'), status: $('status'),
@@ -551,7 +551,7 @@ setInterval(() => {
   if (!state.visible || state.seq || document.hidden) return;
   const now = performance.now();
   const idle = now - state.lastTouch;
-  if (!state.sleeping && idle > 180000 && !voice.active && !state.busy && !explainer.open) { // листает сценку — не спим
+  if (!state.sleeping && idle > 180000 && !voice.active && !state.busy && !explainer.open && !cbWait.on) { // листает сценку — не спим
     state.sleeping = true;
     state.sleptAt = now;
     scene.setActivity({ sleeping: true });
@@ -719,7 +719,7 @@ function timeLine() {
   const cnt = r < 0.2 && countLine();
   if (cnt) return cnt;
   // своё для времени суток — чаще; общее — остальное; всё уже звучало за 2 часа — молчим
-  const line = (r < 0.6 && pick(DAY_LINES[dayPart()], 2 * 3600000)) || pick(IDLE_LINES, 2 * 3600000);
+  const line = settings.kids ? pick(KID_IDLE, 2 * 3600000) : (r < 0.6 && pick(DAY_LINES[dayPart()], 2 * 3600000)) || pick(IDLE_LINES, 2 * 3600000);
   return line && [fill(line[0]), line[1]];
 }
 
@@ -1734,7 +1734,7 @@ setInterval(async () => {
 const cbWait = { on: false, timer: 0, quiet: false };
 const CB_SHRUG = ['ну ладно, потом расскажешь', 'ладно, не горит… потом расскажешь', 'молчишь? значит, секрет. уважаю', 'ок, в другой раз спрошу', 'эх… ну, потом так потом'];
 const CB_OH = ['о!', 'о! слушаю!', 'о-о, рассказывай!', 'ну-ну?'];
-function waitAnswer({ quiet = false, shrug = settings.kids ? IDEA_SHRUG : CB_SHRUG } = {}) {
+function waitAnswer({ quiet = false, shrug = settings.kids ? IDEA_SHRUG : CB_SHRUG, ms = 0, nudge = 0 } = {}) {
   cbWait.on = true;
   cbWait.quiet = quiet;
   scene.setActivity({ hopeful: true });
@@ -1750,7 +1750,16 @@ function waitAnswer({ quiet = false, shrug = settings.kids ? IDEA_SHRUG : CB_SHR
     if (document.hidden || !state.visible || state.seq || state.busy || voice.active || els.input.value.trim()) return;
     showBubble(pick(shrug), { micro: true });
     scene.setEmotion(shrug === CB_SHRUG ? 'sad' : 'happy', 1.6); // ребёнку и на затею — без грустной рожицы
-  }, quiet ? 12000 : 22000);
+  }, ms || (quiet ? 12000 : 22000));
+  // долгое дело — раз тихонько подбодрить (не сбивая ожидание)
+  clearTimeout(cbWait.nudge);
+  if (nudge) {
+    cbWait.nudge = setTimeout(() => {
+      if (!cbWait.on || state.seq || voice.active || els.input.value.trim()) return;
+      showBubble(pick(IDEA_NUDGE), { micro: true });
+      scene.setEmotion('happy', 1.4);
+    }, nudge);
+  }
 }
 // его ответ кончился вопросом — ждёт: голова набок, взгляд на строку ввода, ~12 с, молча
 // ответ договорён — один раз на ответ: ждём ответа на его вопрос, после длинной речи — кружка.
@@ -1774,6 +1783,7 @@ function endWait() {
   if (!cbWait.on) return false;
   cbWait.on = false;
   clearTimeout(cbWait.timer);
+  clearTimeout(cbWait.nudge);
   scene.setActivity({ hopeful: false });
   scene.hopeAt = null;
   return true;
@@ -1808,7 +1818,7 @@ function offerIdea(now, forced = null) {
   cb.phTimer = setTimeout(() => {
     if (!els.input.value.trim()) els.input.placeholder = PLACEHOLDER;
   }, 3 * 60000);
-  if (!f.nowait) waitAnswer({ shrug: IDEA_SHRUG });
+  if (!f.nowait) waitAnswer({ shrug: IDEA_SHRUG, ...(f.task ? { ms: IDEA_TASK.waitMs, nudge: IDEA_TASK.nudgeMs } : {}) });
   nextChat = Math.max(nextChat, now + 3 * 60000);
   nextFree = Math.max(nextFree, now + 4 * 60000);
   return true;
