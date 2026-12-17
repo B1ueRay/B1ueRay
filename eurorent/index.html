@@ -1,0 +1,175 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Wheelway аренда авто</title>
+<meta name="claude:search" content="Прототип маркетплейса аренды автомобилей у прокатных компаний по всей Европе. Можно искать машину по городу и датам, сравнивать полную цену со всеми сборами, депозитом и правилами выезда за границу, бронировать с антифрод-проверкой, считать экономику прокатчика и смотреть реестр рисков проекта. Небесно-голубая шапка, белые карточки предложений, оранжевые акценты; похоже на агрегаторы аренды авто.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Outfit:wght@500;600;700&family=Inter:wght@400;500;600&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:light dark;--sky:light-dark(#4fb3e8,#123a57);--bg:light-dark(#f4f8fb,#0b1726);--card:light-dark(#fff,#12233a);--ink:light-dark(#10223a,#e8f0f8);--mute:light-dark(#4d6178,#9db0c6);--line:light-dark(#d9e4ee,#24405f);--or:#ff7a1a;--orInk:light-dark(#b94c00,#ffa05c);--ok:light-dark(#0f7a4a,#5fd49a);--bad:light-dark(#b42318,#ff8a80);--warnBg:light-dark(#fff4e8,#2c2010)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+html{scroll-padding-top:72px}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 Inter,system-ui,sans-serif;overflow-x:clip}
+h1,h2,h3{font-family:Outfit,Inter,sans-serif;line-height:1.1;margin:0}
+h1{font-size:clamp(30px,4.6vw,50px);color:#fff}
+h2{font-size:clamp(24px,3vw,34px);margin-bottom:12px}
+h3{font-size:19px}
+a{color:inherit}
+button,input,select{font:inherit;font-size:16px}
+button{cursor:pointer;min-height:44px;border-radius:10px;border:1px solid var(--line);background:var(--card);color:var(--ink);padding:0 16px}
+button.pri{background:var(--or);border-color:var(--or);color:#1a0d00;font-weight:600}
+button:focus-visible,input:focus-visible,select:focus-visible,a:focus-visible,summary:focus-visible{outline:3px solid var(--or);outline-offset:2px}
+input,select{min-height:44px;width:100%;border:1px solid var(--line);border-radius:10px;padding:8px 10px;background:var(--card);color:var(--ink)}
+input[type=checkbox]{width:20px;min-height:20px;accent-color:var(--or)}
+label{display:grid;gap:4px;font-size:14px;color:var(--mute);font-weight:500}
+.band{padding-block:clamp(24px,4vw,56px);padding-left:max(5vw,16px);padding-right:max(5vw,16px)}
+.wrap{max-width:1240px;margin:0 auto}
+header{background:var(--sky);color:#fff}
+nav{display:flex;gap:6px;align-items:center;flex-wrap:wrap;max-width:1240px;margin:0 auto}
+#hero{margin-top:24px}
+.logo{font:700 24px Outfit,sans-serif;margin-right:auto;display:flex;align-items:center;gap:10px;color:#fff;text-decoration:none}
+nav a.tab{color:#fff;text-decoration:none;padding:10px 14px;border-radius:999px;font-weight:600;font-size:15px}
+nav a.tab[aria-current=page]{background:#fff;color:#10223a}
+.lead{color:#fff;font-size:18px;max-width:60ch;margin:12px 0 22px;opacity:.95}
+form.search{background:var(--card);color:var(--ink);border-radius:18px;padding:16px;display:grid;gap:12px;grid-template-columns:repeat(auto-fit,minmax(160px,1fr));box-shadow:0 20px 40px -24px #0b2a4a}
+form.search .wide{grid-column:span 2}
+form.search .row{display:flex;gap:16px;flex-wrap:wrap;align-items:center;grid-column:1/-1;font-size:15px}
+form.search .row label{display:flex;flex-direction:row;align-items:center;gap:8px;color:var(--ink)}
+.chips{display:flex;flex-wrap:wrap;gap:6px}
+.chip{border:1px solid var(--line);border-radius:999px;padding:3px 10px;font-size:13px;color:var(--mute);background:var(--bg)}
+.chip.on{background:var(--or);border-color:var(--or);color:#1a0d00}
+.layout{display:grid;grid-template-columns:260px minmax(0,1fr);gap:24px;max-width:1240px;margin:0 auto}
+aside{display:grid;gap:16px;align-content:start}
+aside section{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:14px;display:grid;gap:8px}
+aside label.c{display:flex;flex-direction:row;gap:8px;align-items:center;color:var(--ink);font-weight:400;font-size:15px}
+.sum{display:flex;justify-content:space-between;align-items:baseline;gap:12px;flex-wrap:wrap;margin-bottom:12px}
+.offer{background:var(--card);border:1px solid var(--line);border-radius:16px;padding:16px;display:grid;grid-template-columns:minmax(0,1fr) auto;gap:12px 20px;margin-bottom:12px}
+.offer .car{display:grid;grid-template-columns:96px minmax(0,1fr);gap:14px;align-items:center}
+.offer svg{width:96px;height:56px}
+.price{text-align:right;display:grid;gap:2px;align-content:start}
+.price b{font:700 28px Outfit,sans-serif}
+.price small,.mute{color:var(--mute);font-size:14px}
+.trust{display:inline-flex;align-items:center;gap:6px;font-weight:600;font-size:14px}
+.trust i{display:inline-block;width:60px;height:8px;border-radius:4px;background:var(--line);overflow:hidden}
+.trust i span{display:block;height:100%;background:var(--ok)}
+.warn{grid-column:1/-1;background:var(--warnBg);border-radius:10px;padding:8px 12px;font-size:14px;margin:0;list-style:none;display:grid;gap:2px}
+.warn li::before{content:"! ";color:var(--orInk);font-weight:700}
+details.excl{background:var(--card);border:1px dashed var(--line);border-radius:14px;padding:12px 16px}
+details.excl summary{cursor:pointer;font-weight:600;min-height:28px}
+table{border-collapse:collapse;width:100%;font-size:15px}
+th,td{text-align:left;padding:8px 10px;border-bottom:1px solid var(--line);vertical-align:top}
+th{font-size:13px;color:var(--mute);font-weight:600}
+.scroll{overflow-x:auto}
+dialog{border:0;border-radius:18px;padding:0;width:min(720px,calc(100vw - 24px));background:var(--card);color:var(--ink)}
+dialog::backdrop{background:#0b1726aa}
+dialog .in{padding:20px;display:grid;gap:14px}
+.lines{display:grid;gap:4px}
+.lines div{display:flex;justify-content:space-between;gap:12px;border-bottom:1px dotted var(--line);padding:3px 0}
+.lines .tot{font-weight:700;font-size:18px;border:0}
+.grid2{display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:12px}
+.verdict{border-radius:12px;padding:12px 14px;font-weight:500}
+.verdict.approve{background:light-dark(#e3f6ec,#103322)}.verdict.review{background:var(--warnBg)}.verdict.decline{background:light-dark(#fde7e5,#3a1512)}
+.view{display:none}.view.on{display:block}
+.kpis{display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:12px;margin:16px 0 28px}
+.kpi{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:14px}
+.kpi b{display:block;font:700 30px Outfit,sans-serif}
+.heat{display:grid;grid-template-columns:28px repeat(5,minmax(0,1fr));gap:4px;max-width:560px}
+.heat div{aspect-ratio:1.6;border-radius:6px;display:grid;place-items:center;font-weight:700;font-size:15px;color:#10223a}
+.heat .ax{background:none;color:var(--mute);font-size:13px;font-weight:500;aspect-ratio:auto}
+.bar{height:10px;border-radius:5px;background:var(--line);overflow:hidden}.bar span{display:block;height:100%;background:var(--or)}
+.lvl{font-weight:700;border-radius:6px;padding:1px 8px;font-size:13px;white-space:nowrap}
+.lvl.h{background:#ff7a1a;color:#1a0d00}.lvl.m{background:light-dark(#ffe2c7,#5a3712)}.lvl.l{background:light-dark(#dcefdb,#173a22)}
+.note{font-size:13px;color:var(--mute)}
+footer{border-top:1px solid var(--line)}
+@media(max-width:860px){.layout{grid-template-columns:minmax(0,1fr)}aside{order:2}form.search .wide{grid-column:auto}}
+@media(max-width:600px){table{font-size:13px}.stack thead{display:none}.stack tr{display:grid;padding-block:10px}.stack td{display:flow-root;border:0;padding:3px 0;padding-inline-start:8em;text-align:start}.stack td::before{content:attr(data-l);float:inline-start;width:7.5em;margin-inline-start:-8em;white-space:normal;color:var(--mute)}.stack td:empty{display:none}.offer{grid-template-columns:minmax(0,1fr)}.price{text-align:left}}
+@media(prefers-reduced-motion:reduce){*{transition:none!important;animation:none!important}}
+</style>
+<script>new MutationObserver(()=>{for(const c of document.querySelectorAll('.stack td:not([data-l])')){let i=0,p=c;while(p=p.previousElementSibling)i+=p.colSpan;c.dataset.l=c.closest('table').rows[0].cells[i]?.textContent||''}}).observe(document,{childList:true,subtree:true})</script>
+</head>
+<body>
+<header class="band">
+  <nav>
+    <a class="logo" href="#search"><svg width="30" height="30" viewBox="0 0 30 30" aria-hidden="true"><circle cx="15" cy="15" r="13" fill="none" stroke="#fff" stroke-width="3"/><circle cx="15" cy="15" r="4" fill="#ff7a1a"/><path d="M15 2v9M15 19v9M2 15h9M19 15h9" stroke="#fff" stroke-width="2.5"/></svg>Wheelway</a>
+    <a class="tab" href="#search">Поиск</a>
+    <a class="tab" href="#bookings">Мои брони</a>
+    <a class="tab" href="#partners">Прокатчикам</a>
+    <a class="tab" href="#risks">Риски и экономика</a>
+  </nav>
+  <div class="wrap" id="hero">
+    <h1>Машина в любой точке Европы. Цена — сразу вся.</h1>
+    <p class="lead">Сравниваем локальные и сетевые прокаты. В цене сразу все обязательные сборы, депозит и правила выезда за границу. Никаких сюрпризов на стойке.</p>
+    <form class="search" id="sf">
+      <label>Город выдачи<select id="pickupCity"></select></label>
+      <label>Город возврата<select id="dropoffCity"></select></label>
+      <label>Выдача<input type="datetime-local" id="pickup" required></label>
+      <label>Возврат<input type="datetime-local" id="dropoff" required></label>
+      <label>Возраст водителя<input type="number" id="driverAge" min="18" max="99" value="30"></label>
+      <label>Карта для депозита<select id="cardType"><option value="credit">Кредитная</option><option value="debit">Дебетовая</option></select></label>
+      <div class="row"><label><input type="checkbox" id="airport" checked> Выдача в аэропорту</label><span class="mute">Ещё поеду в:</span><div class="chips" id="countryChips"></div></div>
+    </form>
+  </div>
+</header>
+
+<main>
+<section class="view band" id="v-search">
+  <div class="layout">
+    <aside>
+      <section><h3>Сортировка</h3>
+        <select id="sort"><option value="value">Цена с учётом надёжности</option><option value="price">Самая низкая цена</option><option value="trust">Самые надёжные</option><option value="deposit">Минимальный депозит</option></select>
+        <p class="note">«С учётом надёжности»: итоговая цена × (1 + (100 − индекс надёжности) / 200). Платного продвижения в выдаче нет.</p></section>
+      <section><h3>Класс</h3><div id="classBoxes"></div></section>
+      <section><h3>Защита от франшизы</h3>
+        <label class="c"><input type="radio" name="cov" id="covBasic" value="basic" checked> Базовая, в цене</label>
+        <label class="c"><input type="radio" name="cov" id="covFull" value="full"> Полная (партнёр-страховщик)</label>
+        <p class="note">Возмещает франшизу после поездки. Депозит прокатчик всё равно заблокирует.</p></section>
+      <section><h3>Валюта</h3><select id="cur"></select><p class="note">Курсы демо, не биржевые.</p></section>
+    </aside>
+    <div>
+      <div class="sum"><h2 id="resTitle">Предложения</h2><span class="mute" id="resMeta"></span></div>
+      <div id="results"></div>
+      <details class="excl" id="exclBox"><summary id="exclSum"></summary><div class="scroll"><table class="stack"><thead><tr><th>Прокатчик</th><th>Класс</th><th>Почему скрыто</th></tr></thead><tbody id="exclRows"></tbody></table></div></details>
+      <p class="note">Все прокатчики в прототипе вымышленные, цены и наличие — демо.</p>
+    </div>
+  </div>
+</section>
+
+<section class="view band" id="v-bookings">
+  <div class="wrap"><h2>Мои брони</h2><p class="mute">Хранятся только в этом браузере. Оплата в прототипе не списывается.</p><div id="bookList"></div></div>
+</section>
+
+<section class="view band" id="v-partners">
+  <div class="wrap">
+    <h2>Прокатчикам: сколько вы заработаете</h2>
+    <p class="mute">Комиссия только с подтверждённых аренд. Выплата через 2 дня после выдачи машины, через лицензированного платёжного провайдера.</p>
+    <div class="grid2" style="margin:16px 0">
+      <label>Броней в месяц <input type="range" id="pb" min="10" max="2000" step="10" value="300"><span id="pbV"></span></label>
+      <label>Средняя длительность, дней <input type="range" id="pd" min="1" max="21" value="6"><span id="pdV"></span></label>
+      <label>Средняя ставка в сутки, € <input type="range" id="pr" min="15" max="150" value="42"><span id="prV"></span></label>
+      <label>Комиссия площадки <input type="range" id="pc" min="10" max="25" value="18"><span id="pcV"></span></label>
+    </div>
+    <div class="kpis" id="pK"></div>
+    <h3 style="margin:24px 0 10px">Рейтинг надёжности прокатчиков</h3>
+    <p class="mute">Байесовский рейтинг отзывов (50 баллов), доля выданных как забронировано (25), жалобы (15), проверка документов KYB (10).</p>
+    <div class="scroll"><table class="stack"><thead><tr><th>Прокатчик</th><th>Тип</th><th>Индекс</th><th>Рейтинг</th><th>Выдано как забронировано</th><th>Жалоб на 100</th><th>Дебет</th><th>Комиссия</th></tr></thead><tbody id="supRows"></tbody></table></div>
+    <h3 style="margin:28px 0 10px">Условия подключения</h3>
+    <div class="grid2" id="onboard"></div>
+  </div>
+</section>
+
+<section class="view band" id="v-risks">
+  <div class="wrap" id="riskRoot"></div>
+</section>
+</main>
+
+<footer class="band"><div class="wrap note">Wheelway — прототип для оценки идеи. Не оператор аренды, не страховщик и не платёжный сервис. Все компании вымышленные.</div></footer>
+
+<dialog id="dlg"><div class="in" id="dlgIn"></div></dialog>
+
+<script type="module" src="app.js"></script>
+<script type="module">const h=self.claude?.hot,$=i=>document.getElementById(i),v=e=>/checkbox|radio/.test(e.type)?e.checked:e.value,was={},t={},L=new Promise(r=>addEventListener('DOMContentLoaded',r)).then(()=>document.querySelectorAll('input,textarea,select').forEach(e=>{if(/^[cr]|-o/.test(e.type)||!/[^a-z](file|select-m.*|pass(wd|words?|code|phrase|port)?|pwd|[a-z]*(secret|token)|(api|private)[\W_]*keys?|cc(n.*)?|(credit|debit)?card(n.*)?|cv[vc]|security[\W_]*(code|num.*)|ssn|iban|pin(code)?|t?otp|(account|routing)[\W_]*n(um(ber)?|o)|one-time)[^a-z]/i.test(['',e.type,e.id,e.name,e.autocomplete,e.ariaLabel,e.placeholder,e.labels?.[0]?.textContent,''].join().replace(/[A-Z]+/g,c=>' '+c)))was[e.id]=v(e)}));let n=0;for(const x of['keydown','pointerdown'])addEventListener(x,e=>e.isTrusted&&(n=0),true);addEventListener('input',e=>{t[e.target.id]=1;h?.snapshot(()=>({_:Object.keys(t).filter(i=>i in was&&$(i)).map(i=>[i,was[i],v($(i))]),n:n+1}))},true);h?.ready(async d=>{await L;if((n=d.n|0)<9)d._?.forEach(([i,a,b])=>{const e=$(i),c=e&&v(e);if(e&&was[i]===a&&c!==b)if(b===!!b)e.click();else if(e.value=b,e.value!==b)e.value=c;else for(const x of['input','change'])e.dispatchEvent(new Event(x,{bubbles:true}))})})</script>
+</body>
+</html>
