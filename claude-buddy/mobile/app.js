@@ -3,7 +3,7 @@
 // аккаунта пользователя (capability `sample`), фото с камеры и память в `db`.
 // Собирается в один HTML скриптом scripts/build-mobile.js.
 
-/* global BuddyScene, Voice, Sfx, IDEA, IDEA_SHRUG, IDEA_TASK, IDEA_NUDGE, KID_IDLE, nextBreak, breakShown, ideaPool, KIDS_PROMPT, KIDS_NOTICE, kidsPrompt, kidsInput, kidsMask, kidsShown, kidsSoften, kidsWhole, Explainer, EXPLAINER_NAME, EXPLAINER_DESC, EXPLAINER_SCHEMA, EXPLAINER_PROMPT, explainerSpec, cartoonResult */
+/* global BuddyScene, Voice, Sfx, IDEA, IDEA_SHRUG, IDEA_TASK, IDEA_NUDGE, KID_IDLE, KID_OPEN, nextBreak, breakShown, ideaPool, KIDS_PROMPT, KIDS_NOTICE, kidsPrompt, kidsInput, kidsMask, kidsShown, kidsSoften, kidsWhole, Explainer, EXPLAINER_NAME, EXPLAINER_DESC, EXPLAINER_SCHEMA, EXPLAINER_PROMPT, explainerSpec, cartoonResult */
 const $ = (id) => document.getElementById(id);
 const els = {
   canvas: $('scene'), bubble: $('bubble'), bubbleText: $('bubbleText'), status: $('status'),
@@ -374,6 +374,15 @@ let lastEmoteAt = 0;
 // прошлого ответа (держится 6 с и прятала «думаю») и, может, «хм»
 function reactToMood(text, withPhoto) {
   const mood = text && state.visible ? moodOf(text) : '';
+  // ответил на его затею — сразу рад (дело) или удивлён-заинтересован (загадка); верно ли — решит Claude
+  const ia = idea.asked;
+  if (!mood && text && ia && Date.now() - ia.at < 5 * 60000) {
+    scene.setEmotion(ia.task ? 'happy' : 'surprised', 1.2);
+    emoFx(ia.task ? 'love' : 'surprised');
+    sfx.blip();
+    lastEmoteAt = performance.now();
+    return;
+  }
   if (!mood) {
     scene.setEmotion('neutral');
     return ackSound(withPhoto);
@@ -565,10 +574,13 @@ setInterval(() => {
   if (idle > 45000 && now > nextFree) return freeWill(now);
   // [15] болтовня от скуки: телефон лежит открытым, ты молчишь — без запроса к Claude, только заготовки
   if (idle > 35000 && now > nextChat) {
+    // детям первая затея — через минуту; слот болтовни раньше неё не тратим на заготовку
+    const first = settings.kids && !idea.offered && idea.born + IDEA.kidsFirstMs;
+    if (first && now < first) return void (nextChat = first);
     nextChat = now + (1.5 + Math.random() * 2) * 60000 * FW_PACE[dayPart()];
     nextFree = Math.max(nextFree, now + 30000);
     // [затеи] вместо части болтовни — маленькое дело для тебя (детям чаще, взрослым изредка)
-    if (Math.random() < (settings.kids ? IDEA.kidsChance : IDEA.grownChance) && offerIdea(now)) return;
+    if (((settings.kids && !idea.offered) || Math.random() < (settings.kids ? IDEA.kidsChance : IDEA.grownChance)) && offerIdea(now)) return;
     const line = Math.random() < 0.6 && timeLine();
     if (line) say(...line);
   }
@@ -793,6 +805,11 @@ function welcomeLine(min, cold = false) {
     note(`не виделись ${plural(days, 'день', 'дня', 'дней')}`);
     setTimeout(() => (days >= 7 ? doTrick('backflip') : scene.waveHello(2.5)), 2200);
     return re;
+  }
+  if (settings.kids) {
+    // детям — своё приветствие: без «комы», кофе и «рабочего дня»
+    const k = pick(KID_OPEN, 3 * 3600000);
+    if (k) return [k[0], k[1]];
   }
   const part = dayPart();
   const r = Math.random();
@@ -1804,11 +1821,12 @@ els.input.addEventListener('input', () => {
 // [затеи] сам предлагает маленькое дело и ждёт ответа: заготовка (без запроса к Claude), подсказка в строке ввода,
 // а в контекст следующего сообщения — «ты сам предложил затею…», чтобы «мячик!» Claude понял и продолжил.
 // forced — затея вне очереди (перерыв): без мешка и без паузы между затеями, но не ночью
-const idea = { asked: null, sent: null, next: performance.now() + IDEA.firstMs, active: 0 };
+const idea = { asked: null, sent: null, next: performance.now() + IDEA.firstMs, born: performance.now(), offered: false, active: 0 };
 function offerIdea(now, forced = null) {
-  if ((!forced && now < idea.next) || state.busy || cbWait.on) return false;
+  const gate = settings.kids && !idea.offered ? idea.born + IDEA.kidsFirstMs : idea.next; // детям первая — через минуту
+  if ((!forced && now < gate) || state.busy || cbWait.on) return false;
   // перерыв ждёт только идущий мультик или запись; остальное окошко закрываем
-  if (forced ? explainer.cartoon?.playing || explainer.rec || explainer.video?.pending : explainer.open) return false;
+  if (forced ? explainer.cartoon?.playing || explainer.rec || (explainer.open && explainer.video?.pending) : explainer.open) return false;
   const pool = ideaPool({ kids: settings.kids, hour: new Date().getHours(), photo: canImages });
   const it = forced && pool ? forced : pool?.length ? pick(pool) : null;
   if (!it) return false;
@@ -1816,7 +1834,8 @@ function offerIdea(now, forced = null) {
   const [t, emo, hint] = it;
   const f = it[3] || {};
   idea.next = now + (settings.kids ? IDEA.kidsGapMs : IDEA.grownGapMs);
-  idea.asked = { t, at: Date.now(), show: Boolean(f.show) };
+  idea.asked = { t, at: Date.now(), show: Boolean(f.show), task: Boolean(f.task) };
+  if (!forced) idea.offered = true;
   say(t, emo, { noNote: true });
   clearTimeout(bubbleTimer);
   bubbleTimer = setTimeout(hideBubble, 15000); // дать прочитать и подумать

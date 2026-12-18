@@ -393,7 +393,9 @@ class Brain {
         // мультик показан (и рядом только память) — сцены и загадку он озвучит сам, второй круг к API не нужен:
         // хвост говорим заготовкой. История валидна: tool_result, следом — следующая реплика пользователя
         const quietCartoon =
-          run.cartoonSpec && toolUses.every((tu, i) => !results[i].is_error && (SILENT_TOOLS.has(tu.name) || tu.name === EXPLAINER_NAME));
+          run.cartoonSpec &&
+          toolUses.some((tu, i) => tu.name === EXPLAINER_NAME && !results[i].is_error) && // мультик — в этом шаге, а не раньше
+          toolUses.every((tu, i) => !results[i].is_error && (SILENT_TOOLS.has(tu.name) || tu.name === EXPLAINER_NAME));
         if (quietCartoon) {
           const tail = pickOne(run.cartoonSpec.quiz ? CARTOON_TAIL : CARTOON_TAIL_NOQUIZ);
           emit({ type: 'text', delta: `${run.hadText ? ' ' : ''}${tail}` });

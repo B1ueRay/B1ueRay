@@ -3,7 +3,7 @@ import { BuddyScene } from './scene.js';
 import { Voice, Mic } from './voice.js';
 import { Sfx } from './sfx.js';
 import { KIDS_NOTICE, kidsInput, kidsMask, kidsShown, kidsSoften, kidsWhole } from './kids.mjs';
-import { IDEA, IDEA_SHRUG, IDEA_TASK, IDEA_NUDGE, KID_IDLE, nextBreak, breakShown, ideaPool } from './ideas.mjs';
+import { IDEA, IDEA_SHRUG, IDEA_TASK, IDEA_NUDGE, KID_IDLE, KID_OPEN, nextBreak, breakShown, ideaPool } from './ideas.mjs';
 import { moodOf } from './mood.mjs';
 import { Explainer } from './explainer.js';
 
@@ -591,6 +591,15 @@ function ackSound(withScreen = false) {
 // Иначе — сбросить эмоцию прошлого ответа (держится 6 с), чтобы она не прятала «думаю», и, может, хмыкнуть
 function reactToMood(text, withScreen) {
   const mood = text && state.visible ? moodOf(text) : '';
+  // ответил на его затею — сразу рад (дело) или удивлён-заинтересован (загадка); верно ли — решит Claude
+  const ia = idea.asked;
+  if (!mood && text && ia && Date.now() - ia.at < 5 * 60000) {
+    scene.setEmotion(ia.task ? 'happy' : 'surprised', 1.2);
+    emoFx(ia.task ? 'love' : 'surprised');
+    sfx.blip();
+    lastEmoteAt = performance.now();
+    return;
+  }
   if (!mood) {
     scene.setEmotion('neutral');
     return ackSound(withScreen);
@@ -721,6 +730,10 @@ function greet(awayMs = Infinity) {
   if (reunion(gapDays)) return;
   if (awayMs < 2 * 60000) return say(pick(QUICK_BACK), pick(GREET_EMOS), { micro: true });
   // [1] утро/ночь/понедельник/пятница — не чаще раза в 3 часа, иначе «Поздновато ты» на каждый хоткей
+  if (cfg.kidsMode) {
+    const k = pick(KID_OPEN, 3 * 3600000);
+    if (k) return say(...k);
+  }
   const t = Math.random() < 0.6 && timeGreet();
   if (t && fresh(t[0], 3 * 3600000)) {
     saidAt.set(t[0], Date.now());
@@ -1767,7 +1780,7 @@ setInterval(() => {
   if (Date.now() - pres.lastTyping < 60000) return; // печатаешь — болтовню от скуки отложим
   state.nextChat = now + (2 + Math.random() * 3) * 60000;
   // [затеи] вместо части болтовни — маленькое дело для тебя (детям чаще, взрослым изредка)
-  if (Math.random() < (cfg.kidsMode ? IDEA.kidsChance : IDEA.grownChance) && offerIdea(now)) return;
+  if (((cfg.kidsMode && !idea.offered) || Math.random() < (cfg.kidsMode ? IDEA.kidsChance : IDEA.grownChance)) && offerIdea(now)) return;
   if (Math.random() > 0.35) return;
   const line = timeLine();
   if (line) say(...line);
@@ -1898,18 +1911,20 @@ els.input.addEventListener('input', () => els.input.value.trim() && answerStarts
 // [затеи] сам предлагает маленькое дело и ждёт ответа: заготовка (без запроса к Claude), клик по нему или чат — ответ;
 // в контекст следующего сообщения — «ты сам предложил затею…», чтобы «мячик!» Claude понял и продолжил.
 // forced — затея вне очереди (перерыв): без мешка и без паузы между затеями, но не ночью
-const idea = { asked: null, next: performance.now() + IDEA.firstMs, active: 0 };
+const idea = { asked: null, next: performance.now() + IDEA.firstMs, born: performance.now(), offered: false, active: 0 };
 function offerIdea(now, forced = null) {
-  if ((!forced && now < idea.next) || (reply && !reply.done) || state.welcomePending || cbWait.on) return false;
+  const gate = cfg.kidsMode && !idea.offered ? idea.born + IDEA.kidsFirstMs : idea.next; // детям первая — через минуту
+  if ((!forced && now < gate) || (reply && !reply.done) || state.welcomePending || cbWait.on) return false;
   // перерыв ждёт только идущий мультик или запись; остальное окошко закрываем — иначе любитель мультиков перерыва не дождётся
-  if (forced ? explainer.cartoon?.playing || explainer.rec || explainer.video?.pending : explainer.open) return false;
+  if (forced ? explainer.cartoon?.playing || explainer.rec || (explainer.open && explainer.video?.pending) : explainer.open) return false;
   const pool = ideaPool({ kids: cfg.kidsMode, hour: new Date().getHours(), photo: false });
   const it = forced && pool ? forced : pool?.length ? pick(pool) : null;
   if (!it) return false;
   const [t, emo] = it;
   if (forced && explainer.open) explainer.close();
   idea.next = now + (cfg.kidsMode ? IDEA.kidsGapMs : IDEA.grownGapMs);
-  idea.asked = { t, at: Date.now() };
+  idea.asked = { t, at: Date.now(), task: Boolean(it[3]?.task) };
+  if (!forced) idea.offered = true;
   say(t, emo, { noNote: true });
   if (!it[3]?.nowait) waitAnswer({ shrug: IDEA_SHRUG, ...(it[3]?.task ? { ms: IDEA_TASK.waitMs, nudge: IDEA_TASK.nudgeMs } : {}) });
   state.nextFreeWill = Math.max(state.nextFreeWill || 0, now + 4 * 60000);
