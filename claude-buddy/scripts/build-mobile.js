@@ -39,7 +39,7 @@ const js = [
   asModule(read('src/renderer/voice.js'), ['Voice']),
   asModule(read('src/renderer/sfx.js'), ['Sfx']),
   asModule(read('src/renderer/mood.mjs'), ['moodOf']),
-  asModule(read('src/renderer/ideas.mjs'), ['IDEA', 'IDEA_SHRUG', 'IDEA_TASK', 'IDEA_NUDGE', 'KID_IDLE', 'KID_OPEN', 'nextBreak', 'breakShown', 'ideaPool']),
+  asModule(read('src/renderer/ideas.mjs'), ['IDEA', 'IDEA_SHRUG', 'IDEA_TASK', 'IDEA_NUDGE', 'KID_IDLE', 'KID_OPEN','KID_BACK','kidNight', 'nextBreak', 'breakShown', 'ideaPool']),
   asModule(read('src/renderer/kids.mjs'), ['KIDS_PROMPT', 'KIDS_NOTICE', 'kidsPrompt', 'kidsInput', 'kidsMask', 'kidsShown', 'kidsSoften', 'kidsWhole']),
   asModule(read('src/renderer/explainer-spec.mjs'), ['EXPLAINER_NAME', 'EXPLAINER_DESC', 'EXPLAINER_SCHEMA', 'EXPLAINER_PROMPT', 'explainerSpec', 'cartoonResult']),
   asModule(read('src/renderer/explainer.js'), ['Explainer']),

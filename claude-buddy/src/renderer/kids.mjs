@@ -17,9 +17,9 @@ export const HOTLINES = {
 };
 const LANG_COUNTRY = { ru: 'RU', de: 'DE' };
 // Часовой пояс точнее языка: семья в Германии с телефоном на русском получит 112 / 116 111, а не российский 8-800.
-const TZ_COUNTRY = { 'Europe/London': 'GB', 'Europe/Belfast': 'GB', 'GB': 'GB', 'Europe/Berlin': 'DE', 'Europe/Busingen': 'DE' };
+const TZ_COUNTRY = { 'Europe/London': 'GB', 'Europe/Belfast': 'GB', 'GB': 'GB', 'Europe/Jersey': 'GB', 'Europe/Guernsey': 'GB', 'Europe/Isle_of_Man': 'GB', 'Europe/Berlin': 'DE', 'Europe/Busingen': 'DE' };
 const RU_TZ = /^(Europe\/(Moscow|Kaliningrad|Samara|Volgograd|Saratov|Ulyanovsk|Astrakhan|Kirov|Simferopol)|Asia\/(Yekaterinburg|Omsk|Novosibirsk|Barnaul|Tomsk|Novokuznetsk|Krasnoyarsk|Irkutsk|Chita|Yakutsk|Khandyga|Vladivostok|Ust-Nera|Magadan|Sakhalin|Srednekolymsk|Kamchatka|Anadyr))$/;
-const US_TZ = /^(America\/(New_York|Detroit|Chicago|Denver|Phoenix|Los_Angeles|Anchorage|Juneau|Sitka|Nome|Boise|Menominee|Adak|Yakutat|Metlakatla|Indianapolis|Fort_Wayne|Louisville|Knox_IN|Puerto_Rico|Indiana\/.+|Kentucky\/.+|North_Dakota\/.+)|Pacific\/Honolulu|US\/.+)$/;
+const US_TZ = /^(America\/(New_York|Detroit|Chicago|Denver|Phoenix|Los_Angeles|Anchorage|Juneau|Sitka|Nome|Boise|Menominee|Adak|Yakutat|Metlakatla|Indianapolis|Fort_Wayne|Louisville|Knox_IN|Puerto_Rico|St_Thomas|Indiana\/.+|Kentucky\/.+|North_Dakota\/.+)|Pacific\/(Honolulu|Guam|Saipan|Pago_Pago)|US\/.+)$/;
 export function tzCountry(tz) {
   try {
     tz = tz ?? Intl.DateTimeFormat().resolvedOptions().timeZone;

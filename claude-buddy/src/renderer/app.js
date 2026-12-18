@@ -3,7 +3,7 @@ import { BuddyScene } from './scene.js';
 import { Voice, Mic } from './voice.js';
 import { Sfx } from './sfx.js';
 import { KIDS_NOTICE, kidsInput, kidsMask, kidsShown, kidsSoften, kidsWhole } from './kids.mjs';
-import { IDEA, IDEA_SHRUG, IDEA_TASK, IDEA_NUDGE, KID_IDLE, KID_OPEN, nextBreak, breakShown, ideaPool } from './ideas.mjs';
+import { IDEA, IDEA_SHRUG, IDEA_TASK, IDEA_NUDGE, KID_IDLE, KID_OPEN, KID_BACK, kidNight, nextBreak, breakShown, ideaPool } from './ideas.mjs';
 import { moodOf } from './mood.mjs';
 import { Explainer } from './explainer.js';
 
@@ -129,11 +129,18 @@ explainer.narrate = (lines, restart) => {
   lines.forEach((l, k) =>
     voice.enqueue({
       text: l.text, emotion: l.emotion, scene: l.scene, words: true, at: ++enqSeq,
-      done: () => (voice.gen !== g ? explainer.cartoonStopped() : k === lines.length - 1 && explainer.cartoonDone()),
+      done: () => (voice.gen !== g ? explainer.cartoonStopped() : k === lines.length - 1 && (explainer.cartoonDone(), quizWait())),
     }),
   );
 };
 explainer.hush = () => voice.stop();
+// загадку из мультика досмотрели — ждёт ответа, как на затею: смотрит на строку, мгновенно радуется ответу, Claude знает, о чём он
+function quizWait() {
+  const q = explainer.cartoon?.ended && explainer.spec?.quiz;
+  if (!q || cbWait.on) return;
+  idea.asked = { t: `загадка из мультика: ${q}`, at: Date.now(), task: false };
+  waitAnswer({ shrug: IDEA_SHRUG, ms: 60000 });
+}
 // звук в видео: всё, что играет через WebAudio. sfx.master (лепет, звуки) — после общей громкости ≈0,2, поэтому ×3;
 // нейро-голос (если есть) — его шина voice.bus, её создаёт captureStream(). Системный голос в запись не попадает
 explainer.recMusic = () => !(voice.cfg.ttsReady && voice.neural && !voice.cfg.muted && performance.now() >= voice.neuralOffUntil); // без нейроголоса — шкатулка
@@ -730,10 +737,7 @@ function greet(awayMs = Infinity) {
   if (reunion(gapDays)) return;
   if (awayMs < 2 * 60000) return say(pick(QUICK_BACK), pick(GREET_EMOS), { micro: true });
   // [1] утро/ночь/понедельник/пятница — не чаще раза в 3 часа, иначе «Поздновато ты» на каждый хоткей
-  if (cfg.kidsMode) {
-    const k = pick(KID_OPEN, 3 * 3600000);
-    if (k) return say(...k);
-  }
+  if (cfg.kidsMode && !kidNight()) return say(...(pick(KID_OPEN, 3 * 3600000) || pick(KID_BACK))); // ночью — старое «пора спать»
   const t = Math.random() < 0.6 && timeGreet();
   if (t && fresh(t[0], 3 * 3600000)) {
     saidAt.set(t[0], Date.now());
@@ -1776,8 +1780,12 @@ setInterval(() => {
   if (state.away || !state.visible || state.seq || state.sleeping || state.chatOpen || voice.active || mic.recording) return;
   if (scene.activity.thinking || scene.activity.listening || cbWait.on || explainer.open) return;
   const now = performance.now();
-  if (now < state.nextChat || now - state.lastInteraction < 120000) return;
+  // детям первая затея — через минуту и после 35 с тишины (не 2,5 мин и 2 мин), один раз: не вышло (ночь) — обычный ритм
+  const firstKid = cfg.kidsMode && !idea.offered && !idea.firstTried;
+  const due = firstKid ? Math.min(state.nextChat, idea.born + IDEA.kidsFirstMs) : state.nextChat;
+  if (now < due || now - state.lastInteraction < (firstKid ? 35000 : 120000)) return;
   if (Date.now() - pres.lastTyping < 60000) return; // печатаешь — болтовню от скуки отложим
+  if (firstKid) idea.firstTried = true;
   state.nextChat = now + (2 + Math.random() * 3) * 60000;
   // [затеи] вместо части болтовни — маленькое дело для тебя (детям чаще, взрослым изредка)
   if (((cfg.kidsMode && !idea.offered) || Math.random() < (cfg.kidsMode ? IDEA.kidsChance : IDEA.grownChance)) && offerIdea(now)) return;
@@ -1923,9 +1931,10 @@ function offerIdea(now, forced = null) {
   const [t, emo] = it;
   if (forced && explainer.open) explainer.close();
   idea.next = now + (cfg.kidsMode ? IDEA.kidsGapMs : IDEA.grownGapMs);
-  idea.asked = { t, at: Date.now(), task: Boolean(it[3]?.task) };
-  if (!forced) idea.offered = true;
-  say(t, emo, { noNote: true });
+  idea.asked = { t, at: Date.now(), task: Boolean(it[3]?.task || forced) }; // «размялся!» — радуется, а не удивляется
+  idea.offered = true; // и перерыв считается: следующая затея — через обычную паузу
+
+  say(t, emo, { noNote: true, words: cfg.kidsMode }); // ребёнок может не читать: затею — словами, даже в «бла»
   if (!it[3]?.nowait) waitAnswer({ shrug: IDEA_SHRUG, ...(it[3]?.task ? { ms: IDEA_TASK.waitMs, nudge: IDEA_TASK.nudgeMs } : {}) });
   state.nextFreeWill = Math.max(state.nextFreeWill || 0, now + 4 * 60000);
   return true;
