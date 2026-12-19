@@ -1,4 +1,5 @@
 import * as THREE from "three";
+import type { MatchCtx } from "../core/competitive";
 import { CARS, carById, type CarSpec } from "../data/cars";
 import { STOCK_BUILD, STOCK_TUNE } from "../data/parts";
 import type { Weather } from "../data/world";
@@ -26,6 +27,8 @@ export interface SessionOpts {
   duration: number;
   culture: DrivingCulture;
   traffic: number;
+  /** Соревновательный контекст (матч, турнир, таблица трассы). */
+  match?: MatchCtx;
 }
 
 export interface SessionResult {
@@ -75,7 +78,7 @@ export class Session {
   route: THREE.Vector3[] = [];
   routeIdx = 0;
   private routeMarker: THREE.Mesh | null = null;
-  readonly pi: { pi: number; cls: string };
+  readonly pi: { pi: number; cls: "D" | "C" | "B" | "A" | "S" };
   private impactThisFrame = 0;
   private shake = 0;
   private lastInput: DriveInput = { steer: 0, throttle: 0, brake: 0, handbrake: 0, clutch: 0 };
@@ -128,8 +131,10 @@ export class Session {
   private buildRoute(id: string): void {
     const roads = this.world.map.roads;
     let pts: [number, number][] = [];
+    const preset = this.world.map.routes?.find((r) => r.id === id) ?? (id !== "serpentine" ? this.world.map.routes?.find((r) => r.id === "loop") : undefined);
     const named = roads.find((r) => (id === "serpentine" ? /серпантин|serpentine|drive|road/i : /портовая|port/i).test(r.name ?? ""));
-    if (id === "serpentine" && named) pts = named.pts;
+    if (preset) pts = densify(preset.pts, 60);
+    else if (id === "serpentine" && named) pts = named.pts;
     else {
       // длинный круг по самой длинной дороге карты
       const longest = [...roads].sort((a, b) => b.pts.length - a.pts.length)[0];
@@ -423,4 +428,16 @@ export class Session {
     }
     if (this.routeMarker) sc.remove(this.routeMarker);
   }
+}
+
+/** Разбивает маршрут на точки не реже чем через step метров (для чекпоинтов). */
+function densify(pts: [number, number][], step: number): [number, number][] {
+  const out: [number, number][] = [pts[0]];
+  for (let i = 1; i < pts.length; i++) {
+    const [ax, az] = pts[i - 1];
+    const [bx, bz] = pts[i];
+    const n = Math.max(1, Math.ceil(Math.hypot(bx - ax, bz - az) / step));
+    for (let k = 1; k <= n; k++) out.push([ax + ((bx - ax) * k) / n, az + ((bz - az) * k) / n]);
+  }
+  return out;
 }

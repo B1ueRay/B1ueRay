@@ -176,13 +176,13 @@ export function deriveParams(car: CarSpec, b: Build, t: Tune, weather: Weather):
 }
 
 /** Индекс производительности 100..999 и класс. */
-export function performanceIndex(car: CarSpec, b: Build, t: Tune, weather: Weather): { pi: number; cls: string } {
+export function performanceIndex(car: CarSpec, b: Build, t: Tune, weather: Weather): { pi: number; cls: "D" | "C" | "B" | "A" | "S" } {
   const p = deriveParams(car, b, t, weather);
   const pw = p.hp / (p.mass / 1000); // л.с. на тонну
   const grip = (p.muF + p.muR) / 2;
   const lock = (p.maxLock / DEG - 35) / 30;
   const pi = Math.round(Math.min(999, Math.max(100, 120 + pw * 1.25 + (grip - 1) * 900 + lock * 60 + (p.clutchCap / p.peakTorque - 1.3) * 40)));
-  const cls = pi >= 850 ? "S" : pi >= 700 ? "A" : pi >= 550 ? "B" : pi >= 400 ? "C" : "D";
+  const cls: "D" | "C" | "B" | "A" | "S" = pi >= 850 ? "S" : pi >= 700 ? "A" : pi >= 550 ? "B" : pi >= 400 ? "C" : "D";
   return { pi, cls };
 }
 

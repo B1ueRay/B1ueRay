@@ -1,4 +1,6 @@
 import { CARS, PRO_SPECS, carById, type CarSpec } from "../data/cars";
+import { newComp, type CompState } from "./competitive";
+import type { MapTheme } from "../data/mapGen";
 import { PARTS, STOCK_BUILD, STOCK_TUNE, partKey, partOf, type Build, type BuildKey, type Tune, type PartOption } from "../data/parts";
 import { LOCATIONS, RUMORS, TECH_NOTES, WEATHERS, type WeatherId } from "../data/world";
 import { DEFAULT_SETTINGS, type Settings } from "./settings";
@@ -44,6 +46,10 @@ export interface SaveData {
   daily: { date: string; done: boolean };
   settings: Settings;
   lastWeather: WeatherId;
+  culture?: string;
+  /** Какая карта в свободной езде: классика, случайная по сиду или запечённый реальный город. */
+  mapChoice: { kind: "classic" | "random" | "real"; seed: number; theme?: MapTheme };
+  comp: CompState;
 }
 
 let uidCounter = 0;
@@ -68,7 +74,7 @@ export function newSave(): SaveData {
     v: 1, cash: 3000, carbon: 300, rep: 0, cars: [starter], selected: starter.uid, inventory: {},
     notesFound: [], notesRead: [], rumors: {}, discovered: ["vostok07"], best: {},
     stats: { runs: 0, trips: 0, totalScore: 0, restored: 0 }, daily: { date: "", done: false },
-    settings: structuredCloneSafe(DEFAULT_SETTINGS), lastWeather: "clear",
+    settings: structuredCloneSafe(DEFAULT_SETTINGS), lastWeather: "clear", mapChoice: { kind: "classic", seed: 0 }, comp: newComp(),
   };
 }
 

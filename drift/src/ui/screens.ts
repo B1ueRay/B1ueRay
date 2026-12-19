@@ -16,11 +16,16 @@ import { bindLabel } from "../engine/input";
 import type { App } from "../main";
 import type { Session } from "../game/session";
 import { h, money, num, toast } from "./dom";
+import { THEMES, generateMap, parseSeed, randomSeed, seedCode, type MapTheme } from "../data/mapGen";
+import {
+  PLAYLISTS, CUP_PRIZES, boardTracks, boardView, cupPairs, playCupRound, rankOf, ratingFor, resolveMatch, rolloverSeason,
+  submitBoard, playlistById, type MatchOutcome, type Track,
+} from "../core/competitive";
 
-export type ScreenId = "home" | "garage" | "tuning" | "workshop" | "scout" | "market" | "events" | "shop" | "settings";
+export type ScreenId = "home" | "garage" | "tuning" | "workshop" | "scout" | "market" | "events" | "arena" | "shop" | "settings";
 const TABS: [ScreenId, string][] = [
   ["home", "Главная"], ["garage", "Гараж"], ["tuning", "Тюнинг"], ["workshop", "Мастерская"], ["scout", "Вылазки"],
-  ["market", "Рынок"], ["events", "Соревнования"], ["shop", "Салон"], ["settings", "Настройки"],
+  ["market", "Рынок"], ["events", "События"], ["arena", "Арена"], ["shop", "Салон"], ["settings", "Настройки"],
 ];
 
 export class Screens {
@@ -31,6 +36,9 @@ export class Screens {
   private settingsTab = "graphics";
   private runWeather: WeatherId = "clear";
   private scoutTab: "trips" | "notes" = "trips";
+  private arenaTab: "cup" | "boards" | "history" = "boards";
+  private boardTrack = "";
+  private boardWeather: WeatherId = "clear";
 
   constructor(private app: App) {
     app.nav.onTab = (d) => {
@@ -78,7 +86,7 @@ export class Screens {
     this.app.ui.append(this.topbar());
     const fn = {
       home: () => this.home(), garage: () => this.garageScreen(), tuning: () => this.tuning(), workshop: () => this.workshop(),
-      scout: () => this.scoutScreen(), market: () => this.market(), events: () => this.events(), shop: () => this.shop(), settings: () => this.settingsScreen(),
+      scout: () => this.scoutScreen(), market: () => this.market(), events: () => this.events(), arena: () => this.arena(), shop: () => this.shop(), settings: () => this.settingsScreen(),
     }[id];
     fn();
     this.app.ui.append(h("div", { class: "footer-hints" },
@@ -115,7 +123,7 @@ export class Screens {
     const d = dailyChallenge(new Date());
     const dw = weatherById(d.weather);
     const drivable = isDrivable(c);
-    const culture = (this.save as SaveData & { culture?: string }).culture ?? "us";
+    const culture = this.save.culture ?? "us";
     const panel = h("div", { class: "side left" },
       h("h2", {}, "Куда едем?"),
       h("div", { class: "muted" }, `${spec.brand} ${spec.model} · `, h("span", { class: `tag cls cls-${pi.cls}` }, pi.cls), ` ${pi.pi} · Мастерство ${masteryLevel(c.xp)}`),
@@ -129,14 +137,194 @@ export class Screens {
       h("h3", {}, "Погода"),
       h("div", { class: "row" }, ...WEATHERS.map((w) => h("button", { class: w.id === this.runWeather ? "item sel" : "", style: "width:auto", onclick: () => { this.runWeather = w.id; this.show("home"); } }, `${w.name} ×${w.scoreMul}`))),
       h("p", { class: "muted" }, weatherById(this.runWeather).desc),
+      this.mapPicker(),
       h("h3", {}, "Стиль трафика (страна)"),
-      h("div", { class: "row" }, ...CULTURES.map((cu) => h("button", { class: cu.id === culture ? "sel" : "", onclick: () => { (this.save as SaveData & { culture?: string }).culture = cu.id; this.show("home"); } }, `${cu.name}${cu.side === "left" ? " ⇆" : ""}`))),
+      h("div", { class: "row" }, ...CULTURES.map((cu) => h("button", { class: cu.id === culture ? "sel" : "", onclick: () => { this.save.culture = cu.id; this.show("home"); } }, `${cu.name}${cu.side === "left" ? " ⇆" : ""}`))),
       h("p", { class: "muted" }, CULTURES.find((x) => x.id === culture)?.note ?? ""),
       h("h3", {}, "Челлендж дня"),
       h("div", { class: "card" }, h("div", { class: "t" }, `${dw.name}: набери ${num(d.target)} в заезде`), h("div", { class: "muted" }, `Награда: ${money(d.cash)} + ${d.carbon}◆ ${this.save.daily.date === d.date && this.save.daily.done ? "· ✅ выполнено" : ""}`),
         h("button", { style: "margin-top:8px", disabled: !drivable, onclick: () => { this.runWeather = d.weather; this.app.startDrive("run", d.weather); } }, "Поехать")),
     );
     this.app.ui.append(panel, this.carInfo(c));
+  }
+
+  private mapPicker(): HTMLElement {
+    const ch = this.save.mapChoice;
+    const set = (patch: Partial<SaveData["mapChoice"]>) => { Object.assign(ch, patch); this.app.persist(); this.show("home"); };
+    const genName = ch.kind === "random" ? generateMap(ch.seed, ch.theme).name : "";
+    const codeInput = h("input", { type: "text", maxlength: "12", placeholder: "код сида", value: seedCode(ch.seed), style: "width:9em" }) as HTMLInputElement;
+    return h("div", {},
+      h("h3", {}, "Карта"),
+      h("div", { class: "row" },
+        h("button", { class: ch.kind === "classic" ? "sel" : "", onclick: () => set({ kind: "classic" }) }, "Port District"),
+        h("button", { class: ch.kind === "random" ? "sel" : "", onclick: () => set({ kind: "random", seed: ch.seed || randomSeed() }) }, "🎲 Случайная"),
+        h("button", { class: ch.kind === "real" ? "sel" : "", disabled: !this.app.realMap, title: this.app.realMap ? this.app.realMap.name : "Нужен бейк из OpenStreetMap", onclick: () => set({ kind: "real" }) }, "Реальный город")),
+      ch.kind === "random" ? h("div", { class: "card" },
+        h("div", { class: "t" }, genName),
+        h("div", { class: "row", style: "margin-top:6px" },
+          h("button", { onclick: () => set({ seed: randomSeed() }) }, "🎲 Новый сид"),
+          codeInput,
+          h("button", { onclick: () => set({ seed: parseSeed(codeInput.value || "0") }) }, "Загрузить код")),
+        h("div", { class: "row", style: "margin-top:6px" },
+          h("button", { class: !ch.theme ? "sel" : "", onclick: () => set({ theme: undefined }) }, "Любая тема"),
+          ...THEMES.map((t) => h("button", { class: ch.theme === t.id ? "sel" : "", title: t.desc, onclick: () => set({ theme: t.id as MapTheme }) }, t.name))),
+        h("div", { class: "muted", style: "margin-top:6px" }, "Один код — одна и та же карта у всех. Скинь код другу и сравните очки.")) : null,
+      ch.kind === "classic" ? h("p", { class: "muted" }, "Ручная карта портового района. Тут проходят события «Соревнований».") : null,
+    );
+  }
+
+  // ======================= АРЕНА =======================
+  private arena(): void {
+    const comp = this.save.comp;
+    if (rolloverSeason(comp, new Date())) toast("Новый сезон! Рейтинг частично сброшен к среднему.", "good");
+    const c = selectedCar(this.save);
+    const drivable = isDrivable(c);
+    const pi = performanceIndex(carById(c.carId), c.build, c.tune, weatherById("clear"));
+    const left = h("div", { class: "side left" },
+      h("h2", {}, "Арена"),
+      h("div", { class: "muted" }, `Сезон ${comp.season} · твоя машина `, h("span", { class: `tag cls cls-${pi.cls}` }, pi.cls), ` ${pi.pi} — соперники подбираются в том же классе`),
+      h("p", { class: "tag gold" }, "Офлайн-прототип: соперники — боты с честным рейтингом. Онлайн-подбор, тандемы и серверы — следующий этап (docs/MULTIPLAYER.md)."),
+      !drivable ? h("p", { class: "tag bad" }, "Машина не на ходу") : null,
+      h("div", { class: "list" }, ...PLAYLISTS.map((pl) => {
+        const r = ratingFor(comp, pl.id);
+        const rk = rankOf(r.r, r.games);
+        const cupLive = pl.id === "cup" && comp.cup && !comp.cup.done;
+        return h("button", { class: `item ${pl.ranked ? "" : ""}`, disabled: !drivable, onclick: () => this.app.startMatch(pl.id) },
+          h("div", { class: "grow" },
+            h("div", { class: "t" }, pl.name, pl.ranked ? h("span", { class: "tag acc", style: "margin-left:8px" }, "рейтинг") : null),
+            h("div", { class: "s" }, pl.desc),
+            pl.ranked ? h("div", { class: "s" }, h("b", { style: `color:${rk.color}` }, rk.label), ` · ${r.wins}/${r.games} побед`) : null,
+            cupLive ? h("div", { class: "s" }, h("b", {}, `Идёт: ${["четвертьфинал", "полуфинал", "финал"][comp.cup!.round]}`)) : null),
+          h("span", { class: "tag" }, pl.short));
+      })),
+    );
+    const tabs = h("div", { class: "row" }, ...([["boards", "Таблицы лидеров"], ["cup", "Турнир"], ["history", "История"]] as const).map(([id, n]) =>
+      h("button", { class: this.arenaTab === id ? "sel" : "", onclick: () => { this.arenaTab = id; this.show("arena"); } }, n)));
+    const right = h("div", { class: "side right" }, tabs);
+    if (this.arenaTab === "boards") this.boardsPanel(right, pi.cls, drivable);
+    else if (this.arenaTab === "cup") this.cupPanel(right);
+    else {
+      right.append(h("h3", {}, "Последние матчи"));
+      if (!comp.history.length) right.append(h("p", { class: "muted" }, "Пока пусто. Сыграй дуэль — первые 5 игр калибровочные."));
+      for (const x of comp.history) right.append(h("div", { class: "stat" }, h("span", {}, playlistById(x.pl).short), h("span", { class: "grow" }, `${x.result} · ${num(x.score)}`), h("b", { style: `color:${x.delta >= 0 ? "var(--good)" : "var(--bad)"}` }, `${x.delta >= 0 ? "+" : ""}${x.delta}`)));
+      if (comp.titles.length) right.append(h("h3", {}, "Титулы"), h("p", {}, comp.titles.join(" · ")));
+    }
+    this.app.ui.append(left, right);
+  }
+
+  private boardsPanel(el: HTMLElement, cls: import("../core/events").PiClass, drivable: boolean): void {
+    const tracks = boardTracks(new Date());
+    const tr: Track = tracks.find((t) => t.id === this.boardTrack) ?? tracks[0];
+    this.boardTrack = tr.id;
+    const key = `${tr.id}|${cls}|${this.boardWeather}`;
+    const w = weatherById(this.boardWeather);
+    el.append(...([
+      h("h3", {}, "Трасса"),
+      h("div", { class: "row" }, ...tracks.map((t) => h("button", { class: t.id === tr.id ? "sel" : "", title: t.note ?? "", onclick: () => { this.boardTrack = t.id; this.show("arena"); } }, `${t.kind === "irl" ? "🏁 " : t.kind === "classic" ? "" : "🎲 "}${t.name}`))),
+      tr.note ? h("p", { class: "muted" }, tr.note) : null,
+      tr.kind === "irl" ? h("p", { class: "muted" }, "Геометрия — OpenStreetMap (ODbL). Названия «по мотивам», пока нет лицензии площадки.") : null,
+      tr.seed !== undefined ? h("p", { class: "muted" }, `${generateMap(tr.seed).name} — одинаковая у всех, обновляется по UTC.`) : null,
+      h("div", { class: "row" }, ...(["clear", "night", "rain", "snow"] as WeatherId[]).map((id) => h("button", { class: id === this.boardWeather ? "sel" : "", onclick: () => { this.boardWeather = id; this.show("arena"); } }, weatherById(id).name))),
+      h("button", { class: "primary", style: "margin:10px 0", disabled: !drivable, onclick: () => void this.app.startBoard(tr, this.boardWeather) }, tr.mode === "timeAttack" ? "Заезд на время" : "Заезд на очки · 1:30"),
+      h("h3", {}, `Таблица · класс ${cls} · ${w.name}`),
+    ] as (HTMLElement | null)[]).filter((x): x is HTMLElement => x !== null));
+    const rows = boardView(this.save.comp, key, tr.mode, cls, w.scoreMul);
+    const myIdx = rows.findIndex((r) => r.me);
+    rows.forEach((r, i) => {
+      if (i >= 10 && i !== myIdx) return;
+      el.append(h("div", { class: "stat", style: r.me ? "color:var(--acc);font-weight:800" : "" },
+        h("span", { style: "width:2.2em" }, `${i + 1}.`), h("span", { class: "grow" }, r.me ? `Ты · ${r.car}` : r.name),
+        h("b", {}, tr.mode === "timeAttack" ? `${r.value.toFixed(2)} с` : num(r.value))));
+    });
+    el.append(h("p", { class: "muted" }, "Сейчас в таблице ты и боты-призраки (одинаковые у всех). Глобальные таблицы с реальными игроками и проверкой реплеев появятся вместе с сервером."));
+  }
+
+  private cupPanel(el: HTMLElement): void {
+    const cup = this.save.comp.cup;
+    el.append(h("h3", {}, "Турнир выходного дня"));
+    if (!cup) {
+      el.append(h("p", { class: "muted" }, "8 участников, одиночное выбывание. Каждый раунд — заезд на очки на карте турнира. Призы: 1 место $12 000 + титул, 2 — $6 000, 3–4 — $3 000."),
+        h("button", { class: "primary", onclick: () => this.app.startMatch("cup") }, "Записаться и ехать"));
+      return;
+    }
+    const rounds = ["Четвертьфинал", "Полуфинал", "Финал"];
+    for (let r = 0; r < 3; r++) {
+      const games = cup.history.filter((x) => x.round === r);
+      el.append(h("div", { class: "muted", style: "margin-top:8px" }, rounds[r]));
+      if (!games.length && r === cup.round && !cup.done) {
+        for (const [a, b] of cupPairs(cup)) el.append(h("div", { class: "stat" }, h("span", { class: "grow" }, `${cup.bracket[a].name} vs ${cup.bracket[b].name}`), h("b", {}, "—")));
+      }
+      for (const g of games) el.append(h("div", { class: "stat", style: g.a === "Ты" || g.b === "Ты" ? "color:var(--acc)" : "" }, h("span", { class: "grow" }, `${g.a} vs ${g.b}`), h("b", {}, g.sa || g.sb ? `${num(g.sa)} : ${num(g.sb)} → ${g.winner}` : `→ ${g.winner}`)));
+    }
+    if (cup.done) el.append(h("p", { class: "tag gold" }, `Итог: ${cup.place === 1 ? "🏆 ЧЕМПИОН" : cup.place === 5 ? "5–8 место" : cup.place === 3 ? "3–4 место" : "2 место"}`), h("button", { class: "primary", onclick: () => { this.save.comp.cup = null; this.app.startMatch("cup"); } }, "Новый турнир"));
+    else el.append(h("button", { class: "primary", style: "margin-top:10px", onclick: () => this.app.startMatch("cup") }, `Ехать: ${rounds[cup.round]}`));
+  }
+
+  private matchResults(s: Session): void {
+    const r = s.result!;
+    const ctx = s.opts.match!;
+    const save = this.save;
+    const now = new Date();
+    const lines: (HTMLElement | string | null)[] = [];
+    let title = "";
+    let again: (() => void) | null = null;
+    const car = selectedCar(save);
+    car.xp += Math.round(r.score / 90);
+    if (ctx.kind === "match") {
+      const pl = playlistById(ctx.setup.playlist);
+      const o: MatchOutcome = resolveMatch(save.comp, ctx.setup, r.score, s.pi.cls, s.opts.weather.scoreMul, now);
+      save.cash += o.cash;
+      save.rep += o.rep;
+      title = `${o.win ? "🏆 " : ""}${o.title} — ${pl.name}`;
+      if (pl.teamSize > 1) lines.push(h("p", { style: "font-size:1.6em;font-weight:900" }, `${num(o.teamScores[0])} : ${num(o.teamScores[1])}`));
+      o.table.forEach((x, i) => lines.push(h("div", { class: "stat", style: x.me ? "color:var(--acc);font-weight:800" : x.team === 0 && pl.teamSize > 1 ? "color:var(--good)" : "" },
+        h("span", { style: "width:2em" }, `${i + 1}.`), h("span", { class: "grow" }, `${x.name}${pl.teamSize > 1 ? (x.team === 0 ? " · твоя команда" : " · соперники") : ""}`), h("b", {}, num(x.score)))));
+      const rb = rankOf(o.before.r, o.before.games);
+      const ra = rankOf(o.after.r, o.after.games);
+      if (pl.ranked) lines.push(o.after.games <= 5
+        ? h("p", { class: "tag" }, o.after.games < 5 ? `${ra.label} — ранг откроется после 5 матчей` : `Калибровка завершена: ${ra.label}`)
+        : h("p", { class: `tag ${o.delta >= 0 ? "good" : "bad"}` }, `Рейтинг ${o.delta >= 0 ? "+" : ""}${o.delta}${rb.label !== ra.label ? ` · ${rb.label} → ${ra.label}` : ` · ${ra.label}`}`));
+      lines.push(h("p", { class: "tag good" }, `+${money(o.cash)} · +${o.rep} REP`));
+      again = () => this.app.startMatch(pl.id);
+    } else if (ctx.kind === "cup") {
+      const cup = save.comp.cup!;
+      const round = ["Четвертьфинал", "Полуфинал", "Финал"][cup.round];
+      const res = playCupRound(cup, r.score, s.pi.cls, s.opts.weather.scoreMul, playlistById("cup").duration);
+      title = `${round}: ${res.won ? "проход дальше" : "вылет"}`;
+      lines.push(h("p", { style: "font-size:1.6em;font-weight:900" }, `Ты ${num(r.score)} : ${num(res.oppScore)} ${res.opp}`));
+      if (cup.done) {
+        const prize = CUP_PRIZES[cup.place!];
+        save.cash += prize.cash;
+        save.rep += prize.rep;
+        if (prize.title && !save.comp.titles.includes(`${prize.title} S${save.comp.season}`)) save.comp.titles.push(`${prize.title} S${save.comp.season}`);
+        const champ = cup.bracket[cup.alive.findIndex(Boolean)].name;
+        lines.push(h("p", { class: "tag gold" }, `Турнир окончен. Чемпион: ${champ}. Приз: +${money(prize.cash)} · +${prize.rep} REP${prize.title ? ` · титул «${prize.title}»` : ""}`));
+      } else again = () => this.app.startMatch("cup");
+    } else {
+      const ta = ctx.track.mode === "timeAttack";
+      const value = ta ? (r.finishedRoute ? Math.round(r.time * 100) / 100 : 0) : Math.round(r.score);
+      title = ctx.track.name;
+      if (ta && !r.finishedRoute) lines.push(h("p", { class: "tag bad" }, "Маршрут не пройден — время не засчитано"));
+      else {
+        const spec = carById(car.carId);
+        const pb = submitBoard(save.comp, ctx.key, { name: "Ты", value, car: `${spec.brand} ${spec.model}`, date: now.toISOString() }, ctx.track.mode);
+        const rows = boardView(save.comp, ctx.key, ctx.track.mode, s.pi.cls, s.opts.weather.scoreMul);
+        const pos = rows.findIndex((x) => x.me && x.value === value) + 1;
+        lines.push(h("p", { style: "font-size:2em;font-weight:900;font-style:italic" }, ta ? `${value.toFixed(2)} с` : `${num(value)} · ${grade(value)}`),
+          h("p", { class: "tag acc" }, `${pos} место из ${rows.length}${pb ? " · 🔥 личный рекорд" : ""}`));
+        const cash = Math.round(ta ? 400 : value / 70);
+        save.cash += cash;
+        lines.push(h("p", { class: "tag good" }, `+${money(cash)}`));
+      }
+      again = () => void this.app.startBoard(ctx.track, s.opts.weather.id);
+    }
+    lines.push(h("p", { class: "muted" }, `Лучшая связка ${num(r.bestCombo)} · макс. угол ${r.maxAngle}° · боком ${num(r.driftDistance)} м · удары ${r.crashes}`));
+    this.arenaTab = ctx.kind === "cup" ? "cup" : ctx.kind === "board" ? "boards" : "history";
+    this.app.persist();
+    this.modal(h("div", {}, h("h2", {}, title), ...lines,
+      h("div", { class: "row" },
+        h("button", { class: "primary", "data-back": true, onclick: () => { this.app.exitToMenu(); this.show("arena"); } }, "На Арену"),
+        again ? h("button", { onclick: again }, ctx.kind === "cup" ? "Следующий раунд" : "Ещё раз") : null)));
   }
 
   private carInfo(c: OwnedCar): HTMLElement {
@@ -598,6 +786,7 @@ export class Screens {
   }
 
   results(s: Session): void {
+    if (s.opts.match) return this.matchResults(s);
     const r = s.result!;
     const now = new Date();
     const save = this.save;

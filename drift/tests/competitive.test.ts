@@ -1,0 +1,60 @@
+import { describe, expect, it } from "vitest";
+import { glicko2, newComp, rankOf, resolveMatch, setupMatch, startCup, playCupRound, performanceRating, botScore, submitBoard } from "../src/core/competitive";
+import { mulberry32 } from "../src/data/mapGen";
+
+describe("Glicko-2", () => {
+  it("совпадает с примером из статьи Glickman", () => {
+    const p = glicko2({ r: 1500, rd: 200, vol: 0.06, games: 0, wins: 0, peak: 1500 }, [
+      { r: 1400, rd: 30, s: 1 }, { r: 1550, rd: 100, s: 0 }, { r: 1700, rd: 300, s: 0 },
+    ]);
+    expect(p.r).toBeCloseTo(1464.06, 1);
+    expect(p.rd).toBeCloseTo(151.52, 1);
+    expect(p.vol).toBeCloseTo(0.05999, 4);
+  });
+});
+
+describe("ранги и матчи", () => {
+  it("калибровка, затем ранг", () => {
+    expect(rankOf(1500, 2).label).toMatch(/Калибровка/);
+    expect(rankOf(1500, 10).label).toMatch(/Pro|Semi-Pro|Elite/);
+    expect(rankOf(3000, 10).label).toBe("Legend");
+  });
+
+  it("шкала очков абсолютная: результат среднего бота ≈ рейтинг 1500", () => {
+    const rnd = mulberry32(1);
+    let sum = 0;
+    for (let i = 0; i < 400; i++) sum += botScore({ r: 1500 }, "C", 90, 1, rnd);
+    expect(Math.abs(performanceRating(sum / 400, "C", 90, 1) - 1500)).toBeLessThan(60);
+  });
+
+  it("сильный результат поднимает рейтинг, слабый — опускает", () => {
+    const c = newComp();
+    const now = new Date("2026-12-19T12:00:00Z");
+    const m = setupMatch(c, "duel", now, mulberry32(3));
+    const up = resolveMatch(c, m, 40000, "D", 1, now);
+    expect(up.win).toBe(true);
+    expect(up.delta).toBeGreaterThan(0);
+    const m2 = setupMatch(c, "duel", now, mulberry32(4));
+    const down = resolveMatch(c, m2, 100, "D", 1, now);
+    expect(down.win).toBe(false);
+    expect(down.delta).toBeLessThan(0);
+  });
+
+  it("турнир доигрывается до конца и выдаёт место", () => {
+    const c = newComp();
+    const cup = startCup(c, new Date("2026-12-19T12:00:00Z"));
+    let guard = 0;
+    while (!cup.done && guard++ < 5) playCupRound(cup, 1e6, "D", 1, 90);
+    expect(cup.done).toBe(true);
+    expect(cup.place).toBe(1);
+    expect(cup.alive.filter(Boolean).length).toBe(1);
+  });
+
+  it("личный рекорд в таблице трассы", () => {
+    const c = newComp();
+    expect(submitBoard(c, "k", { name: "me", value: 5000, car: "x", date: "" }, "drift")).toBe(true);
+    expect(submitBoard(c, "k", { name: "me", value: 4000, car: "x", date: "" }, "drift")).toBe(false);
+    expect(submitBoard(c, "t", { name: "me", value: 80, car: "x", date: "" }, "timeAttack")).toBe(true);
+    expect(submitBoard(c, "t", { name: "me", value: 75, car: "x", date: "" }, "timeAttack")).toBe(true);
+  });
+});

@@ -443,6 +443,23 @@ export class World {
     this.scene.add(new THREE.Mesh(mergeGeometries(geos), mat));
   }
 
+  /** Освобождает GPU-ресурсы при смене карты. */
+  dispose(): void {
+    const mats = new Set<THREE.Material>();
+    this.scene.traverse((o) => {
+      const m = o as THREE.Mesh;
+      m.geometry?.dispose();
+      const mm = m.material as THREE.Material | THREE.Material[] | undefined;
+      if (Array.isArray(mm)) mm.forEach((x) => mats.add(x));
+      else if (mm) mats.add(mm);
+    });
+    for (const m of mats) {
+      for (const v of Object.values(m)) if (v instanceof THREE.Texture) v.dispose();
+      m.dispose();
+    }
+    this.scene.clear();
+  }
+
   // ---------- погода ----------
   applyWeather(w: Weather): void {
     this.weather = w;

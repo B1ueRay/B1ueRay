@@ -17,4 +17,9 @@ export interface MapData {
   spots: { x: number; z: number; kind: SpotKind; name: string; locId?: string }[];
   zones: { x: number; z: number; r: number; mul: number; name: string }[];
   clips: { x: number; z: number }[];
+  /** Готовые маршруты (тайм-атака, серпантин). Если нет — маршрут строится по самой длинной дороге. */
+  routes?: { id: string; name: string; pts: [number, number][] }[];
+  /** Для сгенерированных карт: сид и тема (для таблиц лидеров и обмена кодом). */
+  seed?: number;
+  theme?: string;
 }

@@ -4,6 +4,9 @@ import { carById } from "./data/cars";
 import { weatherById, type WeatherId } from "./data/world";
 import type { MapData } from "./data/mapTypes";
 import { fallbackMap } from "./data/fallbackMap";
+import { generateMap } from "./data/mapGen";
+import { playlistById, setupMatch, startCup, boardKey, type MatchCtx, type PlaylistId, type Track } from "./core/competitive";
+import { performanceIndex } from "./core/tuning";
 import { loadSave, storeSave, selectedCar, tick, type SaveData } from "./core/game";
 import { CULTURES } from "./core/traffic";
 import type { Settings } from "./core/settings";
@@ -30,6 +33,7 @@ export class App {
   readonly ui = document.getElementById("ui")!;
   world: World | null = null;
   map: MapData = fallbackMap();
+  realMap: MapData | null = null;
   session: Session | null = null;
   hud: Hud;
   screens: Screens;
@@ -78,9 +82,8 @@ export class App {
       if (!res.ok) return;
       const m = (await res.json()) as MapData;
       if (m.roads?.length) {
-        this.map = m;
-        this.world = null;
-        toast(`Карта: ${m.name}`, "good");
+        this.realMap = m;
+        toast(`Доступна карта реального города: ${m.name}`, "good");
       }
     } catch {
       /* нет файла — процедурная карта */
@@ -110,28 +113,84 @@ export class App {
     this.garage.setCar(this.garageCar.root);
   }
 
+  /** Карта для свободной езды по выбору игрока. */
+  mapForChoice(): MapData {
+    const ch = this.save.mapChoice;
+    if (ch.kind === "random") return generateMap(ch.seed, ch.theme);
+    if (ch.kind === "real" && this.realMap) return this.realMap;
+    return fallbackMap();
+  }
+
+  /** Сменить карту: старый мир выгружается из видеопамяти. */
+  useMap(m: MapData): void {
+    if (this.world && this.map.id === m.id) return;
+    this.world?.dispose();
+    this.world = null;
+    this.map = m;
+  }
+
   ensureWorld(): World {
     if (!this.world) this.world = new World(this.map, QUALITY_PRESETS[this.settings.quality].shadowMap);
     return this.world;
   }
 
-  startDrive(mode: SessionMode, weatherId: WeatherId, event?: GameEvent): void {
+  startDrive(mode: SessionMode, weatherId: WeatherId, event?: GameEvent, extra: { match?: MatchCtx; map?: MapData; duration?: number } = {}): void {
     const c = selectedCar(this.save);
+    this.session?.dispose();
+    this.session = null;
+    this.useMap(extra.map ?? this.mapForChoice());
     const world = this.ensureWorld();
     const weather = weatherById(event?.weather ?? weatherId);
     this.save.lastWeather = weather.id;
     world.scene.environment = this.renderer.envFor(weather.id, weather.sky, weather.night);
-    this.session?.dispose();
-    const country = (this.save as SaveData & { culture?: string }).culture ?? "us";
+    const country = this.save.culture ?? "us";
     this.session = new Session(world, this.renderer.camera, this.audio, this.input, () => this.settings, {
-      owned: c, weather, mode, event, duration: event?.duration ?? (mode === "run" ? 120 : 0),
-      culture: CULTURES.find((x) => x.id === country) ?? CULTURES[0], traffic: mode === "free" ? 22 : 0,
+      owned: c, weather, mode, event, duration: extra.duration ?? event?.duration ?? (mode === "run" ? 120 : 0),
+      culture: CULTURES.find((x) => x.id === country) ?? CULTURES[0], traffic: mode === "free" && !extra.match ? 22 : 0, match: extra.match,
     });
     this.renderer.setScene(world.scene);
     this.mode = "drive";
     this.nav.enabled = false;
     this.screens.clear();
     this.ui.append(this.hud.el, h("div", { class: "attrib" }, this.map.attribution));
+  }
+
+  // ---------- соревновательные режимы ----------
+  startMatch(id: PlaylistId): void {
+    const pl = playlistById(id);
+    if (id === "cup") return this.playCup();
+    const setup = setupMatch(this.save.comp, id, new Date());
+    this.startDrive("run", setup.weather, undefined, { match: { kind: "match", setup }, map: generateMap(setup.seed), duration: pl.duration });
+  }
+
+  playCup(): void {
+    const comp = this.save.comp;
+    if (!comp.cup || comp.cup.done) startCup(comp, new Date());
+    const cup = comp.cup!;
+    const pool = playlistById("cup").weatherPool;
+    this.startDrive("run", pool[cup.round % pool.length], undefined, { match: { kind: "cup" }, map: generateMap(cup.seed), duration: playlistById("cup").duration });
+  }
+
+  async startBoard(track: Track, weatherId: WeatherId): Promise<void> {
+    let map: MapData;
+    if (track.seed !== undefined) map = generateMap(track.seed);
+    else if (track.kind === "irl") {
+      try {
+        const res = await fetch(`./${track.file}`);
+        if (!res.ok) throw new Error(String(res.status));
+        map = (await res.json()) as MapData;
+      } catch {
+        toast("Геометрия этой трассы ещё не запечена из OpenStreetMap (scripts/bake-osm.mjs).", "bad");
+        return;
+      }
+    } else map = fallbackMap();
+    const c = selectedCar(this.save);
+    const cls = performanceIndex(carById(c.carId), c.build, c.tune, weatherById(weatherId)).cls;
+    const ctx: MatchCtx = { kind: "board", track, key: boardKey(track.id, cls, weatherId) };
+    if (track.mode === "timeAttack") {
+      const ev: GameEvent = { id: `board-${track.id}`, name: track.name, mode: "timeAttack", desc: "", maxClass: "S", weather: weatherId, duration: 0, entry: 0, repRequired: 0, prizes: [0, 0, 0], repPrize: 0, rivals: [], par: 80, checkpoints: "loop" };
+      this.startDrive("event", weatherId, ev, { match: ctx, map });
+    } else this.startDrive("run", weatherId, undefined, { match: ctx, map, duration: 90 });
   }
 
   pause(): void {
