@@ -287,7 +287,7 @@ export class Screens {
       if (pl.ranked) lines.push(o.after.games <= 5
         ? h("p", { class: "tag" }, o.after.games < 5 ? `${ra.label} — ранг откроется после 5 матчей` : `Калибровка завершена: ${ra.label}`)
         : h("p", { class: `tag ${o.delta >= 0 ? "good" : "bad"}` }, `Рейтинг ${o.delta >= 0 ? "+" : ""}${o.delta}${rb.label !== ra.label ? ` · ${rb.label} → ${ra.label}` : ` · ${ra.label}`}`));
-      lines.push(h("p", { class: "tag good" }, `+${money(o.cash)} · +${o.rep} REP`));
+      if (o.cash || o.rep) lines.push(h("p", { class: "tag good" }, `+${money(o.cash)} · +${o.rep} REP`));
       again = () => this.app.startMatch(pl.id);
     } else if (ctx.kind === "cup") {
       const cup = save.comp.cup!;

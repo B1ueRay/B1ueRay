@@ -79,6 +79,8 @@ export class Session {
   routeIdx = 0;
   private routeMarker: THREE.Mesh | null = null;
   private physAcc = 0;
+  /** Поза на прошлом шаге физики — для интерполяции картинки между шагами. */
+  private prevPose: { x: number; z: number; yaw: number } | null = null;
   readonly pi: { pi: number; cls: "D" | "C" | "B" | "A" | "S" };
   private impactThisFrame = 0;
   private shake = 0;
@@ -183,6 +185,7 @@ export class Session {
     this.impactThisFrame = 0;
     this.physAcc += dt;
     while (this.physAcc >= PHYS_DT) {
+      this.prevPose = { x: s.x, z: s.z, yaw: s.yaw };
       step(this.params, s, inp, PHYS_DT, { countersteer: st.countersteer, stability: st.stability, autoGearbox: st.autoGearbox }, { gripF, gripR });
       this.collide();
       this.physAcc -= PHYS_DT;
@@ -326,6 +329,7 @@ export class Session {
   }
 
   resetCar(): void {
+    this.prevPose = null;
     const s = this.state;
     s.x = this.lastSafe.x;
     s.z = this.lastSafe.z;
@@ -340,7 +344,12 @@ export class Session {
 
   private updateFx(dt: number, inp: DriveInput): void {
     const s = this.state;
-    updateCarVisual(this.car, s, dt, this.params.rollStiffness, inp.brake > 0.1 || inp.handbrake > 0.1);
+    // интерполяция между двумя последними шагами физики: плавно на 144+ Гц
+    const a = Math.min(1, this.physAcc / PHYS_DT);
+    const pp = this.prevPose;
+    const dyaw = pp ? Math.atan2(Math.sin(s.yaw - pp.yaw), Math.cos(s.yaw - pp.yaw)) : 0;
+    const vis = pp ? { ...s, x: pp.x + (s.x - pp.x) * a, z: pp.z + (s.z - pp.z) * a, yaw: pp.yaw + dyaw * a } : s;
+    updateCarVisual(this.car, vis, dt, this.params.rollStiffness, inp.brake > 0.1 || inp.handbrake > 0.1);
     const w = this.opts.weather;
     const surf = this.world.surfaceAt(s.x, s.z);
     const color = w.snow ? "#f4f8ff" : surf === "dirt" || surf === "grass" ? "#a08a6a" : w.surface === "wet" ? "#c8ccd0" : "#ececee";
