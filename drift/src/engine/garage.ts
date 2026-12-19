@@ -36,20 +36,20 @@ export class GarageScene {
     (stripe.material as THREE.MeshStandardMaterial).map!.repeat.set(40, 1);
     this.scene.add(stripe);
     this.scene.add(new THREE.HemisphereLight("#9fb6ff", "#20181a", 0.5));
-    const key = new THREE.SpotLight("#ffffff", 600, 40, 0.6, 0.5, 1.5);
+    const key = new THREE.SpotLight("#ffffff", 140, 40, 0.6, 0.5, 1.5);
     key.position.set(5, 9, 5);
     key.castShadow = true;
     key.shadow.mapSize.set(2048, 2048);
     key.shadow.bias = -0.0003;
     this.scene.add(key, key.target);
-    const rim = new THREE.SpotLight("#7ab8ff", 300, 40, 0.7, 0.6, 1.5);
+    const rim = new THREE.SpotLight("#7ab8ff", 70, 40, 0.7, 0.6, 1.5);
     rim.position.set(-6, 6, -6);
     this.scene.add(rim, rim.target);
     const pinkRim = new THREE.PointLight("#ff3d8b", 30, 15);
     pinkRim.position.set(0, 1.5, -6);
     this.scene.add(pinkRim);
     for (let i = 0; i < 6; i++) {
-      const tube = new THREE.Mesh(new THREE.BoxGeometry(3, 0.08, 0.08), new THREE.MeshStandardMaterial({ color: "#fff", emissive: "#e8f0ff", emissiveIntensity: 3 }));
+      const tube = new THREE.Mesh(new THREE.BoxGeometry(3, 0.08, 0.08), new THREE.MeshStandardMaterial({ color: "#fff", emissive: "#e8f0ff", emissiveIntensity: 2 }));
       const a = (i / 6) * Math.PI * 2;
       tube.position.set(Math.cos(a) * 7, 7.5, Math.sin(a) * 7);
       tube.rotation.y = -a;

@@ -46,8 +46,9 @@ button:disabled { opacity: 0.4; cursor: not-allowed; }
 /* ---------- верхняя панель меню ---------- */
 .topbar { position: absolute; left: 0; right: 0; top: 0; display: flex; align-items: center; gap: 18px; padding: 14px 24px; background: linear-gradient(180deg, rgba(0,0,0,0.75), transparent); }
 .topbar .logo { font-size: 26px; }
-.topbar .tabs { display: flex; gap: 6px; flex: 1; flex-wrap: wrap; }
-.topbar .tabs button { background: transparent; border-color: transparent; font-weight: 700; letter-spacing: 0.02em; }
+.topbar .tabs { display: flex; gap: 2px; flex: 1; min-width: 0; flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; align-items: center; }
+.topbar .tabs::-webkit-scrollbar { display: none; }
+.topbar .tabs button { background: transparent; border-color: transparent; font-weight: 700; letter-spacing: 0.02em; white-space: nowrap; flex: none; padding: 8px clamp(6px, 0.9vw, 14px); font-size: clamp(12px, 1.05vw, 16px); }
 .topbar .tabs button.on { color: var(--acc); border-bottom: 2px solid var(--acc); border-radius: 0; }
 .wallet { display: flex; gap: 14px; font-weight: 800; font-variant-numeric: tabular-nums; }
 .wallet .c { color: var(--good); } .wallet .p { color: var(--acc2); } .wallet .r { color: var(--gold); }

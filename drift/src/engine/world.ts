@@ -1,6 +1,6 @@
 import * as THREE from "three";
 import { mergeGeometries } from "three/examples/jsm/utils/BufferGeometryUtils.js";
-import { Sky } from "three/examples/jsm/objects/Sky.js";
+import { SkyDome } from "./skyDome";
 import type { MapData, AreaKind } from "../data/mapTypes";
 import type { Weather } from "../data/world";
 import * as T from "./textures";
@@ -30,7 +30,7 @@ export class World {
   readonly scene = new THREE.Scene();
   readonly sun: THREE.DirectionalLight;
   readonly hemi: THREE.HemisphereLight;
-  private sky: Sky;
+  private sky: SkyDome;
   private lampPositions: THREE.Vector3[] = [];
   private lampLights: THREE.PointLight[] = [];
   private lampHeadMat: THREE.MeshStandardMaterial;
@@ -65,9 +65,8 @@ export class World {
     this.sun.shadow.normalBias = 0.03;
     this.scene.add(this.sun, this.sun.target);
 
-    this.sky = new Sky();
-    this.sky.scale.setScalar(4000);
-    this.scene.add(this.sky);
+    this.sky = new SkyDome();
+    this.scene.add(this.sky.mesh);
 
     this.headlight = new THREE.SpotLight("#fff2d6", 0, 90, 0.55, 0.45, 1.4);
     this.scene.add(this.headlight, this.headlight.target);
@@ -447,16 +446,20 @@ export class World {
   // ---------- погода ----------
   applyWeather(w: Weather): void {
     this.weather = w;
-    const u = this.sky.material.uniforms;
     const elev = w.night ? -8 : w.id === "overcast" || w.id === "rain" ? 25 : 35;
     const sunDir = new THREE.Vector3().setFromSphericalCoords(1, THREE.MathUtils.degToRad(90 - elev), THREE.MathUtils.degToRad(140));
-    u.sunPosition.value.copy(sunDir);
-    u.turbidity.value = w.rain || w.id === "fog" || w.id === "overcast" ? 14 : 4;
-    u.rayleigh.value = w.night ? 0.1 : w.rain || w.id === "overcast" ? 0.6 : 1.6;
-    u.mieCoefficient.value = 0.01;
-    this.sky.visible = !w.night;
+    const sky = new THREE.Color(w.sky);
+    const grey = w.rain || w.id === "fog" || w.id === "overcast" || w.snow;
+    this.sky.set({
+      top: w.night ? "#020308" : grey ? sky.clone().multiplyScalar(0.8) : "#3a73c4",
+      horizon: w.night ? "#0b0e18" : grey ? sky.clone().lerp(new THREE.Color("#ffffff"), 0.25) : "#cde0f2",
+      ground: w.night ? "#020203" : "#4a4f55",
+      sunDir,
+      sunPower: w.night ? 0 : grey ? 0.15 : 3,
+      haze: w.night ? 0 : grey ? 0.05 : 0.35,
+    });
     this.scene.background = new THREE.Color(w.sky);
-    this.scene.fog = new THREE.FogExp2(new THREE.Color(w.sky).lerp(new THREE.Color("#808890"), w.night ? 0 : 0.3), w.fog);
+    this.scene.fog = new THREE.FogExp2(w.night ? new THREE.Color("#05070d") : grey ? sky.clone().lerp(new THREE.Color("#808890"), 0.3) : new THREE.Color("#c4d6e8"), w.fog);
     this.sun.intensity = w.sun;
     this.sun.color.set(w.night ? "#8fa8ff" : "#fff1dc");
     this.sun.position.copy(sunDir).multiplyScalar(200);
@@ -492,6 +495,7 @@ export class World {
 
   /** Тени и фонари следуют за машиной. */
   follow(pos: THREE.Vector3, yaw: number, headWorld: THREE.Vector3): void {
+    this.sky.follow(pos);
     const off = this.sun.position.clone().normalize().multiplyScalar(150);
     this.sun.position.copy(pos).add(off);
     this.sun.target.position.copy(pos);

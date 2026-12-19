@@ -23,7 +23,7 @@ export class Renderer {
     this.gl.toneMapping = THREE.ACESFilmicToneMapping;
     this.gl.toneMappingExposure = 1;
     this.gl.shadowMap.enabled = true;
-    this.gl.shadowMap.type = THREE.PCFSoftShadowMap;
+    this.gl.shadowMap.type = THREE.PCFShadowMap;
     container.appendChild(this.gl.domElement);
     this.camera = new THREE.PerspectiveCamera(62, 1, 0.1, 5000);
     this.pmrem = new THREE.PMREMGenerator(this.gl);
@@ -65,7 +65,7 @@ export class Renderer {
       this.composer = new EffectComposer(this.gl);
       this.renderPass = new RenderPass(scene, this.camera);
       this.composer.addPass(this.renderPass);
-      this.bloom = new UnrealBloomPass(new THREE.Vector2(256, 256), 0.35, 0.5, 0.85);
+      this.bloom = new UnrealBloomPass(new THREE.Vector2(256, 256), 0.3, 0.45, 1.1);
       this.composer.addPass(this.bloom);
       this.composer.addPass(new OutputPass());
       this.resize();

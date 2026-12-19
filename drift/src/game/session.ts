@@ -336,6 +336,7 @@ export class Session {
     const color = w.snow ? "#f4f8ff" : surf === "dirt" || surf === "grass" ? "#a08a6a" : w.surface === "wet" ? "#c8ccd0" : "#ececee";
     this.smoke.setColor(color);
     this.smoke.setScale(window.innerHeight * 0.9);
+    this.smoke.setLight(w.night ? 0.16 : w.rain || w.id === "fog" ? 0.6 : w.id === "overcast" ? 0.75 : 0.9);
     const amount = w.surface === "wet" ? 0.5 : 1;
     const tmp = new THREE.Vector3();
     const vel = new THREE.Vector3();
@@ -347,10 +348,10 @@ export class Session {
       for (let j = 0; j < n; j++) {
         vel.set((Math.random() - 0.5) * 2 - s.vx * 0.15, 0.4 + Math.random() * 0.8, (Math.random() - 0.5) * 2 - s.vz * 0.15);
         tmp.y = 0.3;
-        this.smoke.emit(tmp, vel, 2.2 + Math.random() * 1.6, 1.2 + k, 2.6 + Math.random() * 1.5);
+        this.smoke.emit(tmp, vel, 2.0 + Math.random() * 1.4, 0.9 + k * 0.8, 1.4 + Math.random() * 1.0);
       }
     });
-    this.smoke.update(dt, w.surface === "wet" ? 0.25 : 0.42, new THREE.Vector2(0.6, 0.2));
+    this.smoke.update(dt, w.surface === "wet" ? 0.18 : 0.3, new THREE.Vector2(0.6, 0.2));
     if (s.popQueue > 0) {
       s.popQueue = 0;
       const pts = this.car.exhaustLocal.map((p) => p.clone().applyMatrix4(this.car.root.matrixWorld));

@@ -41,11 +41,11 @@ export class Particles {
     this.geo.setAttribute("size", new THREE.BufferAttribute(this.size, 1));
     this.geo.setAttribute("alpha", new THREE.BufferAttribute(this.alpha, 1));
     this.mat = new THREE.ShaderMaterial({
-      uniforms: { map: { value: softTexture("rgba(255,255,255,1)", "rgba(255,255,255,0)") }, color: { value: new THREE.Color(color) }, scale: { value: 600 } },
+      uniforms: { map: { value: softTexture("rgba(255,255,255,1)", "rgba(255,255,255,0)") }, color: { value: new THREE.Color(color) }, scale: { value: 600 }, light: { value: 1 } },
       vertexShader: `attribute float size; attribute float alpha; varying float vA; uniform float scale;
-        void main(){ vA = alpha; vec4 mv = modelViewMatrix * vec4(position,1.0); gl_PointSize = size * scale / -mv.z; gl_Position = projectionMatrix * mv; }`,
-      fragmentShader: `uniform sampler2D map; uniform vec3 color; varying float vA;
-        void main(){ vec4 t = texture2D(map, gl_PointCoord); gl_FragColor = vec4(color, t.a * vA); if (gl_FragColor.a < 0.01) discard; }`,
+        void main(){ vec4 mv = modelViewMatrix * vec4(position,1.0); float d = -mv.z; vA = alpha * smoothstep(1.5, 8.0, d); gl_PointSize = min(size * scale / d, scale * 0.45); gl_Position = projectionMatrix * mv; }`,
+      fragmentShader: `uniform sampler2D map; uniform vec3 color; uniform float light; varying float vA;
+        void main(){ vec4 t = texture2D(map, gl_PointCoord); gl_FragColor = vec4(color * light, t.a * vA); if (gl_FragColor.a < 0.01) discard; }`,
       transparent: true, depthWrite: false, blending: additive ? THREE.AdditiveBlending : THREE.NormalBlending,
     });
     this.points = new THREE.Points(this.geo, this.mat);
@@ -54,6 +54,10 @@ export class Particles {
 
   setColor(c: THREE.ColorRepresentation): void {
     (this.mat.uniforms.color.value as THREE.Color).set(c);
+  }
+  /** Освещённость частиц (ночью дым не должен светиться сам по себе). */
+  setLight(k: number): void {
+    this.mat.uniforms.light.value = k;
   }
   setScale(h: number): void {
     this.mat.uniforms.scale.value = h * 0.9;
