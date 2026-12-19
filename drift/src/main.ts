@@ -84,6 +84,7 @@ export class App {
       if (m.roads?.length) {
         this.realMap = m;
         toast(`Доступна карта реального города: ${m.name}`, "good");
+        this.screens.refresh();
       }
     } catch {
       /* нет файла — процедурная карта */

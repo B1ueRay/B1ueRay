@@ -376,8 +376,12 @@ export class World {
     for (const a of this.map.areas.filter((x) => x.kind === "parking")) {
       const cx = a.pts.reduce((s, p) => s + p[0], 0) / a.pts.length;
       const cz = a.pts.reduce((s, p) => s + p[1], 0) / a.pts.length;
-      pts.push(new THREE.Vector3(cx, 0, cz));
+      // центральный фонарь не ставим на дрифт-пятак и у спавна — это столб посреди площадки
+      const onPad = this.map.zones.some((z) => z.mul >= 2 && (z.x - cx) ** 2 + (z.z - cz) ** 2 < z.r * z.r);
+      if (!onPad) pts.push(new THREE.Vector3(cx, 0, cz));
     }
+    const sp = this.map.spawn;
+    for (let i = pts.length - 1; i >= 0; i--) if ((pts[i].x - sp.x) ** 2 + (pts[i].z - sp.z) ** 2 < 30 * 30) pts.splice(i, 1);
     const poleMat = new THREE.MeshStandardMaterial({ color: "#3b3f44", metalness: 0.6, roughness: 0.5 });
     const poles = new THREE.InstancedMesh(poleGeo, poleMat, pts.length);
     const heads = new THREE.InstancedMesh(headGeo, this.lampHeadMat, pts.length);
