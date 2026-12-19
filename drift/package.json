@@ -8,7 +8,9 @@
     "build": "tsc --noEmit && vite build",
     "preview": "vite preview --host 0.0.0.0",
     "typecheck": "tsc --noEmit",
-    "test": "vitest run"
+    "test": "vitest run",
+    "bake:city": "node scripts/bake-osm.mjs city",
+    "bake:track": "node scripts/bake-osm.mjs track"
   },
   "dependencies": {
     "three": "^0.187.0"
