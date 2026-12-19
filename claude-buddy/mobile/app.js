@@ -3,7 +3,7 @@
 // аккаунта пользователя (capability `sample`), фото с камеры и память в `db`.
 // Собирается в один HTML скриптом scripts/build-mobile.js.
 
-/* global BuddyScene, Voice, Sfx, IDEA, IDEA_SHRUG, IDEA_TASK, IDEA_NUDGE, KID_IDLE, KID_OPEN, KID_BACK, kidNight, nextBreak, breakShown, ideaPool, KIDS_PROMPT, KIDS_NOTICE, kidsPrompt, kidsInput, kidsMask, kidsShown, kidsSoften, kidsWhole, Explainer, EXPLAINER_NAME, EXPLAINER_DESC, EXPLAINER_SCHEMA, EXPLAINER_PROMPT, explainerSpec, cartoonResult */
+/* global BuddyScene, Voice, Sfx, IDEA, IDEA_SHRUG, IDEA_TASK, IDEA_NUDGE, KID_IDLE, KID_OPEN, KID_BACK, kidNight, kidNightPool, nextBreak, breakShown, ideaPool, KIDS_PROMPT, KIDS_NOTICE, kidsPrompt, kidsInput, kidsMask, kidsShown, kidsSoften, kidsWhole, Explainer, EXPLAINER_NAME, EXPLAINER_DESC, EXPLAINER_SCHEMA, EXPLAINER_PROMPT, explainerSpec, cartoonResult */
 const $ = (id) => document.getElementById(id);
 const els = {
   canvas: $('scene'), bubble: $('bubble'), bubbleText: $('bubbleText'), status: $('status'),
@@ -806,9 +806,13 @@ function welcomeLine(min, cold = false) {
     setTimeout(() => (days >= 7 ? doTrick('backflip') : scene.waveHello(2.5)), 2200);
     return re;
   }
-  if (settings.kids && !kidNight()) {
+  if (settings.kids) {
     // детям — своё приветствие: без «комы», кофе и «рабочего дня»; вернулся через минуту — коротко, не знакомимся заново.
-    // Ночью — старый путь: детские «ночью надо спать» вместо «чем займёмся?»
+    // Ночью и ранним утром — «ночью надо спать» / «ранняя пташка», а не «чем займёмся?»
+    if (kidNight()) {
+      const [t, e] = pick(kidNightPool());
+      return [t, e];
+    }
     const k = (min !== null && !cold && min < 3) ? null : pick(KID_OPEN, 3 * 3600000);
     const [t, e] = k || pick(KID_BACK);
     return [t, e];
@@ -1567,6 +1571,7 @@ function explainerOnSentence(item) {
 explainer.narrate = (lines, restart) => {
   if (document.hidden) return void queueMicrotask(() => explainer.cartoonStopped()); // вкладка свёрнута — не говорим в пустоту
   if (restart) voice.stop();
+  if (restart && cbWait.quiz) endWait(); // «ещё раз» / запись — смотрит мультик, а не в строку; загадку подождёт заново
   const g = voice.gen;
   lines.forEach((l, k) =>
     voice.enqueue({
@@ -1579,7 +1584,7 @@ explainer.hush = () => voice.stop();
 // загадку из мультика досмотрели — ждёт ответа, как на затею: смотрит на строку, мгновенно радуется ответу, Claude знает, о чём он
 function quizWait() {
   const q = explainer.cartoon?.ended && explainer.spec?.quiz;
-  if (!q || cbWait.on) return;
+  if (!q || (cbWait.on && !cbWait.quiz)) return;
   idea.asked = { t: `загадка из мультика: ${q}`, at: Date.now(), task: false };
   els.input.placeholder = 'Твой ответ';
   clearTimeout(cb.phTimer);
@@ -1587,6 +1592,7 @@ function quizWait() {
     if (!els.input.value.trim()) els.input.placeholder = PLACEHOLDER;
   }, 3 * 60000);
   waitAnswer({ shrug: IDEA_SHRUG, ms: 60000 });
+  cbWait.quiz = true;
 }
 explainer.recMusic = () => !(voice.cfg.ttsReady && voice.neural && !voice.cfg.muted && performance.now() >= voice.neuralOffUntil); // без нейроголоса — шкатулка
 explainer.audioTap = () => {
@@ -1772,6 +1778,7 @@ const CB_OH = ['о!', 'о! слушаю!', 'о-о, рассказывай!', 'н
 function waitAnswer({ quiet = false, shrug = settings.kids ? IDEA_SHRUG : CB_SHRUG, ms = 0, nudge = 0 } = {}) {
   cbWait.on = true;
   cbWait.quiet = quiet;
+  cbWait.quiz = false;
   scene.setActivity({ hopeful: true });
   const r = els.input.getBoundingClientRect();
   const f = scene.faceScreen();
@@ -1817,6 +1824,7 @@ function waitIfAsked(r) {
 function endWait() {
   if (!cbWait.on) return false;
   cbWait.on = false;
+  cbWait.quiz = false;
   clearTimeout(cbWait.timer);
   clearTimeout(cbWait.nudge);
   scene.setActivity({ hopeful: false });
@@ -1848,7 +1856,7 @@ function offerIdea(now, forced = null) {
   const [t, emo, hint] = it;
   const f = it[3] || {};
   idea.next = now + (settings.kids ? IDEA.kidsGapMs : IDEA.grownGapMs);
-  idea.asked = { t, at: Date.now(), show: Boolean(f.show), task: Boolean(f.task || forced) }; // «размялся!» — радуется
+  idea.asked = { t, at: Date.now(), show: Boolean(f.show), task: Boolean(f.task || forced), hint: f.say ? hint : '' }; // «размялся!» — радуется
   idea.offered = true; // и перерыв считается: следующая затея — через обычную паузу
 
   say(t, emo, { noNote: true, words: settings.kids }); // ребёнок может не читать: затею — словами, даже в «бла»
@@ -1892,8 +1900,14 @@ function kidsNotice() {
 let pendingPhoto = null;
 els.form.addEventListener('submit', (e) => {
   e.preventDefault();
-  const t = els.input.value;
+  let t = els.input.value;
   const p = pendingPhoto;
+  if (!t.trim() && !p) {
+    // пустая стрелка: подсказка затеи и есть ответ («Да!», «Подышал!») — отправляем её; иначе ничего не трогаем
+    const ia = idea.asked;
+    if (!(ia?.hint && els.input.placeholder === ia.hint && Date.now() - ia.at < 5 * 60000)) return;
+    t = ia.hint;
+  }
   els.input.value = '';
   els.input.placeholder = PLACEHOLDER;
   clearPhoto();

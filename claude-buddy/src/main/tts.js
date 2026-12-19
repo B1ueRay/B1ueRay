@@ -67,11 +67,27 @@ function keyFor(cfg) {
   return '';
 }
 
+// голоса OpenAI: остались в настройках после переключения на ElevenLabs/Яндекс — им они ничего не скажут
+const OPENAI_VOICE = /^(alloy|ash|ballad|coral|echo|fable|nova|onyx|sage|shimmer|verse|marin|cedar)$/i;
+// OpenAI выключает tts-1 и gpt-4o-mini-tts 06.01.2027 (замена gpt-realtime-2.1-mini не работает через /audio/speech)
+const OPENAI_TTS_GONE = Date.UTC(2027, 0, 6);
+function retired(cfg, now = Date.now()) {
+  if ((cfg.ttsProvider || 'openai') !== 'openai' || now < OPENAI_TTS_GONE) return false;
+  let h = '';
+  try {
+    h = new URL(cfg.ttsBaseUrl).host;
+  } catch {
+    /* кривой адрес — не OpenAI */
+  }
+  return /(^|\.)openai\.com$/.test(h) && /^(tts-1|gpt-4o-mini-tts)/.test(cfg.ttsModel || 'gpt-4o-mini-tts');
+}
+const yandexVoice = (v) => (!v || OPENAI_VOICE.test(v) ? 'alena' : v);
+
 function ready(cfg) {
   const p = cfg.ttsProvider;
   if (!p || p === 'off') return false;
   if (p === 'yandex') return Boolean(keyFor(cfg));
-  if (p === 'elevenlabs') return Boolean(keyFor(cfg) && cfg.ttsVoice);
+  if (p === 'elevenlabs') return Boolean(keyFor(cfg) && cfg.ttsVoice && !OPENAI_VOICE.test(cfg.ttsVoice)); // нужен свой voice_id
   // openai-совместимый: локальному серверу ключ не нужен
   return Boolean(cfg.ttsBaseUrl && cfg.ttsModel && (keyFor(cfg) || /^http:\/\/(127\.0\.0\.1|localhost)[:/]/.test(cfg.ttsBaseUrl)));
 }
@@ -98,8 +114,8 @@ function request(text, opts, cfg) {
     };
   }
   if (p === 'yandex') {
-    const form = new URLSearchParams({ text, lang: 'ru-RU', voice: cfg.ttsVoice || 'alena', format: 'oggopus', speed: cfg.kidsMode ? '0.9' : '1.0' });
-    if (/^(alena|jane|omazh)$/.test(cfg.ttsVoice || 'alena')) form.set('emotion', 'good');
+    const form = new URLSearchParams({ text, lang: 'ru-RU', voice: yandexVoice(cfg.ttsVoice), format: 'oggopus', speed: cfg.kidsMode ? '0.9' : '1.0' });
+    if (/^(alena|jane|omazh)$/.test(yandexVoice(cfg.ttsVoice))) form.set('emotion', 'good');
     if (cfg.ttsFolderId) form.set('folderId', cfg.ttsFolderId);
     return {
       url: 'https://tts.api.cloud.yandex.net/speech/v1/tts:synthesize',
@@ -136,6 +152,7 @@ function remember(k, v) {
 // → { buf: Buffer, mime, cached }
 async function speak(rawText, opts, cfg) {
   if (!ready(cfg)) throw fail('tts_not_configured');
+  if (retired(cfg)) throw fail('tts_model', 'OpenAI tts-1 / gpt-4o-mini-tts выключены с 06.01.2027'); // не стучимся зря: сразу на системный и подсказка
   const text = clean(rawText);
   if (!/[\p{L}\p{N}]/u.test(text)) throw fail('tts_empty');
   if (text.length > MAX_CHARS) throw fail('tts_too_long');
@@ -163,7 +180,9 @@ async function speak(rawText, opts, cfg) {
       const t = await res.text().catch(() => '');
       // 404/400 про модель — модель выключена (OpenAI гасит tts-1/gpt-4o-mini-tts 06.01.2027): до смены настроек, как неверный ключ
       const gone = res.status === 404 || (res.status === 400 && /model/i.test(t));
-      throw fail(res.status === 401 || res.status === 403 ? 'tts_auth' : gone ? 'tts_model' : res.status === 429 ? 'tts_rate' : 'tts_http', `TTS ${res.status}: ${t.slice(0, 160)}`);
+      // у ElevenLabs 404 — нет такого голоса (voice_id), а не выключенная модель
+      const noVoice = cfg.ttsProvider === 'elevenlabs' && (res.status === 404 || ((res.status === 400 || res.status === 422) && /voice/i.test(t)));
+      throw fail(res.status === 401 || res.status === 403 ? 'tts_auth' : noVoice ? 'tts_voice' : gone ? 'tts_model' : res.status === 429 ? 'tts_rate' : 'tts_http', `TTS ${res.status}: ${t.slice(0, 160)}`);
     }
     let buf;
     try {
@@ -191,4 +210,4 @@ function cancelAll() {
   ctrls.clear();
 }
 
-module.exports = { speak, cancelAll, ready, clean, _cache: cache };
+module.exports = { speak, cancelAll, ready, retired, clean, _cache: cache };

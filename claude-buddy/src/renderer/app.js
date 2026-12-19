@@ -3,7 +3,7 @@ import { BuddyScene } from './scene.js';
 import { Voice, Mic } from './voice.js';
 import { Sfx } from './sfx.js';
 import { KIDS_NOTICE, kidsInput, kidsMask, kidsShown, kidsSoften, kidsWhole } from './kids.mjs';
-import { IDEA, IDEA_SHRUG, IDEA_TASK, IDEA_NUDGE, KID_IDLE, KID_OPEN, KID_BACK, kidNight, nextBreak, breakShown, ideaPool } from './ideas.mjs';
+import { IDEA, IDEA_SHRUG, IDEA_TASK, IDEA_NUDGE, KID_IDLE, KID_OPEN, KID_BACK, kidNight, kidNightPool, nextBreak, breakShown, ideaPool } from './ideas.mjs';
 import { moodOf } from './mood.mjs';
 import { Explainer } from './explainer.js';
 
@@ -44,7 +44,7 @@ voice.neuralCancel = () => api.ttsCancel?.();
 voice.audioCtx = () => (sfx.ready(), sfx.ctx);
 voice.onNeuralFail = (code) => {
   if (code === 'tts_not_configured' || code === 'tts_cancelled') return;
-  const why = { tts_auth: 'ключ не подошёл', tts_model: 'модель отключена (OpenAI tts-1 и gpt-4o-mini-tts — с 06.01.2027), возьми ElevenLabs или Яндекс' }[code];
+  const why = { tts_auth: 'ключ не подошёл', tts_model: 'модель отключена (OpenAI tts-1 и gpt-4o-mini-tts — с 06.01.2027), возьми ElevenLabs или Яндекс', tts_voice: 'ElevenLabs не знает такой голос — вставь voice_id из своей библиотеки' }[code];
   toast(why ? `Нейроголос: ${why} — говорю системным голосом. Загляни в настройки голоса.` : 'Нейроголос не отвечает — пока говорю системным.', 6000);
 };
 voice.onPoorVoice = () => {
@@ -55,7 +55,7 @@ voice.onPoorVoice = () => {
   } catch {
     /* без памяти — подскажем и в следующий раз */
   }
-  toast('Системный голос звучит как робот. Живой голос: Настройки → Голос → Нейроголос (ключ OpenAI, ElevenLabs или Яндекса).', 9000);
+  toast('Системный голос звучит как робот. Живой голос: Настройки → Голос → Нейроголос (ключ ElevenLabs или Яндекса).', 9000);
 };
 // прозрачная кнопка в уголке: «бла-бла» писками ↔ настоящий голос
 function renderVoiceMode() {
@@ -125,6 +125,7 @@ function explainerOnSentence(item) {
 // сцену листает начало реплики (item.scene). restart — пауза/перемотка/запись: прошлую озвучку обрываем
 explainer.narrate = (lines, restart) => {
   if (restart) voice.stop();
+  if (restart && cbWait.quiz) endWait(); // «ещё раз» / запись — смотрит мультик, а не в строку; загадку подождёт заново
   const g = voice.gen;
   lines.forEach((l, k) =>
     voice.enqueue({
@@ -137,9 +138,10 @@ explainer.hush = () => voice.stop();
 // загадку из мультика досмотрели — ждёт ответа, как на затею: смотрит на строку, мгновенно радуется ответу, Claude знает, о чём он
 function quizWait() {
   const q = explainer.cartoon?.ended && explainer.spec?.quiz;
-  if (!q || cbWait.on) return;
+  if (!q || (cbWait.on && !cbWait.quiz)) return;
   idea.asked = { t: `загадка из мультика: ${q}`, at: Date.now(), task: false };
   waitAnswer({ shrug: IDEA_SHRUG, ms: 60000 });
+  cbWait.quiz = true;
 }
 // звук в видео: всё, что играет через WebAudio. sfx.master (лепет, звуки) — после общей громкости ≈0,2, поэтому ×3;
 // нейро-голос (если есть) — его шина voice.bus, её создаёт captureStream(). Системный голос в запись не попадает
@@ -737,7 +739,7 @@ function greet(awayMs = Infinity) {
   if (reunion(gapDays)) return;
   if (awayMs < 2 * 60000) return say(pick(QUICK_BACK), pick(GREET_EMOS), { micro: true });
   // [1] утро/ночь/понедельник/пятница — не чаще раза в 3 часа, иначе «Поздновато ты» на каждый хоткей
-  if (cfg.kidsMode && !kidNight()) return say(...(pick(KID_OPEN, 3 * 3600000) || pick(KID_BACK))); // ночью — старое «пора спать»
+  if (cfg.kidsMode) return say(...(kidNight() ? pick(kidNightPool()) : pick(KID_OPEN, 3 * 3600000) || pick(KID_BACK))); // ночью — «пора спать»
   const t = Math.random() < 0.6 && timeGreet();
   if (t && fresh(t[0], 3 * 3600000)) {
     saidAt.set(t[0], Date.now());
@@ -805,6 +807,7 @@ function welcomeBack(min, { slept: wasAsleep = false } = {}) {
     saidAt.set(BACK_COUNT[0], Date.now());
     [text, emo] = BACK_COUNT;
   }
+  if (cfg.kidsMode) [text, emo] = kidNight() ? pick(kidNightPool()) : pick(KID_BACK); // детям — без кофе и «скукотищи»
   text = fill(text);
   if (slept || min >= 45) doTrick('stretch');
   say(text, emo);
@@ -1801,6 +1804,7 @@ const CB_EMOS = ['happy', 'love', 'thinking', 'wink'];
 function callbackReady() {
   if (state.away || !state.visible || state.seq || state.sleeping || state.chatOpen || state.welcomePending) return false;
   if (voice.active || mic.recording || (reply && !reply.done) || scene.activity.thinking || scene.activity.listening) return false;
+  if (cbWait.on || explainer.open) return false; // ждёт ответ на затею/загадку или открыто окошко — не перебиваем
   const h = new Date().getHours();
   if (h < 8 || h >= 23) return false; // ночью и рано утром с расспросами не лезем
   if (Date.now() - cb.since < 10 * 60000) return false; // первые 10 минут после запуска/разблокировки — дай втянуться
@@ -1830,7 +1834,7 @@ setInterval(async () => {
       state.nextChat = Math.max(state.nextChat || 0, now + 8 * 60000);
       state.nextFreeWill = Math.max(state.nextFreeWill || 0, now + 5 * 60000);
     };
-    const free = () => state.visible && !state.seq && !state.chatOpen && !voice.active && !(reply && !reply.done);
+    const free = () => state.visible && !state.seq && !state.chatOpen && !voice.active && !(reply && !reply.done) && !cbWait.on && !explainer.open;
     if (free()) go();
     else {
       // повторная попытка — с теми же условиями, что и первая (экран, сон, ночь, печать), кроме «недавно с ним говорил»
@@ -1856,6 +1860,7 @@ const CB_OH = ['о!', 'о! слушаю!', 'о-о, рассказывай!', 'н
 function waitAnswer({ quiet = false, shrug = cfg.kidsMode ? IDEA_SHRUG : CB_SHRUG, ms = 0, nudge = 0 } = {}) {
   cbWait.on = true;
   cbWait.quiet = quiet;
+  cbWait.quiz = false;
   scene.setActivity({ hopeful: true });
   scene.hopeAt = { x: window.innerWidth / 2, y: window.innerHeight - 30 }; // туда, где выезжает строка чата
   clearTimeout(cbWait.timer);
@@ -1901,6 +1906,7 @@ function waitIfAsked(r) {
 function endWait() {
   if (!cbWait.on) return false;
   cbWait.on = false;
+  cbWait.quiz = false;
   clearTimeout(cbWait.timer);
   clearTimeout(cbWait.nudge);
   scene.setActivity({ hopeful: false });

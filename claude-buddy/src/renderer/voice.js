@@ -334,6 +334,8 @@ export class Voice {
       if (gen !== this.gen || this.current !== item) return;
       this.neuralFailed(code);
       this.onSentenceStart?.(item);
+      // «словами» в режиме «бла», а системного голоса нет — лучше «бла», чем немой рот
+      if (item.words && this.cfg.mode === 'babble' && !this.pickVoice(text)) return this.babble(item, text, finish);
       this.speakSystem(item, text, finish); // без ключа/сети/при 500 — системный голос (или немой рот)
     };
     // звук не успел — не молчим: эту фразу скажет системный голос
@@ -359,7 +361,7 @@ export class Voice {
 
   neuralFailed(code) {
     if (code === 'tts_cancelled') return;
-    const hard = code === 'tts_auth' || code === 'tts_model' || code === 'tts_not_configured' || code === 'denied';
+    const hard = code === 'tts_auth' || code === 'tts_model' || code === 'tts_voice' || code === 'tts_not_configured' || code === 'denied';
     this.neuralFails += 1;
     // ключ неверный — до смены настроек; сеть/500/медленно дважды подряд — минуту говорим системным, не дёргаемся
     if (hard || this.neuralFails >= 2) {
