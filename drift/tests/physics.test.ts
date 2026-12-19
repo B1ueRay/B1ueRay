@@ -53,3 +53,18 @@ describe("физика", () => {
     expect(snow.muR).toBeLessThan(dry.muR * 0.6);
   });
 });
+
+describe("детерминизм (основа для проверки реплеев)", () => {
+  it("одинаковые входы → бит-в-бит одинаковое состояние", () => {
+    const run = () => {
+      const p = deriveParams(carById("toraZ86"), { ...STOCK_BUILD, exhaust: "popcorn", ecu: 1 } as Build, STOCK_TUNE, weatherById("clear"));
+      const s = createState(0, 0, 0, p);
+      for (let i = 0; i < 1200; i++) {
+        const t = i / 120;
+        step(p, s, { ...idle, throttle: t < 3 ? 1 : (i % 40) / 40, steer: t > 3 ? Math.sin(t * 2) : 0, handbrake: t > 3 && t < 3.3 ? 1 : 0 }, 1 / 120, assists);
+      }
+      return JSON.stringify(s);
+    };
+    expect(run()).toBe(run());
+  });
+});

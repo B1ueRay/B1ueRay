@@ -20,12 +20,12 @@ const ATTRIB = "Данные © участники OpenStreetMap (openstreetmap.
 
 /** IRL-трассы: поиск по имени в регионе, затем бейк окрестности. Названия в игре — «по мотивам». */
 const TRACKS = {
-  irwin: { out: "tracks/irwin.json", game: "Irwin Valley Speedway (по мотивам)", find: "Irwindale", region: [33.9, -118.2, 34.3, -117.7], mode: "drift" },
-  evergreen: { out: "tracks/evergreen.json", game: "Evergreen Bowl (по мотивам)", find: "Evergreen", region: [47.75, -122.1, 47.95, -121.8], mode: "drift" },
-  "lb-street": { out: "tracks/lb-street.json", game: "Harbor Street Course (по мотивам)", bbox: [33.758, -118.205, 33.776, -118.183], routeRoad: "Shoreline", mode: "drift" },
-  lydd: { out: "tracks/lydd.json", game: "Lydd Hill Circuit (по мотивам)", find: "Lydden", region: [51.1, 1.0, 51.3, 1.3], mode: "timeAttack" },
-  tees: { out: "tracks/tees.json", game: "Tees Autodrome (по мотивам)", find: "Teesside", region: [54.5, -1.3, 54.65, -1.1], mode: "drift" },
-  warsaw: { out: "tracks/warsaw.json", game: "Warsaw Stadium Drift (по мотивам)", bbox: [52.2335, 21.036, 52.2425, 21.053], mode: "drift" },
+  irwin: { out: "tracks/irwin.json", game: "Industry Bowl", find: "Irwindale", region: [33.9, -118.2, 34.3, -117.7], mode: "drift" },
+  evergreen: { out: "tracks/evergreen.json", game: "Cascade Speedbowl", find: "Evergreen", region: [47.75, -122.1, 47.95, -121.8], mode: "drift" },
+  "lb-street": { out: "tracks/lb-street.json", game: "Harbor Street Course", bbox: [33.758, -118.205, 33.776, -118.183], routeRoad: "Shoreline", mode: "drift" },
+  lydd: { out: "tracks/lydd.json", game: "Kentish Downs Circuit", find: "Lydden", region: [51.1, 1.0, 51.3, 1.3], mode: "timeAttack" },
+  tees: { out: "tracks/tees.json", game: "Northside Autodrome", find: "Teesside", region: [54.5, -1.3, 54.65, -1.1], mode: "drift" },
+  warsaw: { out: "tracks/warsaw.json", game: "Vistula Stadium Drift", bbox: [52.2335, 21.036, 52.2425, 21.053], mode: "drift" },
 };
 
 // ---------------- аргументы ----------------
@@ -42,14 +42,19 @@ if (!cmd || !["city", "track"].includes(cmd)) {
 
 function overpass(q) {
   let lastErr;
-  for (const url of ENDPOINTS) {
-    try {
-      const out = execFileSync("curl", ["-sS", "--fail", "--max-time", "200", "-A", "SidewaysSyndicate-bake/0.1", "-X", "POST", url, "--data-urlencode", `data=${q}`], { maxBuffer: 1 << 30 });
-      return JSON.parse(out.toString("utf8"));
-    } catch (e) {
-      lastErr = e;
-      console.warn(`  ${url} не ответил, пробую следующий…`);
+  for (let attempt = 0; attempt < 3; attempt++) {
+    for (const url of ENDPOINTS) {
+      try {
+        const out = execFileSync("curl", ["-sS", "--fail", "--max-time", "200", "-A", "SidewaysSyndicate-bake/0.1", "-X", "POST", url, "--data-urlencode", `data=${q}`], { maxBuffer: 1 << 30, stdio: ["ignore", "pipe", "pipe"] }).toString("utf8");
+        // при ошибке Overpass отвечает HTML-страницей с кодом 200
+        if (!out.trimStart().startsWith("{")) throw new Error(out.match(/Error<\/strong>:([^<]*)/)?.[1]?.trim() ?? "не JSON");
+        return JSON.parse(out);
+      } catch (e) {
+        lastErr = e;
+        console.warn(`  ${url}: ${String(e.message).split("\n")[0].slice(0, 120)}`);
+      }
     }
+    execFileSync("sleep", [String(10 * (attempt + 1))]);
   }
   throw lastErr;
 }

@@ -40,6 +40,8 @@ export interface CarState {
   frontSlip: number;
   throttle: number;
   popQueue: number;
+  /** Состояние детерминированного ГСЧ (хлопки и пр.) — для повторяемых реплеев. */
+  rng: number;
 }
 
 export const G = 9.81;
@@ -47,12 +49,24 @@ const JE = 0.2;
 const JW = 1.1;
 const SR_PEAK = 0.1;
 
+/** mulberry32 по состоянию машины: одинаковые входы → одинаковый результат. */
+function rand(s: CarState): number {
+  s.rng = (s.rng + 0x6d2b79f5) >>> 0;
+  let t = s.rng;
+  t = Math.imul(t ^ (t >>> 15), t | 1);
+  t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
+  return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+}
+
+/** Фиксированный шаг физики: результат не зависит от FPS. */
+export const PHYS_DT = 1 / 120;
+
 export function createState(x: number, z: number, yaw: number, p: VehicleParams): CarState {
   return {
     x, z, yaw, vx: 0, vz: 0, r: 0, delta: 0,
     engineW: (p.idle * 2 * Math.PI) / 60, wL: 0, wR: 0, gear: 1, shiftTimer: 0, boost: 0,
     ax: 0, ay: 0, speed: 0, slipDeg: 0, rpm: p.idle, limiter: false, smokeL: 0, smokeR: 0, frontSlip: 0,
-    throttle: 0, popQueue: 0,
+    throttle: 0, popQueue: 0, rng: 0x9e3779b9,
   };
 }
 
@@ -302,7 +316,7 @@ export function step(p: VehicleParams, s: CarState, inp: DriveInput, dt: number,
   if (p.pops > 0) {
     const lift = throttle < 0.1 && s.rpm > p.redline * 0.55;
     const chance = (lift ? 6 : 0) + (limiter && !prevLimiter ? 3 : 0);
-    if (Math.random() < chance * p.pops * dt) s.popQueue++;
+    if (rand(s) < chance * p.pops * dt) s.popQueue++;
   }
 }
 

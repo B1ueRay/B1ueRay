@@ -5,7 +5,7 @@ import { STOCK_BUILD, STOCK_TUNE } from "../data/parts";
 import type { Weather } from "../data/world";
 import type { OwnedCar } from "../core/game";
 import { deriveParams, performanceIndex, type VehicleParams } from "../core/tuning";
-import { applyImpact, createState, step, type CarState, type DriveInput } from "../core/physics";
+import { applyImpact, createState, step, PHYS_DT, type CarState, type DriveInput } from "../core/physics";
 import { bank, clipBonus, createScore, updateScore, type ScoreState } from "../core/scoring";
 import { applyHit, coolantStep, damagedParams, NO_DAMAGE, type Damage } from "../core/damage";
 import { Traffic, type DrivingCulture } from "../core/traffic";
@@ -78,6 +78,7 @@ export class Session {
   route: THREE.Vector3[] = [];
   routeIdx = 0;
   private routeMarker: THREE.Mesh | null = null;
+  private physAcc = 0;
   readonly pi: { pi: number; cls: "D" | "C" | "B" | "A" | "S" };
   private impactThisFrame = 0;
   private shake = 0;
@@ -179,9 +180,13 @@ export class Session {
     const gripR = this.world.gripAt(s.x - fx * this.params.b, s.z - fz * this.params.b);
     this.surfaceName = this.world.surfaceAt(s.x, s.z) === "asphalt" ? "Асфальт" : { concrete: "Бетон", dirt: "Грунт", grass: "Трава" }[this.world.surfaceAt(s.x, s.z) as "concrete"] ?? "";
 
-    step(this.params, s, inp, dt, { countersteer: st.countersteer, stability: st.stability, autoGearbox: st.autoGearbox }, { gripF, gripR });
     this.impactThisFrame = 0;
-    this.collide();
+    this.physAcc += dt;
+    while (this.physAcc >= PHYS_DT) {
+      step(this.params, s, inp, PHYS_DT, { countersteer: st.countersteer, stability: st.stability, autoGearbox: st.autoGearbox }, { gripF, gripR });
+      this.collide();
+      this.physAcc -= PHYS_DT;
+    }
 
     // температура и повреждения
     this.coolant = coolantStep(this.coolant, this.damage, s.throttle, s.rpm / this.params.redline, s.speed, dt);

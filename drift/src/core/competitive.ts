@@ -36,17 +36,17 @@ export const PLAYLISTS: Playlist[] = [
 export const playlistById = (id: PlaylistId): Playlist => PLAYLISTS.find((p) => p.id === id)!;
 
 // ---------------- Ранги ----------------
-export const TIERS = ["Rookie", "Street", "Club", "Semi-Pro", "Pro", "Elite", "Master"] as const;
+export const TIERS = ["Сток", "Ручник", "Перекладка", "Клиппер", "Дымарь", "Фулл-лок", "Мастер тандема"] as const;
 export const TIER_COLORS = ["#9c7a5b", "#a9b4c2", "#e0b000", "#3dd6ff", "#7a5cff", "#ff3d8b", "#ff7a1a"];
-const RANK_FLOOR = 800;
-const RANK_STEP = 60; // одна ступень (дивизион)
+const RANK_FLOOR = 810;
+const RANK_STEP = 55; // одна ступень (дивизион); «Легенда» с 1965 — см. docs/MULTIPLAYER.md
 export const PLACEMENT_GAMES = 5;
 
 export function rankOf(rating: number, games: number): { label: string; tier: number; div: number; color: string; progress: number } {
   if (games < PLACEMENT_GAMES) return { label: `Калибровка ${games}/${PLACEMENT_GAMES}`, tier: -1, div: 0, color: "#8a8f98", progress: games / PLACEMENT_GAMES };
   const steps = TIERS.length * 3;
   const x = (rating - RANK_FLOOR) / RANK_STEP;
-  if (x >= steps) return { label: "Legend", tier: TIERS.length, div: 0, color: "#ffd84a", progress: 1 };
+  if (x >= steps) return { label: "Легенда Синдиката", tier: TIERS.length, div: 0, color: "#ffd84a", progress: 1 };
   const idx = Math.max(0, Math.floor(x));
   const tier = Math.floor(idx / 3);
   const div = (idx % 3) + 1;
@@ -208,13 +208,13 @@ export function ratingFor(c: CompState, pl: PlaylistId): Rating {
   return (c.ratings[pl] ??= newRating());
 }
 
-/** Начало нового сезона: рейтинг сжимается к 1500 на 25%, неопределённость растёт. */
+/** Начало нового сезона: рейтинг сжимается к 1500 на 30%, неопределённость растёт. */
 export function rolloverSeason(c: CompState, now: Date): boolean {
   const s = seasonOf(now);
   if (s === c.season) return false;
   for (const k of Object.keys(c.ratings) as PlaylistId[]) {
     const r = c.ratings[k]!;
-    c.ratings[k] = { ...r, r: 1500 + (r.r - 1500) * 0.75, rd: Math.max(r.rd, 120), games: Math.min(r.games, PLACEMENT_GAMES - 2) };
+    c.ratings[k] = { ...r, r: 1500 + (r.r - 1500) * 0.7, rd: Math.max(r.rd, 120), games: Math.min(r.games, PLACEMENT_GAMES - 2) };
   }
   c.season = s;
   return true;
@@ -373,12 +373,12 @@ export interface Track {
 
 /** IRL-трассы: геометрия из OSM (ODbL), названия — «по мотивам» до подписания лицензий. */
 export const IRL_TRACKS: Track[] = [
-  { id: "irl_irwin", name: "Irwin Valley Speedway (по мотивам)", kind: "irl", mode: "drift", file: "tracks/irwin.json", note: "Калифорния, США. Легендарная дрифт-«чаша» с банкингом." },
-  { id: "irl_evergreen", name: "Evergreen Bowl (по мотивам)", kind: "irl", mode: "drift", file: "tracks/evergreen.json", note: "Вашингтон, США. Овал + инфилд." },
-  { id: "irl_lb", name: "Harbor Street Course (по мотивам)", kind: "irl", mode: "drift", file: "tracks/lb-street.json", note: "Уличная трасса у порта, Калифорния." },
-  { id: "irl_lydden", name: "Lydd Hill Circuit (по мотивам)", kind: "irl", mode: "timeAttack", file: "tracks/lydd.json", note: "Кент, Великобритания. Короткая и холмистая." },
-  { id: "irl_teesside", name: "Tees Autodrome (по мотивам)", kind: "irl", mode: "drift", file: "tracks/tees.json", note: "Северо-восток Англии, дрифт-площадка." },
-  { id: "irl_bemowo", name: "Warsaw Stadium Drift (по мотивам)", kind: "irl", mode: "drift", file: "tracks/warsaw.json", note: "Польша, финалы европейской серии." },
+  { id: "irl_irwin", name: "Industry Bowl", kind: "irl", mode: "drift", file: "tracks/irwin.json", note: "Калифорния, США. Легендарная дрифт-«чаша» с банкингом; вымышленная площадка по мотивам классической дрифт-«чаши» Лос-Анджелеса." },
+  { id: "irl_evergreen", name: "Cascade Speedbowl", kind: "irl", mode: "drift", file: "tracks/evergreen.json", note: "Вашингтон, США. Овал + инфилд." },
+  { id: "irl_lb", name: "Harbor Street Course", kind: "irl", mode: "drift", file: "tracks/lb-street.json", note: "Уличная трасса у порта, Калифорния." },
+  { id: "irl_lydden", name: "Kentish Downs Circuit", kind: "irl", mode: "timeAttack", file: "tracks/lydd.json", note: "Кент, Великобритания. Короткая и холмистая." },
+  { id: "irl_teesside", name: "Northside Autodrome", kind: "irl", mode: "drift", file: "tracks/tees.json", note: "Северо-восток Англии, дрифт-площадка." },
+  { id: "irl_bemowo", name: "Vistula Stadium Drift", kind: "irl", mode: "drift", file: "tracks/warsaw.json", note: "Польша, финалы европейской серии." },
 ];
 
 export function boardTracks(now: Date): Track[] {

@@ -16,8 +16,8 @@ describe("Glicko-2", () => {
 describe("ранги и матчи", () => {
   it("калибровка, затем ранг", () => {
     expect(rankOf(1500, 2).label).toMatch(/Калибровка/);
-    expect(rankOf(1500, 10).label).toMatch(/Pro|Semi-Pro|Elite/);
-    expect(rankOf(3000, 10).label).toBe("Legend");
+    expect(rankOf(1500, 10).label).toMatch(/Клиппер|Дымарь|Перекладка/);
+    expect(rankOf(3000, 10).label).toBe("Легенда Синдиката");
   });
 
   it("шкала очков абсолютная: результат среднего бота ≈ рейтинг 1500", () => {

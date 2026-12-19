@@ -222,7 +222,7 @@ export class Screens {
       h("h3", {}, "Трасса"),
       h("div", { class: "row" }, ...tracks.map((t) => h("button", { class: t.id === tr.id ? "sel" : "", title: t.note ?? "", onclick: () => { this.boardTrack = t.id; this.show("arena"); } }, `${t.kind === "irl" ? "🏁 " : t.kind === "classic" ? "" : "🎲 "}${t.name}`))),
       tr.note ? h("p", { class: "muted" }, tr.note) : null,
-      tr.kind === "irl" ? h("p", { class: "muted" }, "Геометрия — OpenStreetMap (ODbL). Названия «по мотивам», пока нет лицензии площадки.") : null,
+      tr.kind === "irl" ? h("p", { class: "muted" }, "Вымышленная площадка по мотивам реальной; совпадения случайны. Геометрия — OpenStreetMap (ODbL).") : null,
       tr.seed !== undefined ? h("p", { class: "muted" }, `${generateMap(tr.seed).name} — одинаковая у всех, обновляется по UTC.`) : null,
       h("div", { class: "row" }, ...(["clear", "night", "rain", "snow"] as WeatherId[]).map((id) => h("button", { class: id === this.boardWeather ? "sel" : "", onclick: () => { this.boardWeather = id; this.show("arena"); } }, weatherById(id).name))),
       h("button", { class: "primary", style: "margin:10px 0", disabled: !drivable, onclick: () => void this.app.startBoard(tr, this.boardWeather) }, tr.mode === "timeAttack" ? "Заезд на время" : "Заезд на очки · 1:30"),
