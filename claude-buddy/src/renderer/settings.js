@@ -26,11 +26,21 @@ function outputs() {
 let savedVoice = '';
 let shown = {}; // что было в форме при открытии: шлём только то, что пользователь реально поменял
 $('ttsProvider').addEventListener('change', providerChanged);
+let forget = false;
+$('ttsForget').addEventListener('click', () => {
+  forget = true;
+  $('ttsKeyState').textContent = 'забудем при сохранении';
+  $('ttsForget').hidden = true;
+});
 speechSynthesis.addEventListener('voiceschanged', () => fillVoices($('voiceName').value || savedVoice));
 
 // сменил сервис голоса — голос и модель прошлого сервиса ему не подходят (coral у Яндекса / ElevenLabs — ошибка)
 const OPENAI_VOICE = /^(alloy|ash|ballad|coral|echo|fable|nova|onyx|sage|shimmer|verse|marin|cedar)$/i;
 const OPENAI_MODEL = /^(tts-1|gpt-4o)/;
+const YANDEX_VOICE = /^(alena|filipp|ermil|jane|madirus|omazh|zahar|dasha|julia|lera|masha|marina|alexander|kirill|anton)$/;
+const prevVoice = {}; // что было у сервиса при открытии — вернулся к нему, вернули и голос
+const prevModel = {};
+let keyFor = ''; // чей сохранённый ключ
 const TTS_HINT = { openai: 'coral', elevenlabs: 'voice_id из библиотеки ElevenLabs', yandex: 'alena / marina / filipp' };
 function providerChanged() {
   const p = $('ttsProvider').value;
@@ -39,18 +49,29 @@ function providerChanged() {
   const voice = v.value.trim();
   const model = m.value.trim();
   if (p === 'yandex') {
-    if (!voice || OPENAI_VOICE.test(voice)) v.value = 'alena';
+    if (!YANDEX_VOICE.test(voice)) v.value = 'alena';
     if (OPENAI_MODEL.test(model) || /^eleven_/.test(model)) m.value = '';
   } else if (p === 'elevenlabs') {
-    if (OPENAI_VOICE.test(voice) || /^(alena|marina|filipp|jane|omazh|ermil|zahar)$/.test(voice)) v.value = '';
-    if (!model || OPENAI_MODEL.test(model)) m.value = 'eleven_flash_v2_5';
+    if (!/^[A-Za-z0-9]{20}$/.test(voice)) v.value = ''; // voice_id ElevenLabs — 20 букв и цифр
+    else if (prevVoice[p]) v.value = prevVoice[p];
+    if (!/^eleven_/.test(model)) m.value = prevModel.elevenlabs && /^eleven_/.test(prevModel.elevenlabs) ? prevModel.elevenlabs : 'eleven_flash_v2_5';
   } else if (p === 'openai') {
     // свой сервер со своими голосами не трогаем — меняем только голос Яндекса или voice_id ElevenLabs
-    if (!voice || /^(alena|marina|filipp|jane|omazh|ermil|zahar)$/.test(voice) || /^[A-Za-z0-9]{20}$/.test(voice)) v.value = 'coral';
-    if (!model || /^eleven_/.test(model)) m.value = 'gpt-4o-mini-tts';
+    if (!voice || YANDEX_VOICE.test(voice) || /^[A-Za-z0-9]{20}$/.test(voice)) v.value = prevVoice.openai || 'coral';
+    if (!model || /^eleven_/.test(model)) m.value = prevModel.openai || 'gpt-4o-mini-tts';
   }
   v.placeholder = TTS_HINT[p] || '';
+  keyState();
 }
+function keyState() {
+  const p = $('ttsProvider').value;
+  const st = $('ttsKeyState');
+  if (!shownCfg) return;
+  if (shownCfg.has_ttsApiKey && keyFor && keyFor !== p) st.textContent = 'сохранённый ключ — от другого сервиса: при сохранении забудем, вставь ключ этого';
+  else st.textContent = shownCfg.has_ttsApiKey ? 'ключ сохранён' : shownCfg.ttsReady ? 'ключ «ушей» подойдёт' : '';
+  $('ttsForget').hidden = !shownCfg.has_ttsApiKey;
+}
+let shownCfg = null;
 
 async function load() {
   const cfg = await buddy.getConfig();
@@ -67,7 +88,14 @@ async function load() {
   $('hk_look').value = short(cfg.hotkeys?.look);
   $('apiKeyState').textContent = cfg.has_apiKey ? 'ключ сохранён (оставь поле пустым, чтобы не менять)' : '';
   $('sttKeyState').textContent = cfg.has_sttApiKey ? 'ключ сохранён' : '';
-  $('ttsKeyState').textContent = cfg.has_ttsApiKey ? 'ключ сохранён' : cfg.ttsReady ? 'ключ «ушей» подойдёт' : '';
+  shownCfg = cfg;
+  keyFor = cfg.ttsKeyFor || cfg.ttsProvider || 'openai';
+  forget = false;
+  if (cfg.ttsProvider) {
+    prevVoice[cfg.ttsProvider] = cfg.ttsVoice;
+    prevModel[cfg.ttsProvider] = cfg.ttsModel;
+  }
+  keyState();
   $('kidsPinState').textContent = cfg.has_kidsPin ? 'ПИН задан' : 'ПИН не задан — выключить режим сможет кто угодно';
   $('ttsVoice').placeholder = TTS_HINT[cfg.ttsProvider] || $('ttsVoice').placeholder;
   fillVoices(cfg.voiceName);
@@ -108,6 +136,7 @@ async function save() {
   if ($('apiKey').value.trim()) patch.apiKey = $('apiKey').value.trim();
   if ($('sttApiKey').value.trim()) patch.sttApiKey = $('sttApiKey').value.trim();
   if ($('ttsApiKey').value.trim()) patch.ttsApiKey = $('ttsApiKey').value.trim();
+  else if (forget) patch.clear_ttsApiKey = true;
   if ($('kidsPin').value.trim()) {
     if (!/^\d{4,8}$/.test($('kidsPin').value.trim())) {
       $('saved').textContent = 'ПИН — от 4 до 8 цифр';
@@ -226,7 +255,7 @@ $('testNeural').addEventListener('click', async () => {
   const t0 = performance.now();
   const r = await buddy.tts('Привет! Это я, Клод. Хочешь, расскажу, почему небо голубое?', { emotion: 'happy' });
   if (!r?.ok) {
-    $('ttsTestState').textContent = r?.code === 'tts_not_configured' ? ($('ttsProvider').value === 'elevenlabs' && !$('ttsVoice').value.trim() ? 'не настроен: нужен voice_id' : 'не настроен: нужен ключ') : r?.code === 'tts_voice' ? 'ElevenLabs не знает такой голос — нужен voice_id' : r?.code === 'tts_model' ? 'модель выключена — возьми ElevenLabs или Яндекс' : `не вышло: ${r?.message || r?.code}`;
+    $('ttsTestState').textContent = r?.code === 'tts_not_configured' ? ($('ttsProvider').value === 'elevenlabs' && !/^[A-Za-z0-9]{20}$/.test($('ttsVoice').value.trim()) ? 'не настроен: нужен voice_id голоса ElevenLabs' : 'не настроен: нужен ключ') : r?.code === 'tts_voice' ? 'ElevenLabs не знает такой голос — нужен voice_id' : r?.code === 'tts_model' ? `модель выключена — возьми ElevenLabs или Яндекс (${r?.message || ''})` : `не вышло: ${r?.message || r?.code}`;
     return;
   }
   testCtx = testCtx || new AudioContext();

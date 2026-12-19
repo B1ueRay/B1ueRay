@@ -54,7 +54,8 @@ function clean(text) {
 }
 
 function keyFor(cfg) {
-  if (cfg.ttsApiKey) return cfg.ttsApiKey;
+  // ключ другого сервиса (настроен до того, как ключи стали «чьими») — чужому вендору не шлём
+  if (cfg.ttsApiKey && (!cfg.ttsKeyFor || cfg.ttsKeyFor === (cfg.ttsProvider || 'openai'))) return cfg.ttsApiKey;
   // удобство: тот же OpenAI-ключ, что уже введён для «ушей» (STT), — если адрес тот же
   const host = (u) => {
     try {
@@ -81,7 +82,9 @@ function retired(cfg, now = Date.now()) {
   }
   return /(^|\.)openai\.com$/.test(h) && /^(tts-1|gpt-4o-mini-tts)/.test(cfg.ttsModel || 'gpt-4o-mini-tts');
 }
-const yandexVoice = (v) => (!v || OPENAI_VOICE.test(v) ? 'alena' : v);
+// голоса Яндекса для ru-RU; чужое (voice_id ElevenLabs, голос своего сервера) — alena, иначе 400 по кругу
+const YANDEX_VOICE = /^(alena|filipp|ermil|jane|madirus|omazh|zahar|dasha|julia|lera|masha|marina|alexander|kirill|anton)$/;
+const yandexVoice = (v) => (YANDEX_VOICE.test(v || '') ? v : 'alena');
 
 function ready(cfg) {
   const p = cfg.ttsProvider;
@@ -108,7 +111,8 @@ function request(text, opts, cfg) {
       body: JSON.stringify({
         text,
         model_id: cfg.ttsModel && /^eleven_/.test(cfg.ttsModel) ? cfg.ttsModel : 'eleven_flash_v2_5',
-        language_code: 'ru',
+        // language_code принимают только Flash/Turbo v2.5; multilingual_v2 и др. с ним отвечают ошибкой — язык они слышат по тексту
+        ...(/^eleven_(flash|turbo)_v2_5$/.test(cfg.ttsModel && /^eleven_/.test(cfg.ttsModel) ? cfg.ttsModel : 'eleven_flash_v2_5') ? { language_code: 'ru' } : {}),
         voice_settings: { stability: kids ? 0.6 : 0.45, similarity_boost: 0.75, speed: kids ? 0.92 : 1 },
       }),
     };
@@ -179,9 +183,16 @@ async function speak(rawText, opts, cfg) {
     if (!res.ok) {
       const t = await res.text().catch(() => '');
       // 404/400 про модель — модель выключена (OpenAI гасит tts-1/gpt-4o-mini-tts 06.01.2027): до смены настроек, как неверный ключ
-      const gone = res.status === 404 || (res.status === 400 && /model/i.test(t));
+      // «модель выключена» — только у самого OpenAI; у своего сервера 404 — скорее адрес без /v1, пусть видно ответ
+      let oa = false;
+      try {
+        oa = (cfg.ttsProvider || 'openai') === 'openai' && /(^|\.)openai\.com$/.test(new URL(cfg.ttsBaseUrl).host);
+      } catch {
+        /* кривой адрес */
+      }
+      const gone = oa && (res.status === 404 || (res.status === 400 && /model/i.test(t)));
       // у ElevenLabs 404 — нет такого голоса (voice_id), а не выключенная модель
-      const noVoice = cfg.ttsProvider === 'elevenlabs' && (res.status === 404 || ((res.status === 400 || res.status === 422) && /voice/i.test(t)));
+      const noVoice = cfg.ttsProvider === 'elevenlabs' && (res.status === 404 || ((res.status === 400 || res.status === 422) && /voice_id|voice_not_found|voice.{0,20}not.{0,10}(found|exist)/i.test(t)));
       throw fail(res.status === 401 || res.status === 403 ? 'tts_auth' : noVoice ? 'tts_voice' : gone ? 'tts_model' : res.status === 429 ? 'tts_rate' : 'tts_http', `TTS ${res.status}: ${t.slice(0, 160)}`);
     }
     let buf;
@@ -210,4 +221,4 @@ function cancelAll() {
   ctrls.clear();
 }
 
-module.exports = { speak, cancelAll, ready, retired, clean, _cache: cache };
+module.exports = { speak, cancelAll, ready, retired, clean, OPENAI_TTS_GONE, _cache: cache };

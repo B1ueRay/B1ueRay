@@ -120,7 +120,10 @@ function publicView(cfg) {
   view.has_kidsPin = Boolean(cfg.kidsPinHash);
   delete view.kidsPinHash;
   view.sttReady = Boolean(cfg.sttApiKey && cfg.sttBaseUrl && cfg.sttModel);
-  view.ttsReady = require('./tts').ready(cfg); // renderer знает только «нейроголос есть / нет»
+  const tts = require('./tts');
+  view.ttsReady = tts.ready(cfg); // renderer знает только «нейроголос есть / нет»
+  // до 06.01.2027 — предупредить заранее: этот голос OpenAI скоро выключат
+  view.ttsSunset = view.ttsReady && !tts.retired(cfg) && tts.retired(cfg, tts.OPENAI_TTS_GONE);
   // подпись настроек голоса (хэш, ключа в ней нет): renderer сбрасывает «нейроголос сломан», только если она поменялась
   view.ttsSig = require('crypto')
     .createHash('sha256')
@@ -138,6 +141,14 @@ function merge(current, patch) {
     if (patch[`clear_${k}`]) next[k] = '';
     delete next[`clear_${k}`];
   }
+  // ключ нейроголоса — одного сервиса: сменил сервис без нового ключа — старый забываем, а не шлём чужому вендору
+  const owner = current.ttsKeyFor || current.ttsProvider || 'openai';
+  if (patch.ttsApiKey) next.ttsKeyFor = next.ttsProvider || 'openai';
+  else if (!next.ttsApiKey) next.ttsKeyFor = '';
+  else if ((next.ttsProvider || 'openai') !== owner) {
+    next.ttsApiKey = '';
+    next.ttsKeyFor = '';
+  } else next.ttsKeyFor = owner;
   next.size = Math.min(1.6, Math.max(0.6, Number(next.size) || 1));
   next.voiceMode = next.voiceMode === 'tts' ? 'tts' : 'babble';
   next.ttsProvider = ['openai', 'elevenlabs', 'yandex', 'off'].includes(next.ttsProvider) ? next.ttsProvider : 'openai';

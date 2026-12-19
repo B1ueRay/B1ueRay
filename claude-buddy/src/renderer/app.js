@@ -140,6 +140,7 @@ function quizWait() {
   const q = explainer.cartoon?.ended && explainer.spec?.quiz;
   if (!q || (cbWait.on && !cbWait.quiz)) return;
   idea.asked = { t: `загадка из мультика: ${q}`, at: Date.now(), task: false };
+  hintInput('Твой ответ');
   waitAnswer({ shrug: IDEA_SHRUG, ms: 60000 });
   cbWait.quiz = true;
 }
@@ -414,7 +415,7 @@ function contextNotes() {
   if (asked) parts.push(`${Math.round((Date.now() - asked.at) / 60000)} мин назад ты сам спросил по памяти: «${asked.q}» — если он отвечает, это про это`);
   // [затеи] своя затея — так же отдельно от журнала
   const offered = idea.asked && Date.now() - idea.asked.at < IDEA.holdMs ? idea.asked : null;
-  if (offered) parts.push(`${Math.max(1, Math.round((Date.now() - offered.at) / 60000))} мин назад ты сам предложил затею: «${offered.t}» — если он отвечает, это про неё: подхвати и продолжи`);
+  if (offered) parts.push(`${Math.max(1, Math.round((Date.now() - offered.at) / 60000))} мин назад ты сам предложил затею: «${offered.t}» — если ответ про неё, подхвати и продолжи`);
   parts.push(...events);
   // забираем журнал, но если запрос не дойдёт (нет сети, нет ключа) — вернём его обратно
   const consumed = { events: events.splice(0), pokes: pokesSinceChat, asked, offered, wipe: cb.wipe };
@@ -1192,6 +1193,7 @@ function newReply() {
 function send(text, withScreen = false) {
   text = (text || '').trim();
   if (!text && !withScreen) return;
+  hintInput(''); // ответил (голосом, кликом, словами) — подсказка затеи больше не нужна
   const blocked = cfg.kidsMode && text ? kidsInput(text) : null;
   if (blocked) return kidsBlocked(text, blocked);
   endWait();
@@ -1587,7 +1589,8 @@ async function listen() {
 function openChat() {
   ensureShown();
   state.chatOpen = true;
-  answerStarts(); // [16] спросил по памяти — открыл чат: «о!»
+  // [16] спросил по памяти — открыл чат: «о!». Ждёт ответ на затею/загадку — вопрос не стираем: «о!» скажет, когда начнёшь печатать
+  if (!(idea.asked && cbWait.on && Date.now() - idea.asked.at < 5 * 60000)) answerStarts();
   els.chat.classList.add('on');
   els.log.classList.add('ui'); // пока чат открыт — лог можно листать; в остальное время он прозрачен для кликов
   api.requestFocus();
@@ -1603,11 +1606,21 @@ function closeChat() {
   if (wasOpen) api.releaseFocus?.(); // клавиатуру — обратно твоему окну
 }
 
+const PLACEHOLDER = els.input.placeholder;
+function hintInput(h) {
+  els.input.placeholder = h || PLACEHOLDER;
+  clearTimeout(hintInput.t);
+  if (h) hintInput.t = setTimeout(() => !els.input.value.trim() && (els.input.placeholder = PLACEHOLDER), 3 * 60000);
+}
 els.input.addEventListener('keydown', (e) => {
   touch();
   if (e.key === 'Enter' && !e.shiftKey) {
     e.preventDefault();
-    send(els.input.value);
+    let t = els.input.value;
+    const ia = idea.asked;
+    // пустой Enter: подсказка затеи и есть ответ («Да!», «Подышал!») — отправляем её, как стрелка на телефоне
+    if (!t.trim() && ia?.hint && els.input.placeholder === ia.hint && Date.now() - ia.at < 5 * 60000) t = ia.hint;
+    send(t);
   } else if (e.key === 'Escape') {
     closeChat();
   }
@@ -1937,7 +1950,8 @@ function offerIdea(now, forced = null) {
   const [t, emo] = it;
   if (forced && explainer.open) explainer.close();
   idea.next = now + (cfg.kidsMode ? IDEA.kidsGapMs : IDEA.grownGapMs);
-  idea.asked = { t, at: Date.now(), task: Boolean(it[3]?.task || forced) }; // «размялся!» — радуется, а не удивляется
+  idea.asked = { t, at: Date.now(), task: Boolean(it[3]?.task || forced), hint: it[3]?.say ? it[2] : '' }; // «размялся!» — радуется
+  hintInput(it[2]); // подсказка — в строку чата, как на телефоне
   idea.offered = true; // и перерыв считается: следующая затея — через обычную паузу
 
   say(t, emo, { noNote: true, words: cfg.kidsMode }); // ребёнок может не читать: затею — словами, даже в «бла»
@@ -1976,6 +1990,23 @@ function kidsNotice() {
   }
 }
 setTimeout(kidsNotice, 3000);
+// [голос] до 06.01.2027: нейроголос OpenAI скоро выключат — один раз заранее подсказать, куда переключиться
+function ttsSunsetNotice() {
+  if (!cfg.ttsSunset) return;
+  try {
+    if (localStorage.getItem('buddy.ttsSunset')) return;
+  } catch {
+    /* без памяти — подскажем */
+  }
+  if (!state.visible || state.seq || els.toast.classList.contains('on')) return void setTimeout(ttsSunsetNotice, 5000);
+  toast('С 6 января OpenAI выключает этот нейроголос. Чтобы голос остался живым: Настройки → Голос → Нейроголос → Яндекс или ElevenLabs.', 12000);
+  try {
+    localStorage.setItem('buddy.ttsSunset', '1');
+  } catch {
+    /* не запомнили — покажем ещё раз */
+  }
+}
+setTimeout(ttsSunsetNotice, 45000); // после приветствия и «18+»
 // ---------------- тычки ----------------
 // [16] тычки. Первый тычок серии — по тому, куда попал (корона, лицо, пузо) и по настроению
 // (только что болтали / сонный), дальше лесенка: 3-й — раздражён, 5-й — злой, 8-й — валится «мёртвым»,

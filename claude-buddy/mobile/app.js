@@ -810,7 +810,10 @@ function welcomeLine(min, cold = false) {
     // детям — своё приветствие: без «комы», кофе и «рабочего дня»; вернулся через минуту — коротко, не знакомимся заново.
     // Ночью и ранним утром — «ночью надо спать» / «ранняя пташка», а не «чем займёмся?»
     if (kidNight()) {
-      const [t, e] = pick(kidNightPool());
+      // вернулся через минуту — не встречаем заново: тихое «я тут»
+      const quick = min !== null && !cold && min < 3;
+      const k = !quick && pick(kidNightPool(), 3 * 3600000);
+      const [t, e] = k || (new Date().getHours() >= 5 ? pick(KID_BACK) : ['Тс-с… я тут. Но вообще-то пора спать.', 'sleepy']);
       return [t, e];
     }
     const k = (min !== null && !cold && min < 3) ? null : pick(KID_OPEN, 3 * 3600000);
@@ -1163,7 +1166,7 @@ function contextNotes() {
   if (cb.sent) parts.push(`${Math.max(1, Math.round((Date.now() - cb.sent.at) / 60000))} мин назад ты сам спросил по памяти: «${cb.sent.q}» — если он отвечает, это про это`);
   // [затеи] так же держим до удачного ответа
   idea.sent = idea.asked && Date.now() - idea.asked.at < IDEA.holdMs ? idea.asked : null;
-  if (idea.sent) parts.push(`${Math.max(1, Math.round((Date.now() - idea.sent.at) / 60000))} мин назад ты сам предложил затею: «${idea.sent.t}» — если он отвечает, это про неё: подхвати и продолжи`);
+  if (idea.sent) parts.push(`${Math.max(1, Math.round((Date.now() - idea.sent.at) / 60000))} мин назад ты сам предложил затею: «${idea.sent.t}» — если ответ про неё, подхвати и продолжи`);
   parts.push(...state.events);
   state.events = [];
   state.pokes = 0;
