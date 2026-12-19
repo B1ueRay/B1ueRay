@@ -151,11 +151,19 @@ export function makeBots(seed: number, n: number, around: number, spread = 120):
 }
 
 /** Очки в секунду на рейтинге 1500 (средний водила) для класса. Абсолютная шкала. */
-export const CLASS_SPS: Record<PiClass, number> = { D: 100, C: 140, B: 200, A: 280, S: 400 };
+/**
+ * Калибровка по симуляции scoring.ts (QA): из-за множителя связок ×5 очки растут
+ * экспоненциально от мастерства. Новичок с одиночными заносами ≈ 3k за 90 с,
+ * связки в окне грейса ≈ 60–80k. Поэтому шкала экспоненциальная: ×2.2 каждые 200 рейтинга.
+ * Рейтинг 1500 в классе D ≈ 20k за 90 с; 1200 ≈ 6k; «Легенда» (1965) ≈ 125k.
+ * TODO: перекалибровать по телеметрии плейтестов.
+ */
+export const BASE_SPS = 220;
+export const SCORE_GROWTH = 2.2;
+export const CLASS_MUL: Record<PiClass, number> = { D: 1, C: 1.15, B: 1.3, A: 1.45, S: 1.6 };
 
-/** Ожидаемый результат бота: каждые +200 рейтинга ≈ +25% очков. */
 export function botScore(bot: { r: number }, cls: PiClass, duration: number, weatherMul: number, rnd: () => number): number {
-  const base = CLASS_SPS[cls] * duration * weatherMul * Math.pow(1.25, (bot.r - 1500) / 200);
+  const base = BASE_SPS * CLASS_MUL[cls] * duration * weatherMul * Math.pow(SCORE_GROWTH, (bot.r - 1500) / 200);
   const noise = 1 + (rnd() + rnd() + rnd() - 1.5) * 0.18;
   const crash = rnd() < 0.07 ? 0.55 : 1; // иногда и боты бьются
   return Math.max(0, Math.round(base * noise * crash));
@@ -163,8 +171,8 @@ export function botScore(bot: { r: number }, cls: PiClass, duration: number, wea
 
 /** Обратная функция: какой рейтинг «показал» игрок своим результатом (для подсказок). */
 export function performanceRating(score: number, cls: PiClass, duration: number, weatherMul: number): number {
-  const base = CLASS_SPS[cls] * duration * weatherMul;
-  return Math.round(1500 + (200 * Math.log(Math.max(1, score) / base)) / Math.log(1.25));
+  const base = BASE_SPS * CLASS_MUL[cls] * duration * weatherMul;
+  return Math.round(1500 + (200 * Math.log(Math.max(1, score) / base)) / Math.log(SCORE_GROWTH));
 }
 
 // ---------------- Состояние игрока ----------------
@@ -238,7 +246,9 @@ export function setupMatch(c: CompState, plId: PlaylistId, now: Date, rnd = Math
   const pl = playlistById(plId);
   const me = ratingFor(c, plId);
   const matchSeed = Math.floor(rnd() * 2 ** 31);
-  const pool = makeBots(matchSeed, pl.teamSize * pl.teams, me.r, plId === "casual" ? 220 : 90);
+  // на калибровке соперники мягче: новичок не должен слить все 5 игр подряд
+  const around = me.games < PLACEMENT_GAMES ? Math.min(me.r, 1200 + me.games * 60) : me.r;
+  const pool = makeBots(matchSeed, pl.teamSize * pl.teams, around, plId === "casual" ? 220 : 90);
   const teammates = pool.splice(0, pl.teamSize - 1);
   const opponents: Bot[][] = [];
   while (pool.length >= pl.teamSize && opponents.length < pl.teams - 1) opponents.push(pool.splice(0, pl.teamSize));
@@ -259,35 +269,37 @@ export interface MatchOutcome {
   rep: number;
 }
 
-export function resolveMatch(c: CompState, m: MatchSetup, myScore: number, cls: PiClass, weatherMul: number, now: Date): MatchOutcome {
+/** forfeit — игрок вышел до конца заезда: поражение без награды. */
+export function resolveMatch(c: CompState, m: MatchSetup, myScore: number, cls: PiClass, weatherMul: number, now: Date, forfeit = false): MatchOutcome {
   const pl = playlistById(m.playlist);
   const rnd = mulberry32(m.matchSeed ^ 0x2545f491);
   const table: MatchOutcome["table"] = [{ team: 0, name: "Ты", score: Math.round(myScore), me: true }];
   for (const b of m.teammates) table.push({ team: 0, name: b.name, score: botScore(b, cls, pl.duration, weatherMul, rnd), bot: true });
   m.opponents.forEach((team, i) => team.forEach((b) => table.push({ team: i + 1, name: b.name, score: botScore(b, cls, pl.duration, weatherMul, rnd), bot: true })));
   const teamScores = Array.from({ length: m.opponents.length + 1 }, (_, t) => table.filter((x) => x.team === t).reduce((s, x) => s + x.score, 0));
-  const place = 1 + teamScores.slice(1).filter((s) => s > teamScores[0]).length;
-  const win = place === 1;
+  const place = forfeit ? m.opponents.length + 1 : 1 + teamScores.slice(1).filter((s) => s > teamScores[0]).length;
+  const win = !forfeit && place === 1;
   const before = { ...ratingFor(c, m.playlist) };
   let results: { r: number; rd: number; s: number }[];
   if (pl.teams > 2) {
     // лобби: попарно против каждого
-    results = m.opponents.map((t, i) => ({ r: t[0].r, rd: t[0].rd, s: teamScores[0] > teamScores[i + 1] ? 1 : teamScores[0] === teamScores[i + 1] ? 0.5 : 0 }));
+    results = m.opponents.map((t, i) => ({ r: t[0].r, rd: t[0].rd, s: forfeit ? 0 : teamScores[0] > teamScores[i + 1] ? 1 : teamScores[0] === teamScores[i + 1] ? 0.5 : 0 }));
   } else {
     // команды: против «составного» соперника (средний рейтинг команды)
     const t = m.opponents[0];
     const r = t.reduce((s, b) => s + b.r, 0) / t.length;
     const rd = Math.sqrt(t.reduce((s, b) => s + b.rd ** 2, 0) / t.length);
-    results = [{ r, rd, s: win ? 1 : teamScores[0] === teamScores[1] ? 0.5 : 0 }];
+    results = [{ r, rd, s: win ? 1 : !forfeit && teamScores[0] === teamScores[1] ? 0.5 : 0 }];
   }
   let after = glicko2(before, results);
   after = { ...after, games: before.games + 1, wins: before.wins + (win ? 1 : 0) };
   c.ratings[m.playlist] = after;
   const delta = Math.round(after.r - before.r);
-  const cash = Math.round((win ? 900 : 250) + (pl.ranked ? 300 : 0) + myScore / 60);
-  const rep = Math.round((win ? 60 : 20) * (pl.ranked ? 1.5 : 1));
-  const title = pl.teams > 2 ? `${place} место из ${pl.teams}` : win ? "Победа" : teamScores[0] === teamScores[1] ? "Ничья" : "Поражение";
-  c.history.unshift({ pl: m.playlist, date: now.toISOString(), result: title, delta, score: Math.round(myScore) });
+  // награда привязана к результату (как обычный заезд: score/35) плюс бонус за победу — без «зарплаты за вход»
+  const cash = forfeit ? 0 : Math.round(myScore / 35 + (win ? 600 : 0) + (pl.ranked && win ? 200 : 0));
+  const rep = forfeit ? 0 : Math.round(myScore / 180 + (win ? 40 : 0) * (pl.ranked ? 1.5 : 1));
+  const title = forfeit ? "Сдался — поражение" : pl.teams > 2 ? `${place} место из ${pl.teams}` : win ? "Победа" : teamScores[0] === teamScores[1] ? "Ничья" : "Поражение";
+  c.history.unshift({ pl: m.playlist, date: now.toISOString(), result: title, delta: pl.ranked ? delta : 0, score: Math.round(myScore) });
   c.history.length = Math.min(c.history.length, 30);
   table.sort((a, b) => b.score - a.score);
   return { title, win, place, delta, before, after, table, teamScores, cash, rep };
@@ -300,7 +312,9 @@ export type MatchCtx =
 
 // ---------------- Турнир ----------------
 export function startCup(c: CompState, now: Date): CupState {
-  const me = ratingFor(c, "cup");
+  const own = ratingFor(c, "cup");
+  const duel = ratingFor(c, "duel");
+  const me = own.games >= 3 ? own : duel.games >= PLACEMENT_GAMES ? duel : { ...own, r: Math.min(own.r, 1250) };
   const seed = periodSeed("week", now) ^ Math.floor(Math.random() * 1e6);
   const bots = makeBots(seed, 7, me.r, 110).sort((a, b) => b.r - a.r);
   // классический посев: 1–8, 4–5, 3–6, 2–7; игрок — на месте по своему рейтингу
@@ -318,9 +332,9 @@ export function cupPairs(cup: CupState): [number, number][] {
   return pairs;
 }
 
-export function playCupRound(cup: CupState, myScore: number, cls: PiClass, weatherMul: number, duration: number): { won: boolean; opp: string; oppScore: number } {
+export function playCupRound(cup: CupState, myScore: number, cls: PiClass, weatherMul: number, duration: number): { won: boolean; opp: string; oppScore: number; oppR: number; oppRd: number } {
   const rnd = mulberry32(cup.seed + cup.round * 977);
-  let mine = { won: false, opp: "", oppScore: 0 };
+  let mine = { won: false, opp: "", oppScore: 0, oppR: 1500, oppRd: 100 };
   for (const [a, b] of cupPairs(cup)) {
     const A = cup.bracket[a];
     const B = cup.bracket[b];
@@ -329,7 +343,7 @@ export function playCupRound(cup: CupState, myScore: number, cls: PiClass, weath
     const aWins = sa > sb || (sa === sb && rnd() < 0.5);
     cup.alive[aWins ? b : a] = false;
     cup.history.push({ round: cup.round, a: A.name, b: B.name, sa, sb, winner: aWins ? A.name : B.name });
-    if (!A.bot || !B.bot) mine = { won: !A.bot ? aWins : !aWins, opp: !A.bot ? B.name : A.name, oppScore: !A.bot ? sb : sa };
+    if (!A.bot || !B.bot) mine = { won: !A.bot ? aWins : !aWins, opp: !A.bot ? B.name : A.name, oppScore: !A.bot ? sb : sa, oppR: !A.bot ? B.r : A.r, oppRd: !A.bot ? B.rd : A.rd };
   }
   const meIdx = cup.bracket.findIndex((x) => !x.bot);
   if (!cup.alive[meIdx] && cup.place === undefined) cup.place = [5, 3, 2][cup.round];

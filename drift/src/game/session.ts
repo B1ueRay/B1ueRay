@@ -232,7 +232,7 @@ export class Session {
 
     // точки поиска машин
     const spot = this.world.nearestSpot(s.x, s.z, 16);
-    this.spotPrompt = spot && s.speed < 4 ? { name: spot.name, locId: spot.locId } : null;
+    this.spotPrompt = spot && s.speed < 4 && !this.opts.match ? { name: spot.name, locId: spot.locId } : null;
 
     // безопасная точка для ресета
     this.safeTimer += dt;
@@ -431,7 +431,22 @@ export class Session {
       sc.remove(v.root);
       v.dispose();
     }
-    if (this.routeMarker) sc.remove(this.routeMarker);
+    if (this.routeMarker) {
+      sc.remove(this.routeMarker);
+      this.routeMarker.geometry.dispose();
+      (this.routeMarker.material as THREE.Material).dispose();
+    }
+    for (const o of [this.smoke.points, this.skids.mesh, this.flames.group, this.precip.group])
+      o.traverse((x) => {
+        const m = x as THREE.Mesh;
+        m.geometry?.dispose();
+        const mm = m.material as THREE.Material | THREE.Material[] | undefined;
+        for (const mat of Array.isArray(mm) ? mm : mm ? [mm] : []) {
+          for (const v of Object.values(mat)) if (v instanceof THREE.Texture) v.dispose();
+          if (mat instanceof THREE.ShaderMaterial) for (const u of Object.values(mat.uniforms)) if (u.value instanceof THREE.Texture) u.value.dispose();
+          mat.dispose();
+        }
+      });
   }
 }
 

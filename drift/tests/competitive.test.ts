@@ -58,3 +58,27 @@ describe("ранги и матчи", () => {
     expect(submitBoard(c, "t", { name: "me", value: 75, car: "x", date: "" }, "timeAttack")).toBe(true);
   });
 });
+
+describe("анти-фарм", () => {
+  it("сдача матча — поражение без денег", () => {
+    const c = newComp();
+    const now = new Date("2026-12-19T12:00:00Z");
+    const o = resolveMatch(c, setupMatch(c, "duel", now, mulberry32(9)), 999999, "D", 1, now, true);
+    expect(o.win).toBe(false);
+    expect(o.cash).toBe(0);
+    expect(o.rep).toBe(0);
+  });
+
+  it("на калибровке соперники мягче: средний новичок (~6k) выигрывает часть матчей", () => {
+    const c = newComp();
+    const now = new Date("2026-12-19T12:00:00Z");
+    let wins = 0;
+    for (let i = 0; i < 40; i++) {
+      const cc = newComp();
+      if (resolveMatch(cc, setupMatch(cc, "duel", now, mulberry32(100 + i)), 6500, "D", 1, now).win) wins++;
+    }
+    expect(wins).toBeGreaterThan(10);
+    expect(wins).toBeLessThan(38);
+    void c;
+  });
+});

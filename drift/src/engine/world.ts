@@ -381,7 +381,10 @@ export class World {
       if (!onPad) pts.push(new THREE.Vector3(cx, 0, cz));
     }
     const sp = this.map.spawn;
-    for (let i = pts.length - 1; i >= 0; i--) if ((pts[i].x - sp.x) ** 2 + (pts[i].z - sp.z) ** 2 < 30 * 30) pts.splice(i, 1);
+    for (let i = pts.length - 1; i >= 0; i--) {
+      const p = pts[i];
+      if ((p.x - sp.x) ** 2 + (p.z - sp.z) ** 2 < 30 * 30 || this.map.spots.some((s) => (p.x - s.x) ** 2 + (p.z - s.z) ** 2 < 10 * 10)) pts.splice(i, 1);
+    }
     const poleMat = new THREE.MeshStandardMaterial({ color: "#3b3f44", metalness: 0.6, roughness: 0.5 });
     const poles = new THREE.InstancedMesh(poleGeo, poleMat, pts.length);
     const heads = new THREE.InstancedMesh(headGeo, this.lampHeadMat, pts.length);
@@ -453,6 +456,8 @@ export class World {
     this.scene.traverse((o) => {
       const m = o as THREE.Mesh;
       m.geometry?.dispose();
+      if (o instanceof THREE.InstancedMesh) o.dispose();
+      if (o instanceof THREE.Light) o.dispose();
       const mm = m.material as THREE.Material | THREE.Material[] | undefined;
       if (Array.isArray(mm)) mm.forEach((x) => mats.add(x));
       else if (mm) mats.add(mm);

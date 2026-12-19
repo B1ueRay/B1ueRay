@@ -66,7 +66,8 @@ export function generateMap(seed: number, themeArg?: MapTheme): MapData {
   const rnd = mulberry32(seed);
   const pick = <T>(a: readonly T[]): T => a[Math.floor(rnd() * a.length)];
   const range = (a: number, b: number) => a + rnd() * (b - a);
-  const theme: MapTheme = themeArg ?? pick(["port", "industrial", "suburb", "hills"] as const);
+  const drawn = pick(["port", "industrial", "suburb", "hills"] as const); // тянем всегда, чтобы сид давал одну геометрию
+  const theme: MapTheme = themeArg ?? drawn;
   const S = 900 + Math.floor(rnd() * 4) * 120; // 900…1260 м
   const half = S / 2 - 40;
 

@@ -47,10 +47,10 @@ export class Hud {
     this.mini.innerHTML = `${Math.round(st.rpm)} об/мин · ${s.params.turboBoost > 0 ? `наддув ${(st.boost * (0.6 + s.params.turboBoost)).toFixed(1)} бар · ` : ""}<span class="${hot ? "hot" : ""}">ОЖ ${Math.round(s.coolant)}°</span> · ${s.surfaceName}`;
     const w = s.opts.weather;
     const left = s.opts.mode === "free" ? "СВОБОДНЫЙ ДРИФТ" : isTA ? `${s.time.toFixed(2)} с` : `${Math.max(0, Math.ceil(s.opts.duration - s.time))} с`;
-    this.tl.innerHTML = `<div class="timer">${left}</div><div class="muted">${w.name} ×${w.scoreMul} · ${s.opts.event?.name ?? ""} <span class="tag cls cls-${s.pi.cls}">${s.pi.cls}</span> ${s.pi.pi}</div>`;
+    this.tl.innerHTML = `<div class="timer">${left}</div><div class="muted">${w.name} ×${w.scoreMul} · ${esc(s.opts.event?.name ?? "")} <span class="tag cls cls-${s.pi.cls}">${s.pi.cls}</span> ${s.pi.pi}</div>`;
     this.zone.textContent = s.zoneName ?? "";
     this.prompt.style.display = s.spotPrompt ? "block" : "none";
-    if (s.spotPrompt) this.prompt.innerHTML = `🔍 ${s.spotPrompt.name} — <b>F / Y(△)</b> обыскать`;
+    if (s.spotPrompt) this.prompt.replaceChildren(`🔍 ${s.spotPrompt.name} — `, h("b", {}, "F / Y(△)"), " обыскать");
     if (s.messages.length && s.messages[s.messages.length - 1].t !== this.lastMsg) {
       this.lastMsg = s.messages[s.messages.length - 1].t;
       this.feed.replaceChildren(...s.messages.slice(-4).map((m) => h("div", { class: m.kind }, m.text)));
@@ -66,3 +66,6 @@ export class Hud {
     this.tele.innerHTML = `Газ ${Math.round(inp.throttle * 100)}% · Тормоз ${Math.round(inp.brake * 100)}% · Ручник ${Math.round(inp.handbrake * 100)}%<br>Руль ${Math.round(inp.steer * 100)}% · Колёса ${Math.round((s.state.delta * 180) / Math.PI)}°`;
   }
 }
+
+const ESC: Record<string, string> = { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" };
+const esc = (t: string) => t.replace(/[&<>"]/g, (c) => ESC[c]);

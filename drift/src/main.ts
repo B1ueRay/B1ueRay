@@ -7,7 +7,7 @@ import { fallbackMap } from "./data/fallbackMap";
 import { generateMap } from "./data/mapGen";
 import { playlistById, setupMatch, startCup, boardKey, type MatchCtx, type PlaylistId, type Track } from "./core/competitive";
 import { performanceIndex } from "./core/tuning";
-import { loadSave, storeSave, selectedCar, tick, type SaveData } from "./core/game";
+import { loadSave, storeSave, selectedCar, tick, isDrivable, type SaveData } from "./core/game";
 import { CULTURES } from "./core/traffic";
 import type { Settings } from "./core/settings";
 import type { GameEvent } from "./core/events";
@@ -157,7 +157,15 @@ export class App {
   }
 
   // ---------- соревновательные режимы ----------
+  /** Машина на ходу? Иначе — подсказка и отказ (для всех кнопок Арены). */
+  private canDrive(): boolean {
+    if (isDrivable(selectedCar(this.save))) return true;
+    toast("Машина не на ходу — сначала Мастерская", "bad");
+    return false;
+  }
+
   startMatch(id: PlaylistId): void {
+    if (!this.canDrive()) return;
     const pl = playlistById(id);
     if (id === "cup") return this.playCup();
     const setup = setupMatch(this.save.comp, id, new Date());
@@ -173,6 +181,7 @@ export class App {
   }
 
   async startBoard(track: Track, weatherId: WeatherId): Promise<void> {
+    if (!this.canDrive()) return;
     let map: MapData;
     if (track.seed !== undefined) map = generateMap(track.seed);
     else if (track.kind === "irl") {

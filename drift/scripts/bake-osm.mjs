@@ -20,11 +20,11 @@ const ATTRIB = "Данные © участники OpenStreetMap (openstreetmap.
 
 /** IRL-трассы: поиск по имени в регионе, затем бейк окрестности. Названия в игре — «по мотивам». */
 const TRACKS = {
-  irwin: { out: "tracks/irwin.json", game: "Industry Bowl", find: "Irwindale", region: [33.9, -118.2, 34.3, -117.7], mode: "drift" },
-  evergreen: { out: "tracks/evergreen.json", game: "Cascade Speedbowl", find: "Evergreen", region: [47.75, -122.1, 47.95, -121.8], mode: "drift" },
+  irwin: { out: "tracks/irwin.json", game: "Industry Bowl", find: "Irwindale", near: [34.1095, -117.9848], region: [33.9, -118.2, 34.3, -117.7], mode: "drift" },
+  evergreen: { out: "tracks/evergreen.json", game: "Cascade Speedbowl", find: "Evergreen", near: [47.8687, -121.9930], region: [47.75, -122.1, 47.95, -121.8], mode: "drift" },
   "lb-street": { out: "tracks/lb-street.json", game: "Harbor Street Course", bbox: [33.758, -118.205, 33.776, -118.183], routeRoad: "Shoreline", mode: "drift" },
-  lydd: { out: "tracks/lydd.json", game: "Kentish Downs Circuit", find: "Lydden", region: [51.1, 1.0, 51.3, 1.3], mode: "timeAttack" },
-  tees: { out: "tracks/tees.json", game: "Northside Autodrome", find: "Teesside", region: [54.5, -1.3, 54.65, -1.1], mode: "drift" },
+  lydd: { out: "tracks/lydd.json", game: "Kentish Downs Circuit", find: "Lydden", near: [51.1772, 1.1990], region: [51.1, 1.0, 51.3, 1.3], mode: "timeAttack" },
+  tees: { out: "tracks/tees.json", game: "Northside Autodrome", find: "Teesside", near: [54.5862, -1.1920], region: [54.5, -1.3, 54.65, -1.1], mode: "drift" },
   warsaw: { out: "tracks/warsaw.json", game: "Vistula Stadium Drift", bbox: [52.2335, 21.036, 52.2425, 21.053], mode: "drift" },
 };
 
@@ -48,7 +48,10 @@ function overpass(q) {
         const out = execFileSync("curl", ["-sS", "--fail", "--max-time", "200", "-A", "SidewaysSyndicate-bake/0.1", "-X", "POST", url, "--data-urlencode", `data=${q}`], { maxBuffer: 1 << 30, stdio: ["ignore", "pipe", "pipe"] }).toString("utf8");
         // при ошибке Overpass отвечает HTML-страницей с кодом 200
         if (!out.trimStart().startsWith("{")) throw new Error(out.match(/Error<\/strong>:([^<]*)/)?.[1]?.trim() ?? "не JSON");
-        return JSON.parse(out);
+        const json = JSON.parse(out);
+        // таймаут/нехватка памяти: Overpass отдаёт частичный JSON с полем remark — такой ответ не принимаем
+        if (json.remark && /error|timed out|out of memory/i.test(json.remark)) throw new Error(`частичный ответ: ${json.remark}`);
+        return json;
       } catch (e) {
         lastErr = e;
         console.warn(`  ${url}: ${String(e.message).split("\n")[0].slice(0, 120)}`);
@@ -78,10 +81,12 @@ if (cmd === "track") {
   if (track.bbox) bbox = track.bbox;
   else {
     console.log(`Ищу трассу «${track.find}» в регионе…`);
-    const r = overpass(`[out:json][timeout:120];(way["highway"="raceway"]["name"~"${track.find}",i](${track.region.join(",")});way["leisure"="track"]["name"~"${track.find}",i](${track.region.join(",")});way["sport"="motor"]["name"~"${track.find}",i](${track.region.join(",")}););out geom;`);
+    let r = { elements: [] };
+    try { r = overpass(`[out:json][timeout:120];(way["highway"="raceway"]["name"~"${track.find}",i](${track.region.join(",")});way["leisure"="track"]["name"~"${track.find}",i](${track.region.join(",")});way["sport"="motor"]["name"~"${track.find}",i](${track.region.join(",")}););out geom;`); } catch (e) { console.warn(`  поиск по имени не удался (${String(e.message).slice(0, 80)}), беру квадрат вокруг координат площадки`); }
     const pts = r.elements.flatMap((e) => e.geometry ?? []);
-    if (!pts.length) throw new Error("Трасса не найдена в OSM — уточни имя или bbox");
-    bbox = pad([Math.min(...pts.map((p) => p.lat)), Math.min(...pts.map((p) => p.lon)), Math.max(...pts.map((p) => p.lat)), Math.max(...pts.map((p) => p.lon))], 250);
+    if (!pts.length && track.near) bbox = pad([track.near[0], track.near[1], track.near[0], track.near[1]], 700);
+    else if (!pts.length) throw new Error("Трасса не найдена в OSM — уточни имя или bbox");
+    else bbox = pad([Math.min(...pts.map((p) => p.lat)), Math.min(...pts.map((p) => p.lon)), Math.max(...pts.map((p) => p.lat)), Math.max(...pts.map((p) => p.lon))], 250);
   }
 } else {
   if (!opt.bbox) throw new Error("--bbox S,W,N,E обязателен");
@@ -130,6 +135,20 @@ const polyArea = (pts) => Math.abs(pts.reduce((s, p, i) => { const q = pts[(i + 
 const centroid = (pts) => [pts.reduce((s, p) => s + p[0], 0) / pts.length, pts.reduce((s, p) => s + p[1], 0) / pts.length];
 const closed = (e) => e.geometry.length > 3 && e.geometry[0].lat === e.geometry.at(-1).lat && e.geometry[0].lon === e.geometry.at(-1).lon;
 
+/** Имена из OSM — чужие данные: только текст, без разметки, ограниченной длины. */
+const clean = (n) => (n == null ? undefined : String(n).replace(/[<>&"'`\u0000-\u001f]/g, "").trim().slice(0, 60) || undefined);
+const B0 = Math.max(kx * (E - W), kz * (N - S)) / 2 + 10;
+/** Обрезка полилинии по квадрату карты: возвращает куски внутри. */
+const clip = (pts) => {
+  const runs = [];
+  let cur = [];
+  for (const p of pts) {
+    if (Math.abs(p[0]) <= B0 && Math.abs(p[1]) <= B0) cur.push(p);
+    else { if (cur.length >= 2) runs.push(cur); cur = []; }
+  }
+  if (cur.length >= 2) runs.push(cur);
+  return runs;
+};
 const parkings = [];
 const garagesAreas = [];
 const abandoned = [];
@@ -138,13 +157,15 @@ const raceways = [];
 for (const e of ways) {
   const t = e.tags ?? {};
   const pts = e.geometry.map((g) => P(g.lat, g.lon));
-  if (t.highway && ROAD[t.highway] && !closed(e)) {
-    const [kind, width] = ROAD[t.highway];
+  const hw = t.highway?.replace(/_link$/, "");
+  // кольцевые развязки и замкнутые проезды — тоже дороги (кроме площадей area=yes)
+  if (hw && ROAD[hw] && t.area !== "yes") {
+    const [kind, width] = ROAD[hw];
     const lanes = Number(t.lanes);
     const w = Number.isFinite(lanes) && lanes > 0 ? Math.max(width * 0.7, lanes * 3.5) : width;
-    roads.push({ pts, width: Math.round(w * 10) / 10, kind, name: t.name ?? t.highway });
+    for (const run of clip(pts)) roads.push({ pts: run, width: Math.round(w * 10) / 10, kind, name: clean(t.name) ?? hw });
     if (t.service === "alley") alleys.push(pts);
-    if (t.highway === "raceway") raceways.push({ pts, name: t.name ?? "raceway" });
+    if (hw === "raceway") raceways.push({ pts, name: clean(t.name) ?? "raceway" });
     continue;
   }
   if (!closed(e)) continue;
@@ -167,7 +188,7 @@ for (const e of ways) {
   if (!kind) continue;
   areas.push({ pts: poly, kind });
   const a = polyArea(poly);
-  if (kind === "parking") parkings.push({ poly, a, name: t.name });
+  if (kind === "parking") parkings.push({ poly, a, name: clean(t.name) });
   if (kind === "garages") garagesAreas.push({ poly, a });
   if (t.abandoned || t["disused:amenity"] || t.landuse === "brownfield") abandoned.push({ poly, a });
   if (t.landuse === "farmyard") abandoned.push({ poly, a, farm: true });
@@ -175,7 +196,37 @@ for (const e of ways) {
 
 parkings.sort((a, b) => b.a - a.a);
 const half = Math.max(kx * (E - W), kz * (N - S)) / 2;
-const addSpot = (poly, kind, nm, locId) => { if (poly) { const [x, z] = centroid(poly); spots.push({ x, z, kind, name: nm, locId }); } };
+const inPoly = (x, z, poly) => {
+  let inside = false;
+  for (let i = 0, j = poly.length - 1; i < poly.length; j = i++) {
+    const [xi, zi] = poly[i];
+    const [xj, zj] = poly[j];
+    if (zi > z !== zj > z && x < ((xj - xi) * (z - zi)) / (zj - zi) + xi) inside = !inside;
+  }
+  return inside;
+};
+const nearBuilding = (x, z) => buildings.some((b) => inPoly(x, z, b.pts) || b.pts.some((p) => (p[0] - x) ** 2 + (p[1] - z) ** 2 < 16));
+/** Точка внутри полигона и не в здании: центр, иначе перебор сетки. */
+const freePoint = (poly) => {
+  const [cx, cz] = centroid(poly);
+  if (inPoly(cx, cz, poly) && !nearBuilding(cx, cz)) return [cx, cz];
+  const xs = poly.map((p) => p[0]);
+  const zs = poly.map((p) => p[1]);
+  const [x0, x1, z0, z1] = [Math.min(...xs), Math.max(...xs), Math.min(...zs), Math.max(...zs)];
+  for (let k = 1; k <= 12; k++)
+    for (let i = 0; i <= k; i++)
+      for (let j = 0; j <= k; j++) {
+        const x = x0 + ((x1 - x0) * i) / k;
+        const z = z0 + ((z1 - z0) * j) / k;
+        if (inPoly(x, z, poly) && !nearBuilding(x, z)) return [x, z];
+      }
+  return null;
+};
+const addSpot = (poly, kind, nm, locId) => {
+  if (!poly) return;
+  const pt = poly.length > 2 && kind !== "alley" ? freePoint(poly) : poly[Math.floor(poly.length / 2)];
+  if (pt) spots.push({ x: pt[0], z: pt[1], kind, name: nm, locId });
+};
 addSpot(parkings[1]?.poly ?? parkings[0]?.poly, "parking", parkings[1]?.name ?? "Парковка молла", "mall");
 addSpot(alleys.length ? alleys[Math.floor(alleys.length / 2)] : null, "alley", "Задворки", "alley");
 addSpot(abandoned.find((x) => !x.farm)?.poly ?? parkings.at(-1)?.poly, "abandoned", "Мёртвая стоянка", "deadlot");
@@ -190,7 +241,8 @@ if (pad0) {
   const r = Math.sqrt(pad0.a) / 2;
   zones.push({ x: cx, z: cz, r, mul: 2, name: `${pad0.name ?? "Парковка"} ×2` });
   clips = [[-1, -1], [1, -1], [1, 1], [-1, 1]].map(([a, b]) => ({ x: cx + a * r * 0.45, z: cz + b * r * 0.45 }));
-  spawn = { x: cx, z: cz, yaw: 0 };
+  const sp = freePoint(pad0.poly) ?? [cx, cz];
+  spawn = { x: sp[0], z: sp[1], yaw: 0 };
 }
 if (raceways.length) {
   const longest = raceways.sort((a, b) => b.pts.length - a.pts.length)[0];

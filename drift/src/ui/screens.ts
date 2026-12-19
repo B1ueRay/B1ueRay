@@ -19,7 +19,7 @@ import { h, money, num, toast } from "./dom";
 import { THEMES, generateMap, parseSeed, randomSeed, seedCode, type MapTheme } from "../data/mapGen";
 import {
   PLAYLISTS, CUP_PRIZES, boardTracks, boardView, cupPairs, playCupRound, rankOf, ratingFor, resolveMatch, rolloverSeason,
-  submitBoard, playlistById, type MatchOutcome, type Track,
+  submitBoard, playlistById, glicko2, type MatchOutcome, type Track,
 } from "../core/competitive";
 
 export type ScreenId = "home" | "garage" | "tuning" | "workshop" | "scout" | "market" | "events" | "arena" | "shop" | "settings";
@@ -201,7 +201,7 @@ export class Screens {
     const tabs = h("div", { class: "row" }, ...([["boards", "Таблицы лидеров"], ["cup", "Турнир"], ["history", "История"]] as const).map(([id, n]) =>
       h("button", { class: this.arenaTab === id ? "sel" : "", onclick: () => { this.arenaTab = id; this.show("arena"); } }, n)));
     const right = h("div", { class: "side right" }, tabs);
-    if (this.arenaTab === "boards") this.boardsPanel(right, pi.cls, drivable);
+    if (this.arenaTab === "boards") this.boardsPanel(right, performanceIndex(carById(c.carId), c.build, c.tune, weatherById(this.boardWeather)).cls, drivable);
     else if (this.arenaTab === "cup") this.cupPanel(right);
     else {
       right.append(h("h3", {}, "Последние матчи"));
@@ -270,9 +270,12 @@ export class Screens {
     let again: (() => void) | null = null;
     const car = selectedCar(save);
     car.xp += Math.round(r.score / 90);
+    // вышел через паузу раньше времени — техническое поражение без награды
+    const planned = ctx.kind === "match" ? playlistById(ctx.setup.playlist).duration : ctx.kind === "cup" ? playlistById("cup").duration : 90;
+    const forfeit = ctx.kind !== "board" && r.time < planned - 1;
     if (ctx.kind === "match") {
       const pl = playlistById(ctx.setup.playlist);
-      const o: MatchOutcome = resolveMatch(save.comp, ctx.setup, r.score, s.pi.cls, s.opts.weather.scoreMul, now);
+      const o: MatchOutcome = resolveMatch(save.comp, ctx.setup, r.score, s.pi.cls, s.opts.weather.scoreMul, now, forfeit);
       save.cash += o.cash;
       save.rep += o.rep;
       title = `${o.win ? "🏆 " : ""}${o.title} — ${pl.name}`;
@@ -289,11 +292,13 @@ export class Screens {
     } else if (ctx.kind === "cup") {
       const cup = save.comp.cup!;
       const round = ["Четвертьфинал", "Полуфинал", "Финал"][cup.round];
-      const res = playCupRound(cup, r.score, s.pi.cls, s.opts.weather.scoreMul, playlistById("cup").duration);
-      title = `${round}: ${res.won ? "проход дальше" : "вылет"}`;
+      const res = playCupRound(cup, forfeit ? -1 : r.score, s.pi.cls, s.opts.weather.scoreMul, playlistById("cup").duration);
+      const cr = ratingFor(save.comp, "cup");
+      save.comp.ratings.cup = { ...glicko2(cr, [{ r: res.oppR, rd: res.oppRd, s: res.won ? 1 : 0 }]), games: cr.games + 1, wins: cr.wins + (res.won ? 1 : 0) };
+      title = `${round}: ${res.won ? "проход дальше" : forfeit ? "сдался — вылет" : "вылет"}`;
       lines.push(h("p", { style: "font-size:1.6em;font-weight:900" }, `Ты ${num(r.score)} : ${num(res.oppScore)} ${res.opp}`));
       if (cup.done) {
-        const prize = CUP_PRIZES[cup.place!];
+        const prize = forfeit ? { cash: 0, rep: 0, title: undefined } : CUP_PRIZES[cup.place!];
         save.cash += prize.cash;
         save.rep += prize.rep;
         if (prize.title && !save.comp.titles.includes(`${prize.title} S${save.comp.season}`)) save.comp.titles.push(`${prize.title} S${save.comp.season}`);
@@ -309,10 +314,13 @@ export class Screens {
         const spec = carById(car.carId);
         const pb = submitBoard(save.comp, ctx.key, { name: "Ты", value, car: `${spec.brand} ${spec.model}`, date: now.toISOString() }, ctx.track.mode);
         const rows = boardView(save.comp, ctx.key, ctx.track.mode, s.pi.cls, s.opts.weather.scoreMul);
-        const pos = rows.findIndex((x) => x.me && x.value === value) + 1;
+        const better = (x: number) => (ta ? x < value : x > value);
+        const others = rows.filter((x) => !(x.me && x.value === value));
+        const pos = 1 + others.filter((x) => better(x.value)).length;
         lines.push(h("p", { style: "font-size:2em;font-weight:900;font-style:italic" }, ta ? `${value.toFixed(2)} с` : `${num(value)} · ${grade(value)}`),
-          h("p", { class: "tag acc" }, `${pos} место из ${rows.length}${pb ? " · 🔥 личный рекорд" : ""}`));
-        const cash = Math.round(ta ? 400 : value / 70);
+          h("p", { class: "tag acc" }, `${pos} место из ${others.length + 1}${pb ? " · 🔥 личный рекорд" : ""}`));
+        // тайм-атака: чем ближе к эталону (80 с), тем больше; медленный круг не фармится
+        const cash = Math.round(ta ? 400 * Math.min(1.2, Math.max(0.2, (80 / value) ** 2)) : value / 70);
         save.cash += cash;
         lines.push(h("p", { class: "tag good" }, `+${money(cash)}`));
       }
