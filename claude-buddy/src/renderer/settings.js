@@ -49,11 +49,11 @@ function providerChanged() {
   const voice = v.value.trim();
   const model = m.value.trim();
   if (p === 'yandex') {
-    if (!YANDEX_VOICE.test(voice)) v.value = 'alena';
+    if (!YANDEX_VOICE.test(voice)) v.value = YANDEX_VOICE.test(prevVoice.yandex || '') ? prevVoice.yandex : 'alena';
     if (OPENAI_MODEL.test(model) || /^eleven_/.test(model)) m.value = '';
   } else if (p === 'elevenlabs') {
-    if (!/^[A-Za-z0-9]{20}$/.test(voice)) v.value = ''; // voice_id ElevenLabs — 20 букв и цифр
-    else if (prevVoice[p]) v.value = prevVoice[p];
+    const id = /^[A-Za-z0-9]{20}$/; // voice_id ElevenLabs — 20 букв и цифр
+    if (!id.test(voice)) v.value = id.test(prevVoice.elevenlabs || '') ? prevVoice.elevenlabs : '';
     if (!/^eleven_/.test(model)) m.value = prevModel.elevenlabs && /^eleven_/.test(prevModel.elevenlabs) ? prevModel.elevenlabs : 'eleven_flash_v2_5';
   } else if (p === 'openai') {
     // свой сервер со своими голосами не трогаем — меняем только голос Яндекса или voice_id ElevenLabs
@@ -67,9 +67,11 @@ function keyState() {
   const p = $('ttsProvider').value;
   const st = $('ttsKeyState');
   if (!shownCfg) return;
-  if (shownCfg.has_ttsApiKey && keyFor && keyFor !== p) st.textContent = 'сохранённый ключ — от другого сервиса: при сохранении забудем, вставь ключ этого';
-  else st.textContent = shownCfg.has_ttsApiKey ? 'ключ сохранён' : shownCfg.ttsReady ? 'ключ «ушей» подойдёт' : '';
-  $('ttsForget').hidden = !shownCfg.has_ttsApiKey;
+  $('ttsForget').hidden = !shownCfg.has_ttsApiKey || forget;
+  if (forget) return void (st.textContent = 'забудем при сохранении');
+  if (shownCfg.has_ttsApiKey && keyFor && p !== 'off' && keyFor !== p) st.textContent = 'сохранённый ключ — от другого сервиса: при сохранении забудем, вставь ключ этого';
+  else if (shownCfg.has_ttsApiKey) st.textContent = p === 'off' ? 'ключ сохранён (лежит, пока голос выключен)' : 'ключ сохранён';
+  else st.textContent = p === 'openai' && shownCfg.sttReady ? 'можно пусто — возьмём ключ «ушей», если адрес тот же' : '';
 }
 let shownCfg = null;
 
@@ -89,7 +91,7 @@ async function load() {
   $('apiKeyState').textContent = cfg.has_apiKey ? 'ключ сохранён (оставь поле пустым, чтобы не менять)' : '';
   $('sttKeyState').textContent = cfg.has_sttApiKey ? 'ключ сохранён' : '';
   shownCfg = cfg;
-  keyFor = cfg.ttsKeyFor || cfg.ttsProvider || 'openai';
+  keyFor = cfg.ttsKeyFor || cfg.ttsProvider || 'openai'; // старый конфиг: main угадает по виду ключа
   forget = false;
   if (cfg.ttsProvider) {
     prevVoice[cfg.ttsProvider] = cfg.ttsVoice;

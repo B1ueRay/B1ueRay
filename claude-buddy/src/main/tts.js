@@ -53,9 +53,19 @@ function clean(text) {
     .trim();
 }
 
+// чей ключ, если не записано: Яндекс — «AQV…», ElevenLabs — «sk_…», OpenAI и совместимые — «sk-…»; иначе — текущий сервис
+function keyOwner(key, provider) {
+  const k = String(key || '');
+  if (/^AQV/.test(k)) return 'yandex';
+  if (/^sk_/.test(k)) return 'elevenlabs';
+  if (/^sk-/.test(k)) return 'openai';
+  return provider && provider !== 'off' ? provider : 'openai';
+}
+
 function keyFor(cfg) {
   // ключ другого сервиса (настроен до того, как ключи стали «чьими») — чужому вендору не шлём
-  if (cfg.ttsApiKey && (!cfg.ttsKeyFor || cfg.ttsKeyFor === (cfg.ttsProvider || 'openai'))) return cfg.ttsApiKey;
+  const owner = cfg.ttsKeyFor || keyOwner(cfg.ttsApiKey, cfg.ttsProvider);
+  if (cfg.ttsApiKey && owner === (cfg.ttsProvider || 'openai')) return cfg.ttsApiKey;
   // удобство: тот же OpenAI-ключ, что уже введён для «ушей» (STT), — если адрес тот же
   const host = (u) => {
     try {
@@ -221,4 +231,4 @@ function cancelAll() {
   ctrls.clear();
 }
 
-module.exports = { speak, cancelAll, ready, retired, clean, OPENAI_TTS_GONE, _cache: cache };
+module.exports = { speak, cancelAll, ready, retired, keyOwner, clean, OPENAI_TTS_GONE, _cache: cache };

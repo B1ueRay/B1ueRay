@@ -813,7 +813,8 @@ function welcomeLine(min, cold = false) {
       // вернулся через минуту — не встречаем заново: тихое «я тут»
       const quick = min !== null && !cold && min < 3;
       const k = !quick && pick(kidNightPool(), 3 * 3600000);
-      const [t, e] = k || (new Date().getHours() >= 5 ? pick(KID_BACK) : ['Тс-с… я тут. Но вообще-то пора спать.', 'sleepy']);
+      const dawn = new Date().getHours() >= 5 && new Date().getHours() < 7; // 22–23 ч — тоже «пора спать», не «продолжим?»
+      const [t, e] = k || (dawn ? pick(KID_BACK) : ['Тс-с… я тут. Но вообще-то пора спать.', 'sleepy']);
       return [t, e];
     }
     const k = (min !== null && !cold && min < 3) ? null : pick(KID_OPEN, 3 * 3600000);
@@ -1133,7 +1134,7 @@ let reply = null;
 let ctl = null;
 let lastMsgAt = 0;
 const EMOTION_RE = /^(neutral|happy|laugh|surprised|sad|angry|thinking|love|smug|sleepy|scared|embarrassed|wink)$/i;
-const ACTION_RE = /^(jetpack|backflip|dance|stretch|wave|hide)$/i;
+const ACTION_RE = /^(jetpack|backflip|dance|stretch|wave|hide|star)$/i; // star — ⭐ за отгадку, не трюк
 // модель иногда выдумывает теги — переводим в наши, остальные латинские слова в скобках глотаем молча
 const EMOTION_ALIAS = {
   excited: 'happy', joy: 'happy', joyful: 'happy', cheerful: 'happy', grin: 'happy', smile: 'happy',
@@ -1228,6 +1229,8 @@ function feedText(r, full) {
         scene.setEmotion(emo, 6);
         emoFx(emo);
       }
+    } else if (tag === 'star') {
+      r.star = true; // ⭐ — после того как договорит
     } else if (ACTION_RE.test(tag)) {
       doTrick(tag);
     } else if (strayTag(tag)) {
@@ -1390,6 +1393,8 @@ async function send(text, photo) {
   if (!text && !photo) return;
   const blocked = settings.kids && text ? kidsInput(text) : null;
   if (blocked) return kidsBlocked(text, blocked);
+  // ответ на загадку мультика (печатать начал — ожидание уже снято, поэтому смотрим на саму затею)
+  if (explainer.open && explainer.cartoon?.ended && idea.asked?.t.startsWith('загадка из мультика')) explainer.setQuizHint('Ответ у меня — слушай!');
   endWait();
   // «мёртвый» не отвечает лёжа: любое общее дело сбрасывает серию тычков
   clearTimeout(streak.deadTimer);
@@ -1411,6 +1416,8 @@ async function send(text, photo) {
   const r = { raw: '', pos: 0, seen: 0, shown: '', sent: '', emotion: 'neutral', done: false };
   reply = r;
   const header = `[контекст, не зачитывай: ${contextNotes()}]\n`;
+  if (idea.sent && idea.sent.at !== star.at) Object.assign(star, { at: idea.sent.at, given: false }); // новая затея — новая звезда
+  r.canStar = Boolean(settings.kids && !star.given && Date.now() - star.at < 5 * 60000);
   const content = header + (photo ? `${PHOTO_NOW}\n` : '') + (text || 'Что скажешь про это фото?');
   // старые служебные заголовки больше не нужны — не платим за них в каждом запросе
   for (const t of turns) if (t.role === 'user') t.content = t.content.replace(CTX_HEAD_RE, '');
@@ -1751,6 +1758,7 @@ setInterval(async () => {
         if (!els.input.value.trim()) els.input.placeholder = PLACEHOLDER; // не ответил — подсказку убираем
       }, 3 * 60000);
       cb.asked = { q, at: Date.now() };
+      idea.asked = null; // новый вопрос — старая затея уже не про то
       say(`${rnd(CB_LEADS)}${q}`, rnd(CB_EMOS), { noNote: true, raw: true });
       clearTimeout(bubbleTimer);
       bubbleTimer = setTimeout(hideBubble, 15000); // вопрос — даём прочитать и ответить
@@ -1809,9 +1817,30 @@ function waitAnswer({ quiet = false, shrug = settings.kids ? IDEA_SHRUG : CB_SHR
 // его ответ кончился вопросом — ждёт: голова набок, взгляд на строку ввода, ~12 с, молча
 // ответ договорён — один раз на ответ: ждём ответа на его вопрос, после длинной речи — кружка.
 // Повторный onIdle (после «Ай!» на тычок и т.п.) старый вопрос и кружку не воскрешает
+// [⭐] звёздочка за отгадку / сделанную затею: модель ставит [star], а даём только детям, только в ответ на затею или загадку
+// (5 мин) и одну на затею — иначе девальвация. Счётчик — в этом браузере; каждая 5-я — танец
+const star = { at: 0, given: true };
+function giveStar() {
+  star.given = true;
+  let n = 1;
+  try {
+    n = (Number(localStorage.getItem('buddy.stars')) || 0) + 1;
+    localStorage.setItem('buddy.stars', String(n));
+  } catch {
+    /* без памяти — просто звезда */
+  }
+  pop(`⭐ ${n}`, 'small');
+  sfx.tink();
+  setTimeout(() => sfx.tink(), 140);
+  logChat('buddy', `⭐ звёздочка! Всего: ${n}`);
+  explainer.setQuizHint?.('⭐ Верно!');
+  scene.setEmotion('love', 1.5);
+  if (n % 5 === 0) setTimeout(() => doTrick('dance'), 600);
+}
 function replyEnded(r) {
   if (!r || r.ended) return;
   r.ended = true;
+  if (r.star && r.canStar && !star.given) giveStar();
   // длинный ответ: «простой» считался от отправки — без паузы трюк начался бы сразу после его последнего слова
   nextFree = Math.max(nextFree || 0, performance.now() + 45000);
   waitIfAsked(r);

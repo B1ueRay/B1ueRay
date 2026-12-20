@@ -142,16 +142,19 @@ function merge(current, patch) {
     delete next[`clear_${k}`];
   }
   // ключ нейроголоса — одного сервиса: сменил сервис без нового ключа — старый забываем, а не шлём чужому вендору
-  const owner = current.ttsKeyFor || current.ttsProvider || 'openai';
-  if (patch.ttsApiKey) next.ttsKeyFor = next.ttsProvider || 'openai';
+  next.ttsProvider = String(next.ttsProvider || '').toLowerCase();
+  next.ttsProvider = ['openai', 'elevenlabs', 'yandex', 'off'].includes(next.ttsProvider) ? next.ttsProvider : 'openai';
+  // «выключен» — не смена вендора: ключ лежит до возврата. Старый конфиг без хозяина ключа — угадываем по виду ключа
+  const { keyOwner } = require('./tts');
+  const owner = current.ttsKeyFor || keyOwner(current.ttsApiKey, current.ttsProvider);
+  if (patch.ttsApiKey) next.ttsKeyFor = next.ttsProvider === 'off' ? keyOwner(patch.ttsApiKey, 'openai') : next.ttsProvider || 'openai';
   else if (!next.ttsApiKey) next.ttsKeyFor = '';
-  else if ((next.ttsProvider || 'openai') !== owner) {
+  else if (next.ttsProvider !== 'off' && (next.ttsProvider || 'openai') !== owner) {
     next.ttsApiKey = '';
     next.ttsKeyFor = '';
   } else next.ttsKeyFor = owner;
   next.size = Math.min(1.6, Math.max(0.6, Number(next.size) || 1));
   next.voiceMode = next.voiceMode === 'tts' ? 'tts' : 'babble';
-  next.ttsProvider = ['openai', 'elevenlabs', 'yandex', 'off'].includes(next.ttsProvider) ? next.ttsProvider : 'openai';
   for (const k of ['ttsBaseUrl', 'ttsModel', 'ttsVoice', 'ttsFolderId']) next[k] = String(next[k] ?? '').trim().slice(0, 200);
   next.ttsStyle = String(next.ttsStyle ?? '').slice(0, 600);
   next.kidsMode = Boolean(next.kidsMode);

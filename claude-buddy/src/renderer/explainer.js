@@ -601,6 +601,7 @@ export class Explainer {
   }
 
   cartoonStart() {
+    this.quizHint = '';
     this.cartoon = { playing: false, ended: false, paused: false };
     this.root.classList.add('cartoon');
     this.els.save.hidden = !recMime() || !this.els.canvas.captureStream;
@@ -681,13 +682,22 @@ export class Explainer {
     if (text && ms) this.cardTimer = setTimeout(() => this.showCard(''), ms);
   }
 
+  // подпись под загадкой: «жду» → «ответ у меня — слушай!» → «⭐ Верно!»
+  setQuizHint(t) {
+    this.quizHint = t;
+    const h = this.open && this.els.card.querySelector('.quiz-hint');
+    if (h && this.spec?.quiz) h.textContent = t;
+  }
+
   endCard() {
     const q = this.spec.quiz;
     this.showCard(q ? `❓ ${q}` : 'Конец! 🎬');
     const card = this.els.card;
     card.classList.add('end');
     const hint = document.createElement('small');
-    hint.textContent = q ? 'Скажи мне ответ — я жду!' : 'Понравилось?';
+    hint.textContent = q ? this.quizHint || 'Скажи мне ответ — я жду!' : 'Понравилось?';
+    hint.className = 'quiz-hint';
+    if (q) this.els.cap.textContent = ''; // вопрос — на карточке, в подписи второй раз не нужен
     const row = document.createElement('div');
     row.className = 'row';
     const btn = (act, label) => {
