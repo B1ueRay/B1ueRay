@@ -1,7 +1,7 @@
 import type { WeatherId } from "../data/world";
 import { CARS, carById } from "../data/cars";
 import { PARTS } from "../data/parts";
-import { STAGES, dayKey, hashStr, mulberry32, makeWreck, newOwnedCar, type OwnedCar, type SaveData, type Result } from "./game";
+import { STAGES, dayKey, gameDay, hashStr, mulberry32, makeWreck, newOwnedCar, type OwnedCar, type SaveData, type Result } from "./game";
 
 // ================= Соревнования =================
 export type EventMode = "drift" | "timeAttack" | "gymkhana";
@@ -146,21 +146,25 @@ export interface Listing { id: string; carId: string; price: number; cond: numbe
 const SELLERS = ["Дед с Craigslist", "Перекупщик Gary", "Вдова механика", "Студент-неудачник", "Сосед по хранилищу", "Дилер «Honest Bob»"];
 const NOTES = ["«Не бита, не крашена» (бита и крашена)", "«Мотор перебран» — неизвестно кем", "«Ехала до вчерашнего дня»", "«Торг у капота»", "Документы потеряны, но это не точно", "Сгнили пороги, остальное огонь"];
 
-/** Спрос на модель меняется день ко дню: купи дёшево, восстанови, продай дорого. */
-export function demand(carId: string, now: Date): number {
-  const r = mulberry32(hashStr("dem" + carId + dayKey(now)));
+/**
+ * Спрос на модель меняется от ИГРОВОГО дня к игровому дню (`SaveData.clock`), а не по реальной дате:
+ * пропуск реальных дней ничего не отнимает (`MARKET.md` §8.3). Купи дёшево, восстанови, продай на высоком спросе.
+ */
+export function demand(carId: string, day: number): number {
+  const r = mulberry32(hashStr(`dem${carId}:d${day}`));
   return 0.8 + r() * 0.55;
 }
 
-export function listings(now: Date, rep: number): Listing[] {
-  const r = mulberry32(hashStr("market" + dayKey(now)));
+/** Объявления барахолки на игровой день. */
+export function listings(day: number, rep: number): Listing[] {
+  const r = mulberry32(hashStr(`market:d${day}`));
   const pool = CARS.filter((c) => c.availability !== "premium" && c.availability !== "rumor" && (c.tier <= 2 || rep > 1500 || c.tier === 3 && rep > 500));
   const out: Listing[] = [];
   for (let i = 0; i < 6; i++) {
     const c = pool[Math.floor(r() * pool.length)];
     const cond = Math.round(15 + r() * 60);
     const price = Math.round((c.price * (0.18 + (cond / 100) * 0.45)) / 50) * 50;
-    out.push({ id: `${dayKey(now)}-${i}`, carId: c.id, price, cond, seller: SELLERS[Math.floor(r() * SELLERS.length)], note: NOTES[Math.floor(r() * NOTES.length)] });
+    out.push({ id: `d${day}-${i}`, carId: c.id, price, cond, seller: SELLERS[Math.floor(r() * SELLERS.length)], note: NOTES[Math.floor(r() * NOTES.length)] });
   }
   return out;
 }
@@ -174,18 +178,27 @@ export function buyListing(save: SaveData, l: Listing): Result {
   s.boughtListings.push(l.id);
   const seed = hashStr(l.id);
   const car = makeWreck(l.carId, mulberry32(seed), l.cond / 100 * 0.8);
+  car.boughtDay = gameDay(save);
   save.cars.push(car);
   if (!save.discovered.includes(l.carId)) save.discovered.push(l.carId);
   return { ok: true, msg: `${carById(l.carId).model} куплена. Теперь в реставрацию.` };
 }
 
-/** Цена продажи на рынке с учётом состояния, деталей и спроса. */
-export function marketValue(c: OwnedCar, now: Date, partsValue: number): number {
+/** «Остывание»: перепродажа в тот же игровой день, когда машину купили, — дисконт (анти-арбитраж, `MARKET.md` §8.3). */
+export const SAME_DAY_FLIP = 0.85;
+/** Машину из салона на барахолке не продать дороже этой доли цены нового экземпляра. */
+export const DEALER_CAP = 0.9;
+
+/** Цена продажи на рынке с учётом состояния, деталей и спроса игрового дня `day`. */
+export function marketValue(c: OwnedCar, day: number, partsValue: number): number {
   const spec = carById(c.carId);
   if (spec.availability === "premium") return 0;
   const cond = STAGES.reduce((a, st) => a + c.condition[st], 0) / (STAGES.length * 100);
   const restoredBonus = cond >= 1 ? 1.05 : 1;
-  return Math.round(spec.price * (0.2 + 0.65 * cond * cond) * demand(c.carId, now) * restoredBonus + partsValue * 0.45);
+  let body = spec.price * (0.2 + 0.65 * cond * cond) * demand(c.carId, day) * restoredBonus;
+  if (spec.availability === "shop" || spec.availability === "starter") body = Math.min(body, spec.price * DEALER_CAP);
+  if (c.boughtDay === day) body *= SAME_DAY_FLIP;
+  return Math.round(body + partsValue * 0.45);
 }
 
 export function partsValue(c: OwnedCar): number {
@@ -196,13 +209,13 @@ export function partsValue(c: OwnedCar): number {
   }, 0);
 }
 
-export function sellOnMarket(save: SaveData, uid: string, now: Date): Result {
+export function sellOnMarket(save: SaveData, uid: string): Result {
   if (save.cars.length <= 1) return { ok: false, msg: "Последнюю тачку не продают. Пешком дрифтить будешь?" };
   const c = save.cars.find((x) => x.uid === uid);
   if (!c) return { ok: false, msg: "Нет такой машины" };
-  if (carById(c.carId).availability === "premium") return { ok: false, msg: "Эксклюзивы не продаются." };
+  if (carById(c.carId).availability === "premium") return { ok: false, msg: "DLC-машины не продаются: их всегда можно снова купить в салоне." };
   if (c.restoring || c.installing) return { ok: false, msg: "Дождись, пока механик закончит." };
-  const v = marketValue(c, now, partsValue(c));
+  const v = marketValue(c, gameDay(save), partsValue(c));
   save.cash += v;
   save.cars = save.cars.filter((x) => x.uid !== uid);
   if (save.selected === uid) save.selected = save.cars[0].uid;

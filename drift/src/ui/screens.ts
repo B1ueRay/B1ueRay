@@ -1,10 +1,10 @@
-import { CARS, PRO_SPECS, carById } from "../data/cars";
+import { CARS, SIGNED_BUILDS, carById, formatPackPrice } from "../data/cars";
 import { SLOTS, TUNE_SLIDERS, optionsFor, partKey, type BuildKey, type PartOption, type Tune } from "../data/parts";
 import { LOCATIONS, TECH_NOTES, WEATHERS, weatherById, type WeatherId } from "../data/world";
 import {
-  STAGES, STAGE_NAMES, CARBON_PACKS, buyCar, buyPremium, dailyChallenge, demoAddCarbon, exportTune, importTune, isDrivable,
-  isFullyRestored, masteryLevel, masteryThreshold, partCost, partLockReason, restoreCost, rewardRun, scout, selectedCar, setTune,
-  startInstall, startRepair, startRestore, SHOP_REP, newSave, type OwnedCar, type SaveData, type Stage,
+  STAGES, STAGE_NAMES, ACTS_PER_DAY, applySignedBuild, buyCar, carLocked, dailyChallenge, dealershipCars, demoSetPack, exportTune, extraPaints,
+  gameDay, importTune, isDrivable, isFullyRestored, masteryLevel, masteryThreshold, packsView, partCost, partLockReason, passTime, restoreCost,
+  rewardRun, scout, selectedCar, setTune, signedBuildRecipe, startInstall, startRepair, startRestore, SHOP_REP, newSave, type OwnedCar, type SaveData, type Stage,
 } from "../core/game";
 import { deriveParams, performanceIndex } from "../core/tuning";
 import { EVENTS, CONTRACTS, bumpContracts, classAllowed, contractProgress, enterEvent, finishEvent, listings, buyListing, marketValue, partsValue, rivalResults, sellOnMarket, demand, placeFor } from "../core/events";
@@ -75,7 +75,7 @@ export class Screens {
       h("div", { class: "wallet" },
         h("span", { class: "c", title: "Деньги" }, money(s.cash)),
         h("span", { class: "r", title: "Репутация" }, `${num(s.rep)} REP`),
-        h("span", { class: "p", title: "Карбон (премиум)" }, `${num(s.carbon)} ◆`)),
+        h("span", { class: "p", title: `Игровой день: меняется каждые ${ACTS_PER_DAY} действия (заезд, событие, вылазка), а не по реальному времени` }, `День ${gameDay(s)}`)),
     );
   }
 
@@ -120,7 +120,7 @@ export class Screens {
     const c = selectedCar(this.save);
     const spec = carById(c.carId);
     const pi = performanceIndex(spec, c.build, c.tune, weatherById("clear"));
-    const d = dailyChallenge(new Date());
+    const d = dailyChallenge(gameDay(this.save));
     const dw = weatherById(d.weather);
     const drivable = isDrivable(c);
     const culture = this.save.culture ?? "us";
@@ -141,8 +141,9 @@ export class Screens {
       h("h3", {}, "Стиль трафика (страна)"),
       h("div", { class: "row" }, ...CULTURES.map((cu) => h("button", { class: cu.id === culture ? "sel" : "", onclick: () => { this.save.culture = cu.id; this.show("home"); } }, `${cu.name}${cu.side === "left" ? " ⇆" : ""}`))),
       h("p", { class: "muted" }, CULTURES.find((x) => x.id === culture)?.note ?? ""),
-      h("h3", {}, "Челлендж дня"),
-      h("div", { class: "card" }, h("div", { class: "t" }, `${dw.name}: набери ${num(d.target)} в заезде`), h("div", { class: "muted" }, `Награда: ${money(d.cash)} + ${d.carbon}◆ ${this.save.daily.date === d.date && this.save.daily.done ? "· ✅ выполнено" : ""}`),
+      h("h3", {}, `Задание игрового дня ${d.day} · по желанию`),
+      h("div", { class: "card" }, h("div", { class: "t" }, `${dw.name}: набери ${num(d.target)} в заезде`), h("div", { class: "muted" }, `Бонус: ${money(d.cash)} ${this.save.daily.day === d.day && this.save.daily.done ? "· ✅ выполнено" : ""}`),
+        h("div", { class: "muted" }, "Ничего не открывает и не сгорает в реальном времени: задание меняется вместе с игровым днём."),
         h("button", { style: "margin-top:8px", disabled: !drivable, onclick: () => { this.runWeather = d.weather; this.app.startDrive("run", d.weather); } }, "Поехать")),
     );
     this.app.ui.append(panel, this.carInfo(c));
@@ -270,6 +271,7 @@ export class Screens {
     let again: (() => void) | null = null;
     const car = selectedCar(save);
     car.xp += Math.round(r.score / 90);
+    passTime(save);
     // вышел через паузу раньше времени — техническое поражение без награды
     const planned = ctx.kind === "match" ? playlistById(ctx.setup.playlist).duration : ctx.kind === "cup" ? playlistById("cup").duration : 90;
     const forfeit = ctx.kind !== "board" && r.time < planned - 1;
@@ -359,20 +361,21 @@ export class Screens {
   // ======================= ГАРАЖ =======================
   private garageScreen(): void {
     const s = this.save;
-    const now = new Date();
+    const day = gameDay(s);
     const list = h("div", { class: "list" });
     for (const c of s.cars) {
       const spec = carById(c.carId);
       const pi = performanceIndex(spec, c.build, c.tune, weatherById("clear"));
-      const status = c.restoring ? h("span", { class: "tag gold" }, "реставрация") : !isDrivable(c) ? h("span", { class: "tag bad" }, "не на ходу") : isFullyRestored(c) ? h("span", { class: "tag good" }, "на ходу") : h("span", { class: "tag" }, "на ходу, кузов убит");
-      list.append(h("button", { class: `item ${c.uid === s.selected ? "sel" : ""}`, onclick: () => { s.selected = c.uid; this.app.refreshGarageCar(); this.show("garage"); } },
+      const locked = carLocked(s, c);
+      const status = locked ? h("span", { class: "tag bad" }, "DLC выключен") : c.restoring ? h("span", { class: "tag gold" }, "реставрация") : !isDrivable(c) ? h("span", { class: "tag bad" }, "не на ходу") : isFullyRestored(c) ? h("span", { class: "tag good" }, "на ходу") : h("span", { class: "tag" }, "на ходу, кузов убит");
+      list.append(h("button", { class: `item ${c.uid === s.selected ? "sel" : ""}`, disabled: locked, title: locked ? "Машина из DLC-пакета: включи пакет в Салоне" : "", onclick: () => { s.selected = c.uid; this.app.refreshGarageCar(); this.show("garage"); } },
         h("span", { class: `tag cls cls-${pi.cls}` }, pi.cls),
-        h("div", { class: "grow" }, h("div", { class: "t" }, c.label ?? `${spec.brand} ${spec.model}`), h("div", { class: "s" }, `PI ${pi.pi} · Мастерство ${masteryLevel(c.xp)} · ${spec.availability === "premium" ? "эксклюзив" : `рынок ≈ ${money(marketValue(c, now, partsValue(c)))}`}`)),
+        h("div", { class: "grow" }, h("div", { class: "t" }, c.label ?? `${spec.brand} ${spec.model}`), h("div", { class: "s" }, `PI ${pi.pi} · Мастерство ${masteryLevel(c.xp)} · ${spec.availability === "premium" ? "DLC · не продаётся" : `рынок ≈ ${money(marketValue(c, day, partsValue(c)))}`}`)),
         status));
     }
     const c = selectedCar(s);
     const total = CARS.length;
-    const paints = ["#e8e8e8", "#111111", "#c4361a", "#1d4fd6", "#ff3d8b", "#ffd23d", "#2e4a3a", "#5b2ad6", "#e85c0d", "#9aa0a6"];
+    const paints = ["#e8e8e8", "#111111", "#c4361a", "#1d4fd6", "#ff3d8b", "#ffd23d", "#2e4a3a", "#5b2ad6", "#e85c0d", "#9aa0a6", ...extraPaints(s)];
     this.app.ui.append(h("div", { class: "side left" },
       h("h2", {}, "Гараж"),
       h("div", { class: "muted" }, `Коллекция: ${s.discovered.length}/${total} моделей · Восстановлено: ${s.stats.restored}`),
@@ -383,7 +386,7 @@ export class Screens {
       h("div", { class: "row" },
         h("button", { onclick: () => this.show("tuning") }, "Тюнинг"),
         h("button", { onclick: () => this.show("workshop") }, "Мастерская"),
-        h("button", { onclick: () => { const r = sellOnMarket(s, c.uid, now); toast(r.msg ?? "", r.ok ? "good" : "bad"); if (r.ok) { this.app.refreshGarageCar(); this.show("garage"); } } }, `Продать (спрос ×${demand(c.carId, now).toFixed(2)})`)),
+        h("button", { onclick: () => { const r = sellOnMarket(s, c.uid); toast(r.msg ?? "", r.ok ? "good" : "bad"); if (r.ok) { this.app.refreshGarageCar(); this.show("garage"); } } }, `Продать (спрос ×${demand(c.carId, day).toFixed(2)})`)),
     ), this.carInfo(c));
   }
 
@@ -617,12 +620,14 @@ export class Screens {
   // ======================= РЫНОК =======================
   private market(): void {
     const s = this.save;
-    const now = new Date();
-    const left = h("div", { class: "side left" }, h("h2", {}, "Барахолка"), h("p", { class: "muted" }, "Объявления обновляются каждый день. Купи хлам дёшево → восстанови → продай, когда спрос на модель высокий."));
-    for (const l of listings(now, s.rep)) {
+    const day = gameDay(s);
+    const left = h("div", { class: "side left" }, h("h2", {}, `Барахолка · игровой день ${day}`),
+      h("p", { class: "muted" }, `Объявления и спрос меняются с игровым днём (каждые ${ACTS_PER_DAY} действия: заезд, событие, вылазка), а не по реальному календарю — пропуск реальных дней ничего не отнимает. Купи хлам дёшево → восстанови → продай, когда спрос на модель высокий.`),
+      h("p", { class: "muted" }, "Перепродажа в день покупки — с дисконтом перекупщика; машину из салона дороже нового экземпляра не продать."));
+    for (const l of listings(day, s.rep)) {
       const spec = carById(l.carId);
       left.append(h("div", { class: "card", style: "margin-bottom:8px" },
-        h("div", { class: "row" }, h("b", { style: "flex:1" }, `${spec.brand} ${spec.model} (${spec.year})`), h("span", { class: "tag" }, `состояние ${l.cond}%`), h("span", { class: "tag gold" }, `спрос ×${demand(l.carId, now).toFixed(2)}`)),
+        h("div", { class: "row" }, h("b", { style: "flex:1" }, `${spec.brand} ${spec.model} (${spec.year})`), h("span", { class: "tag" }, `состояние ${l.cond}%`), h("span", { class: "tag gold" }, `спрос ×${demand(l.carId, day).toFixed(2)}`)),
         h("div", { class: "muted" }, `${l.seller}: ${l.note}`),
         h("button", { style: "margin-top:8px", onclick: () => { const r = buyListing(s, l); toast(r.ok ? r.msg ?? "" : r.msg, r.ok ? "good" : "bad"); this.show("market"); } }, `Купить · ${money(l.price)}`)));
     }
@@ -630,9 +635,9 @@ export class Screens {
     for (const c of s.cars) {
       const spec = carById(c.carId);
       if (spec.availability === "premium") continue;
-      const v = marketValue(c, now, partsValue(c));
-      right.append(h("button", { class: "item", onclick: () => { const r = sellOnMarket(s, c.uid, now); toast(r.msg ?? "", r.ok ? "good" : "bad"); this.app.refreshGarageCar(); this.show("market"); } },
-        h("div", { class: "grow" }, h("div", { class: "t" }, `${spec.brand} ${spec.model}`), h("div", { class: "s" }, `Состояние ${Math.round(STAGES.reduce((a, st) => a + c.condition[st], 0) / 5)}% · спрос ×${demand(c.carId, now).toFixed(2)}`)),
+      const v = marketValue(c, day, partsValue(c));
+      right.append(h("button", { class: "item", onclick: () => { const r = sellOnMarket(s, c.uid); toast(r.msg ?? "", r.ok ? "good" : "bad"); this.app.refreshGarageCar(); this.show("market"); } },
+        h("div", { class: "grow" }, h("div", { class: "t" }, `${spec.brand} ${spec.model}`), h("div", { class: "s" }, `Состояние ${Math.round(STAGES.reduce((a, st) => a + c.condition[st], 0) / 5)}% · спрос ×${demand(c.carId, day).toFixed(2)}${c.boughtDay === day ? " · куплена сегодня" : ""}`)),
         h("span", { class: "tag good" }, money(v))));
     }
     this.app.ui.append(left, right);
@@ -672,28 +677,57 @@ export class Screens {
     this.app.ui.append(left, right);
   }
 
-  // ======================= САЛОН / МАГАЗИН =======================
+  // ======================= САЛОН / DLC =======================
   private shop(): void {
     const s = this.save;
-    const left = h("div", { class: "side left" }, h("h2", {}, "Автосалон"), h("p", { class: "muted" }, "Новые машины за $. Редкие — только находками и слухами."));
-    for (const c of CARS.filter((x) => x.availability === "shop")) {
+    const left = h("div", { class: "side left" }, h("h2", {}, "Автосалон"), h("p", { class: "muted" }, "Новые машины за игровые $. Редкие — только находками и слухами. Машины из DLC-пакетов продаются здесь же, за $ и с тем же порогом REP."));
+    for (const c of dealershipCars(s)) {
       const need = SHOP_REP[c.tier];
+      const dlc = c.availability === "premium";
       left.append(h("button", { class: "item", disabled: s.rep < need, onclick: () => { const r = buyCar(s, c.id); toast(r.ok ? r.msg ?? "" : r.msg, r.ok ? "good" : "bad"); this.app.refreshGarageCar(); this.show("shop"); } },
-        h("div", { class: "grow" }, h("div", { class: "t" }, `${c.brand} ${c.model}`), h("div", { class: "s" }, `${c.year} · ${c.engine} · ${c.powerHp} л.с. · ${c.massKg} кг`)),
+        h("div", { class: "grow" }, h("div", { class: "t" }, `${c.brand} ${c.model}`, dlc ? h("span", { class: "tag acc", style: "margin-left:8px" }, "DLC") : null),
+          h("div", { class: "s" }, `${c.year} · ${c.engine} · ${c.powerHp} л.с. · ${c.massKg} кг${dlc && c.peer ? ` · аналог: ${carById(c.peer).model}` : ""}`)),
         h("span", { class: s.rep < need ? "tag bad" : "tag good" }, s.rep < need ? `🔒 ${need} REP` : money(c.price))));
     }
-    const right = h("div", { class: "side right" }, h("h2", {}, "Синдикат ◆"),
-      h("p", { class: "muted" }, "◆ также даются за челленджи дня. Эксклюзивы — сайдгрейды со своим характером: в соревнованиях действует тот же лимит класса, поэтому выигрывает руль, а не кошелёк."));
-    for (const c of CARS.filter((x) => x.availability === "premium")) {
-      const owned = s.cars.some((x) => x.carId === c.id);
-      right.append(h("button", { class: "item", disabled: owned, onclick: () => { const r = buyPremium(s, c.id); toast(r.ok ? r.msg ?? "" : r.msg, r.ok ? "good" : "bad"); this.app.refreshGarageCar(); this.show("shop"); } },
-        h("div", { class: "grow" }, h("div", { class: "t" }, c.model), h("div", { class: "s" }, c.lore)), h("span", { class: "tag acc" }, owned ? "есть" : `${num(c.carbon ?? 0)} ◆`)));
+
+    const right = h("div", { class: "side right" }, h("h2", {}, "DLC и поддержка"),
+      h("p", { class: "muted" }, "Игра премиум: внутриигровой валюты нет. Дополнения — обычные Steam DLC с фиксированной ценой. Машины из DLC — сайдгрейды: тот же PI-класс, бесплатный аналог в каждом классе, никаких бонусов к $, REP и мастерству."),
+      h("p", { class: "tag gold" }, "Демо: в Steam это покупка DLC, здесь — переключатель. Платежей в прототипе нет."));
+    for (const p of packsView(s)) {
+      const toggle = h("button", { class: p.owned ? "sel" : "", role: "switch", "aria-checked": String(p.owned), onclick: () => {
+        const r = demoSetPack(s, p.id, !p.owned);
+        toast(r.ok ? r.msg ?? "" : r.msg, "info");
+        this.app.refreshGarageCar();
+        this.app.persist();
+        this.show("shop");
+      } }, p.owned ? "ДЕМО: есть ✓ (выключить)" : "ДЕМО: отметить как купленный");
+      right.append(h("div", { class: "card", style: "margin-bottom:10px" },
+        h("div", { class: "row" }, h("b", { style: "flex:1;font-size:1.05em" }, p.name), h("span", { class: "tag" }, p.kind === "cars" ? "машины" : "косметика"), p.owned ? h("span", { class: "tag good" }, "есть") : null),
+        h("div", { class: "muted" }, `${p.nameRu} · в Steam: ${p.release}`),
+        h("div", { class: "t", style: "margin:6px 0" }, `Цена в Steam: ${formatPackPrice(p.price)}`),
+        h("ul", { class: "muted", style: "margin:4px 0 8px 1.1em;padding:0" }, ...p.contents.map((x) => h("li", {}, x))),
+        toggle));
     }
-    right.append(h("h3", {}, "Pro Spec — готовые сборки"));
-    for (const p of PRO_SPECS) right.append(h("button", { class: "item", onclick: () => { const r = buyPremium(s, p.id); toast(r.ok ? r.msg ?? "" : r.msg, r.ok ? "good" : "bad"); this.app.refreshGarageCar(); this.show("shop"); } },
-      h("div", { class: "grow" }, h("div", { class: "t" }, p.title), h("div", { class: "s" }, "Stage 2, попкорн, 2-way, гидроручник, угол-кит, широкий кузов, мастерство 5")), h("span", { class: "tag acc" }, `${num(p.carbon)} ◆`)));
-    right.append(h("h3", {}, "Пополнить ◆ (ДЕМО — платежи не подключены)"));
-    right.append(h("div", { class: "grid2" }, ...CARBON_PACKS.map((p) => h("button", { onclick: () => { const r = demoAddCarbon(s, p.id); toast(r.ok ? r.msg ?? "" : r.msg, "info"); this.show("shop"); } }, `${num(p.carbon)} ◆ · $${p.priceUsd}${p.bonus ? ` (${p.bonus})` : ""}`))));
+
+    right.append(h("h3", {}, "Подписанные сборки · бесплатно"),
+      h("p", { class: "muted" }, "Сетапы пилотов Синдиката. Применяются бесплатно к твоей машине той же модели; детали из рецепта покупаешь за $ в Тюнинге, мастерство качаешь сам."));
+    const cur = selectedCar(s);
+    for (const sb of SIGNED_BUILDS) {
+      const base = carById(sb.baseId);
+      const mine = cur.carId === sb.baseId;
+      const recipe = mine ? signedBuildRecipe(s, cur) : null;
+      right.append(h("button", { class: "item", disabled: !mine, title: mine ? "" : `Выбери в гараже ${base.brand} ${base.model}`, onclick: () => {
+        const r = applySignedBuild(s, cur, sb.id);
+        toast(r.ok ? r.msg ?? "" : r.msg, r.ok ? "good" : "bad");
+        this.app.refreshGarageCar();
+        this.app.persist();
+        this.show("shop");
+      } },
+        h("div", { class: "grow" }, h("div", { class: "t" }, sb.title), h("div", { class: "s" }, mine && recipe
+          ? `от ${sb.author} · деталей по рецепту: ${recipe.parts.length}, ≈ ${money(recipe.cash)}`
+          : `от ${sb.author} · для ${base.brand} ${base.model}`)),
+        h("span", { class: "tag" }, mine ? "применить сетап" : "другая модель")));
+    }
     this.app.ui.append(left, right);
   }
 
@@ -804,17 +838,19 @@ export class Screens {
     if (ev) {
       const metric = ev.mode === "timeAttack" ? (r.finishedRoute ? r.time : 9999) : r.score;
       const res = finishEvent(save, ev, metric, now);
+      if (passTime(save)) lines.push(h("p", { class: "muted" }, `Новый игровой день ${gameDay(save)}: на барахолке свежие объявления и спрос.`));
       title = res.place <= 3 ? `${["🥇", "🥈", "🥉"][res.place - 1]} ${res.place} место — ${ev.name}` : `${res.place} место — ${ev.name}`;
       lines.push(h("p", {}, ev.mode === "timeAttack" ? (r.finishedRoute ? `Время: ${r.time.toFixed(2)} с` : "Маршрут не пройден") : `Очки: ${num(r.score)}`),
         h("p", { class: "tag good" }, `Приз ${money(res.cash)} · +${res.rep} REP`),
         h("p", { class: "muted" }, rivalResults(ev, now).map((x) => `${x.name}: ${ev.mode === "timeAttack" ? x.result.toFixed(2) + " с" : num(x.result)}`).join(" · ")));
       void placeFor;
     } else if (s.opts.mode !== "free" || r.score > 0) {
-      const rw = rewardRun(save, r.score, s.opts.weather.id, s.opts.mode === "run", now);
+      const rw = rewardRun(save, r.score, s.opts.weather.id, s.opts.mode === "run");
       lines.push(h("p", { style: "font-size:2.2em;font-weight:900;font-style:italic;margin:4px 0" }, `${num(r.score)} · ${grade(r.score)}`),
         h("p", {}, `+${money(rw.cash)} · +${rw.rep} REP · +${rw.xp} мастерства`));
       if (rw.levelUp) lines.push(h("p", { class: "tag acc" }, `Мастерство машины → ${rw.levelUp}! Открыты новые детали.`));
-      if (rw.dailyReward) lines.push(h("p", { class: "tag gold" }, `Челлендж дня выполнен: +${money(rw.dailyReward.cash)} +${rw.dailyReward.carbon}◆`));
+      if (rw.dailyReward) lines.push(h("p", { class: "tag gold" }, `Задание игрового дня выполнено: +${money(rw.dailyReward.cash)}`));
+      if (rw.newDay) lines.push(h("p", { class: "muted" }, `Новый игровой день ${gameDay(save)}: на барахолке свежие объявления и спрос.`));
     }
     const cmsgs = bumpContracts(save, { driftDistance: r.driftDistance, bestCombo: r.bestCombo, weather: s.opts.weather.id, clips: r.clips, crashes: r.crashes, duration: r.duration, maxAngle: r.maxAngle });
     cmsgs.forEach((m) => lines.push(h("p", { class: "tag good" }, m)));

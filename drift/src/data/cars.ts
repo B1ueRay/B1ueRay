@@ -3,6 +3,10 @@
 
 export type BodyStyle = "coupe" | "fastback" | "sedan" | "wagon" | "roadster" | "muscle" | "box" | "hyper";
 export type Origin = "JDM" | "EU" | "US" | "RU" | "EXCL";
+/**
+ * "premium" — машина из платного DLC-пакета Steam (см. DLC_PACKS). Название значения оставлено
+ * для совместимости с кодом трафика/рендера: DLC-машины не ездят в трафике и не находятся на вылазках.
+ */
 export type Availability = "shop" | "find" | "rumor" | "premium" | "starter";
 
 export interface CarSpec {
@@ -27,13 +31,14 @@ export interface CarSpec {
   maxLock: number; // град, сток
   body: { style: BodyStyle; length: number; width: number; height: number };
   color: string;
-  price: number; // $
-  carbon?: number; // ◆ для премиум-машин
+  price: number; // игровые $ (DLC-машины тоже покупаются в салоне за игровые $)
   availability: Availability;
+  /** id DLC-пакета, который открывает машину в салоне. */
+  dlc?: DlcPackId;
+  /** Бесплатный «соперник по классу» с сопоставимым потолком (DLC = сайдгрейд, а не апгрейд). */
+  peer?: string;
   tier: 1 | 2 | 3 | 4;
   lore: string;
-  /** Для Pro Spec: id базовой машины */
-  proSpecOf?: string;
 }
 
 const G5 = [3.62, 2.12, 1.45, 1.1, 0.86];
@@ -166,52 +171,112 @@ export const CARS: CarSpec[] = [
     price: 15000, availability: "rumor", tier: 2,
     lore: "Кто-то из соседей по гаражам собрал «пятёрку» на турбине и пропал. Машина — осталась.",
   },
-  // ===== Донат-эксклюзивы (только за ◆) =====
+  // ===== DLC «Легенды гаража» (Car Pack #1, см. DLC_PACKS) =====
+  // Сайдгрейды: мощность, масса и угол подобраны так, чтобы сток и потолок PI не превышали
+  // бесплатного аналога (`peer`). Характер — в балансе и развесовке, а не в цифрах.
   {
     id: "oniV12", brand: "Syndicate", model: "Oni V12 Drift Spec", origin: "EXCL", year: 2025,
-    engine: "6.5 V12 атмо", cylinders: 12, turbo: false, powerHp: 720, massKg: 1390,
-    wheelbase: 2.65, track: 1.66, weightFront: 0.49, cgHeight: 0.42, redline: 8800,
-    gears: G6, finalDrive: 3.7, maxLock: 62,
+    engine: "5.0 V12 атмо", cylinders: 12, turbo: false, powerHp: 320, massKg: 1560,
+    wheelbase: 2.72, track: 1.6, weightFront: 0.52, cgHeight: 0.46, redline: 8500,
+    gears: G6, finalDrive: 3.7, maxLock: 38,
     body: { style: "hyper", length: 4.6, width: 2.0, height: 1.14 }, color: "#0e0e10",
-    price: 0, carbon: 2400, availability: "premium", tier: 4,
-    lore: "Эксклюзив Синдиката. V12 визжит до 8800, угол 62° из коробки. Характер: тяжёлый, длинные плавные дуги.",
+    price: 50000, availability: "premium", tier: 4, dlc: "legends", peer: "supreme4",
+    lore: "«Собор». V12 поёт до 8500, тяга линейная, база длинная: огромные плавные дуги. Тяжёлая — в узких связках проигрывает лёгким. Бесплатный аналог класса — Tora Supreme IV.",
   },
   {
     id: "phantomWide", brand: "Syndicate", model: "Phantom Wide RS", origin: "EXCL", year: 2024,
-    engine: "3.8 B6 твин-турбо", cylinders: 6, turbo: true, powerHp: 640, massKg: 1420,
+    engine: "3.6 B6 твин-турбо", cylinders: 6, turbo: true, powerHp: 445, massKg: 1540,
     wheelbase: 2.45, track: 1.7, weightFront: 0.42, cgHeight: 0.44, redline: 7800,
-    gears: G6, finalDrive: 3.6, maxLock: 58,
+    gears: G6, finalDrive: 3.6, maxLock: 38,
     body: { style: "hyper", length: 4.5, width: 2.02, height: 1.2 }, color: "#5b2ad6",
-    price: 0, carbon: 1900, availability: "premium", tier: 4,
-    lore: "Мотор сзади, жопа тяжёлая, кузов шире гаража. Резкие перекладки — его стихия, но ошибок не прощает.",
+    price: 62000, availability: "premium", tier: 4, dlc: "legends", peer: "corvoC",
+    lore: "«Снайпер». Мотор сзади, колея шире гаража. Резкие перекладки — его стихия, но поздних ошибок не прощает. Бесплатный аналог класса — Corvo C-Type.",
   },
   {
     id: "kitsune", brand: "Syndicate", model: "Kitsune 4-Rotor", origin: "EXCL", year: 2026,
-    engine: "2.6 4-ротор атмо", cylinders: 4, rotary: true, turbo: false, powerHp: 680, massKg: 1180,
-    wheelbase: 2.5, track: 1.62, weightFront: 0.5, cgHeight: 0.4, redline: 9800,
-    gears: G6, finalDrive: 4.0, maxLock: 60,
+    engine: "2.6 4-ротор атмо", cylinders: 4, rotary: true, turbo: false, powerHp: 240, massKg: 1240,
+    wheelbase: 2.4, track: 1.5, weightFront: 0.5, cgHeight: 0.44, redline: 9200,
+    gears: G6, finalDrive: 4.1, maxLock: 38,
     body: { style: "hyper", length: 4.35, width: 1.95, height: 1.12 }, color: "#e6f0ff",
-    price: 0, carbon: 2200, availability: "premium", tier: 4,
-    lore: "Четыре ротора и визг на 9800. Лёгкая, нервная, обожает высокий угол и стиль.",
+    price: 32000, availability: "premium", tier: 3, dlc: "legends", peer: "kanzenRX7",
+    lore: "«Лиса». Четыре ротора и визг на 9200. Короткая база, машина вертится вокруг водителя; узкая полка момента не прощает грубых рук. Бесплатный аналог класса — Kanzen RX-Seven.",
   },
 ];
 
-/** Pro Spec — уже затюненные версии базовых машин, только за ◆. */
-export interface ProSpec {
+/**
+ * Подписанные сборки (бывший Pro Spec за ◆). Продажа готовых сборок отменена (`MARKET.md` §7.3):
+ * теперь это БЕСПЛАТНЫЕ коды сетапа от «пилотов Синдиката». Детали покупаются за игровые $ как обычно,
+ * мастерство не выдаётся.
+ */
+export interface SignedBuild {
   id: string;
   baseId: string;
-  carbon: number;
   title: string;
+  author: string;
   color: string;
 }
 
-export const PRO_SPECS: ProSpec[] = [
-  { id: "pro_vostok07", baseId: "vostok07", carbon: 450, title: "Восток 07 «Дворовый Pro»", color: "#e23b3b" },
-  { id: "pro_toraZ86", baseId: "toraZ86", carbon: 700, title: "Z86 «Перевал Pro»", color: "#ffffff" },
-  { id: "pro_hoshiS5", baseId: "hoshiS5", carbon: 1100, title: "S5 «Сайдвейс Pro»", color: "#ff3d8b" },
-  { id: "pro_kurogane", baseId: "kurogane", carbon: 1200, title: "Kurogane «Чёрный Пар Pro»", color: "#101010" },
-  { id: "pro_supreme4", baseId: "supreme4", carbon: 1500, title: "Supreme IV «Тысяча Сил Pro»", color: "#ffb000" },
+export const SIGNED_BUILDS: SignedBuild[] = [
+  { id: "pro_vostok07", baseId: "vostok07", title: "Восток 07 «Дворовый»", author: "Михалыч", color: "#e23b3b" },
+  { id: "pro_toraZ86", baseId: "toraZ86", title: "Z86 «Перевал»", author: "Lena Kowalski", color: "#ffffff" },
+  { id: "pro_hoshiS5", baseId: "hoshiS5", title: "S5 «Сайдвейс»", author: "Jonas Becker", color: "#ff3d8b" },
+  { id: "pro_kurogane", baseId: "kurogane", title: "Kurogane «Чёрный Пар»", author: "Tomasz Nowak", color: "#101010" },
+  { id: "pro_supreme4", baseId: "supreme4", title: "Supreme IV «Тысяча Сил»", author: "Kenji «Side» Walker", color: "#ffb000" },
 ];
+
+// ================= DLC-пакеты (модель Steam DLC, `MARKET.md` §7.2, §9) =================
+export type DlcPackId = "legends" | "supporter";
+export type Money3 = { USD: number; EUR: number; GBP: number };
+
+export interface DlcPack {
+  id: DlcPackId;
+  /** Название как на странице Steam. */
+  name: string;
+  nameRu: string;
+  kind: "cars" | "cosmetic";
+  /** Фиксированная цена в реальной валюте (НДС ЕС/UK включён Steam). Без игровой валюты. */
+  price: Money3;
+  /** Когда выходит в Steam по плану `MARKET.md`. */
+  release: string;
+  contents: string[];
+  /** Машины, которые открываются в салоне за игровые $. */
+  carIds: string[];
+  /** Косметические цвета, которые добавляются в гараж. */
+  paints: string[];
+}
+
+export const DLC_PACKS: DlcPack[] = [
+  {
+    id: "legends", name: "Drift Legends Pack", nameRu: "Car Pack #1 «Легенды гаража»", kind: "cars",
+    price: { USD: 7.99, EUR: 7.99, GBP: 6.79 }, release: "после 1.0 (+0–3 мес.)",
+    contents: [
+      "3 машины Синдиката: Oni V12, Phantom Wide RS, Kitsune 4-Rotor — появляются в салоне за игровые $",
+      "Каждая — сайдгрейд в своём PI-классе с бесплатным аналогом; без бонусов к $, REP и мастерству",
+      "Слух-цепочка и тех-заметки про каждую машину",
+    ],
+    carIds: ["oniV12", "phantomWide", "kitsune"], paints: [],
+  },
+  {
+    id: "supporter", name: "Supporter Pack", nameRu: "Пакет поддержки (косметика)", kind: "cosmetic",
+    price: { USD: 9.99, EUR: 9.99, GBP: 8.49 }, release: "старт раннего доступа",
+    contents: [
+      "Саундтрек и цифровой артбук",
+      "4 ливреи-цвета Синдиката в гараже",
+      "Рамка профиля и имя в титрах",
+      "Ноль игровых преимуществ",
+    ],
+    carIds: [], paints: ["#00e0c6", "#ff2e63", "#c9a227", "#7a7f87"],
+  },
+];
+
+export function packById(id: string): DlcPack | undefined {
+  return DLC_PACKS.find((p) => p.id === id);
+}
+
+/** Формат цены как в Steam: $7.99 · €7,99 · £6.79. */
+export function formatPackPrice(p: Money3): string {
+  return `$${p.USD.toFixed(2)} · €${p.EUR.toFixed(2).replace(".", ",")} · £${p.GBP.toFixed(2)}`;
+}
 
 export function carById(id: string): CarSpec {
   const c = CARS.find((x) => x.id === id);
