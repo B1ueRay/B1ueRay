@@ -3,7 +3,7 @@
 // аккаунта пользователя (capability `sample`), фото с камеры и память в `db`.
 // Собирается в один HTML скриптом scripts/build-mobile.js.
 
-/* global BuddyScene, Voice, Sfx, IDEA, IDEA_SHRUG, IDEA_TASK, IDEA_NUDGE, KID_IDLE, KID_OPEN, KID_BACK, kidNight, kidNightPool, nextBreak, breakShown, ideaPool, STAR, starGate, KIDS_PROMPT, KIDS_NOTICE, kidsPrompt, kidsInput, kidsMask, kidsShown, kidsSoften, kidsWhole, Explainer, EXPLAINER_NAME, EXPLAINER_DESC, EXPLAINER_SCHEMA, EXPLAINER_PROMPT, explainerSpec, cartoonResult */
+/* global BuddyScene, Voice, Sfx, IDEA, IDEA_SHRUG, IDEA_TASK, IDEA_NUDGE, KID_IDLE, KID_OPEN, KID_BACK, kidNight, kidNightPool, nextBreak, breakShown, ideaPool, starGate, starNote, KIDS_PROMPT, KIDS_NOTICE, kidsPrompt, kidsInput, kidsMask, kidsShown, kidsSoften, kidsWhole, Explainer, EXPLAINER_NAME, EXPLAINER_DESC, EXPLAINER_SCHEMA, EXPLAINER_PROMPT, explainerSpec, cartoonResult */
 const $ = (id) => document.getElementById(id);
 const els = {
   canvas: $('scene'), bubble: $('bubble'), bubbleText: $('bubbleText'), status: $('status'),
@@ -1203,6 +1203,7 @@ function drawWait(r, expl) {
 let drawLive = 0;
 function drawAlive(r) {
   clearInterval(drawLive);
+  if (!voice.active) scene.setEmotion('thinking', 3); // сразу, а не через 2,5 с нейтральной рожицы
   let k = 0;
   drawLive = setInterval(() => {
     if (reply !== r || r.done || explainer.open || els.status.textContent !== 'рисую…') return clearInterval(drawLive);
@@ -1429,10 +1430,13 @@ async function send(text, photo) {
   const r = { raw: '', pos: 0, seen: 0, shown: '', sent: '', emotion: 'neutral', done: false };
   reply = r;
   const notes = contextNotes();
-  r.canStar = Boolean(text) && starGate(star, idea.sent, settings.kids);
+  r.canStar = Boolean(text || photo) && starGate(star, idea.sent, settings.kids); // «сфоткай рисунок» — фото без слов тоже ответ
   quizAnswer(r);
-  const header = `[контекст, не зачитывай: ${r.canStar ? `${notes}; ${STAR.note}` : notes}]\n`;
-  const content = header + (photo ? `${PHOTO_NOW}\n` : '') + (text || 'Что скажешь про это фото?');
+  const header = `[контекст, не зачитывай: ${r.canStar ? `${notes}; ${starNote(star)}` : notes}]\n`;
+  // [затеи] заголовок со «ты сам предложил затею…» на следующих ходах вычищается — короткая строка о затее остаётся в
+  // истории: «сочиним сказку», «слова на „т“» и вторая попытка загадки не теряют, о чём речь
+  const about = idea.sent && (text || photo) ? `(это ответ на твою затею: «${idea.sent.t.replace(/\s+/g, ' ')}»)\n` : '';
+  const content = header + about + (photo ? `${PHOTO_NOW}\n` : '') + (text || 'Что скажешь про это фото?');
   // старые служебные заголовки больше не нужны — не платим за них в каждом запросе
   for (const t of turns) if (t.role === 'user') t.content = t.content.replace(CTX_HEAD_RE, '');
   const userTurn = { role: 'user', content };
@@ -1613,7 +1617,7 @@ function quizWait() {
   const q = explainer.cartoon?.ended && explainer.spec?.quiz;
   if (!q || (cbWait.on && !cbWait.quiz)) return;
   // «Ещё раз» / запись — та же загадка: тот же ключ, вторую звезду за неё не дадут
-  idea.asked = { t: `загадка из мультика: ${q}`, at: (explainer.spec.quizAt ||= Date.now()), task: false };
+  idea.asked = { t: `загадка из мультика: ${q}`, at: Date.now(), key: (explainer.spec.quizAt ||= Date.now()), task: false };
   els.input.placeholder = 'Твой ответ';
   clearTimeout(cb.phTimer);
   cb.phTimer = setTimeout(() => {
@@ -1707,7 +1711,10 @@ els.logBtn.addEventListener('click', () => {
 voice.onIdle = () => {
   // «Смотри!» договорил, а окошко ещё рисуется (5–15 с JSON) — задумчиво «рисует», а не сидит истуканом.
   // Снимут первый текст второго круга или само окошко (они уже ставят thinking:false)
-  if (els.status.textContent === 'рисую…' && reply && !reply.done) scene.setActivity({ thinking: true });
+  if (els.status.textContent === 'рисую…' && reply && !reply.done) {
+    scene.setActivity({ thinking: true });
+    scene.setEmotion('thinking', 3); // «Смотри!» договорил — сразу задумчивый, а не довольный до следующего тика
+  }
   if (reply?.done && !state.busy && !reply.ended) {
     clearTimeout(bubbleTimer);
     bubbleTimer = setTimeout(hideBubble, Math.max(5000, cb.holdUntil - performance.now()));
@@ -1847,7 +1854,10 @@ function quizAnswer(r) {
 }
 function quizAfter(r) {
   if (!r?.quiz || star.given || explainer.spec?.quizAt !== star.key) return;
-  explainer.setQuizHint(r.failed ? 'Скажи мне ответ — я жду!' : /[?？]\s*$/.test(cleanBubble(r.shown)) ? 'Почти! Ещё попытка — я слушаю 🤔' : 'Понравилось?');
+  // талона не было (взрослый, окно вышло) — звезды и не могло быть: не судим, верно ли
+  if (!r.canStar) return explainer.setQuizHint(r.failed ? 'Скажи мне ответ — я жду!' : 'Понравилось?');
+  // звезды не было — значит, не отгадал (на неверный ответ Haiku может и без вопроса сказать «Подумай ещё!»)
+  explainer.setQuizHint(r.failed ? 'Скажи мне ответ — я жду!' : 'Почти! Ещё попытка — я слушаю 🤔');
 }
 function giveStar() {
   star.given = true;
@@ -1862,7 +1872,7 @@ function giveStar() {
   sfx.tink();
   setTimeout(() => sfx.tink(), 140);
   logChat('buddy', `⭐ звёздочка! Всего: ${n}`);
-  explainer.setQuizHint?.('⭐ Верно!');
+  if (star.quiz && explainer.spec?.quizAt === star.key) explainer.setQuizHint('⭐ Верно!'); // звезда за дело — не ответ на загадку на экране
   scene.setEmotion('love', 1.5);
   if (n % 5 === 0) setTimeout(() => doTrick('dance'), 600);
 }
@@ -1918,7 +1928,7 @@ function offerIdea(now, forced = null) {
   const [t, emo, hint] = it;
   const f = it[3] || {};
   idea.next = now + (settings.kids ? IDEA.kidsGapMs : IDEA.grownGapMs);
-  idea.asked = { t, at: Date.now(), show: Boolean(f.show), task: Boolean(f.task || forced), star: Boolean(f.star), hint: f.say ? hint : '' }; // «размялся!» — радуется
+  idea.asked = { t, at: Date.now(), show: Boolean(f.show), task: Boolean(f.task || forced), star: Boolean(f.star), ans: f.ans || '', hint: f.say ? hint : '' }; // «размялся!» — радуется
   idea.offered = true; // и перерыв считается: следующая затея — через обычную паузу
 
   say(t, emo, { noNote: true, words: settings.kids }); // ребёнок может не читать: затею — словами, даже в «бла»

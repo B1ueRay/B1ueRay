@@ -3,7 +3,7 @@ import { BuddyScene } from './scene.js';
 import { Voice, Mic } from './voice.js';
 import { Sfx } from './sfx.js';
 import { KIDS_NOTICE, kidsInput, kidsMask, kidsShown, kidsSoften, kidsWhole } from './kids.mjs';
-import { IDEA, IDEA_SHRUG, IDEA_TASK, IDEA_NUDGE, KID_IDLE, KID_OPEN, KID_BACK, kidNight, kidNightPool, nextBreak, breakShown, ideaPool, STAR, starGate } from './ideas.mjs';
+import { IDEA, IDEA_SHRUG, IDEA_TASK, IDEA_NUDGE, KID_IDLE, KID_OPEN, KID_BACK, kidNight, kidNightPool, nextBreak, breakShown, ideaPool, starGate, starNote } from './ideas.mjs';
 import { moodOf } from './mood.mjs';
 import { Explainer } from './explainer.js';
 
@@ -140,7 +140,7 @@ function quizWait() {
   const q = explainer.cartoon?.ended && explainer.spec?.quiz;
   if (!q || (cbWait.on && !cbWait.quiz)) return;
   // «Ещё раз» / запись — та же загадка: тот же ключ, вторую звезду за неё не дадут
-  idea.asked = { t: `загадка из мультика: ${q}`, at: (explainer.spec.quizAt ||= Date.now()), task: false };
+  idea.asked = { t: `загадка из мультика: ${q}`, at: Date.now(), key: (explainer.spec.quizAt ||= Date.now()), task: false };
   hintInput('Твой ответ');
   waitAnswer({ shrug: IDEA_SHRUG, ms: 60000 });
   cbWait.quiz = cbWait.idea = true;
@@ -818,6 +818,7 @@ function welcomeBack(min, { slept: wasAsleep = false } = {}) {
 
 async function hide() {
   if (!state.visible || state.seq) return;
+  starNow(reply); // спрятался посреди ответа со [star] — звезда всё равно его
   state.hiddenAt = Date.now();
   endWait(); // спрятался — вопрос из памяти больше не ждёт ответа
   clearTimeout(streak.deadTimer);
@@ -1223,7 +1224,7 @@ function send(text, withScreen = false) {
   r.ctx = contextNotes();
   r.canStar = text && starGate(star, r.ctx.consumed.offered, cfg.kidsMode);
   quizAnswer(r);
-  api.chat(r.id, text, withScreen, r.canStar ? `${r.ctx.text}; ${STAR.note}` : r.ctx.text);
+  api.chat(r.id, text, withScreen, r.canStar ? `${starNote(star)}; ${r.ctx.text}` : r.ctx.text); // талон — в начало: brain.js режет заметку на 1200 символах
 }
 
 // детский режим: фильтр не пропустил запрос — в Claude он не уходит, бадди отвечает сам
@@ -1924,7 +1925,10 @@ function quizAnswer(r) {
 }
 function quizAfter(r, failed) {
   if (!r?.quiz || star.given || explainer.spec?.quizAt !== star.key) return;
-  explainer.setQuizHint(failed ? 'Скажи мне ответ — я жду!' : /[?？]\s*$/.test(r.shown.trim()) ? 'Почти! Ещё попытка — я слушаю 🤔' : 'Понравилось?');
+  // талона не было (взрослый, окно вышло) — звезды и не могло быть: не судим, верно ли
+  if (!r.canStar) return explainer.setQuizHint(failed ? 'Скажи мне ответ — я жду!' : 'Понравилось?');
+  // звезды не было — значит, не отгадал (на неверный ответ Haiku может и без вопроса сказать «Подумай ещё!»)
+  explainer.setQuizHint(failed ? 'Скажи мне ответ — я жду!' : 'Почти! Ещё попытка — я слушаю 🤔');
 }
 function giveStar() {
   star.given = true;
@@ -1939,7 +1943,7 @@ function giveStar() {
   sfx.tink();
   setTimeout(() => sfx.tink(), 140);
   logChat('buddy', `⭐ звёздочка! Всего: ${n}`);
-  explainer.setQuizHint?.('⭐ Верно!');
+  if (star.quiz && explainer.spec?.quizAt === star.key) explainer.setQuizHint('⭐ Верно!'); // звезда за дело — не ответ на загадку на экране
   scene.setEmotion('love', 1.5);
   if (n % 5 === 0) setTimeout(() => doTrick('dance'), 600);
 }
@@ -1996,7 +2000,7 @@ function offerIdea(now, forced = null) {
   const [t, emo] = it;
   if (forced && explainer.open) explainer.close();
   idea.next = now + (cfg.kidsMode ? IDEA.kidsGapMs : IDEA.grownGapMs);
-  idea.asked = { t, at: Date.now(), task: Boolean(it[3]?.task || forced), star: Boolean(it[3]?.star), hint: it[3]?.say ? it[2] : '' }; // «размялся!» — радуется
+  idea.asked = { t, at: Date.now(), task: Boolean(it[3]?.task || forced), star: Boolean(it[3]?.star), ans: it[3]?.ans || '', hint: it[3]?.say ? it[2] : '' }; // «размялся!» — радуется
   hintInput(it[2]); // подсказка — в строку чата, как на телефоне
   idea.offered = true; // и перерыв считается: следующая затея — через обычную паузу
 
