@@ -1,7 +1,7 @@
-import { CARS, PRO_SPECS, carById, type CarSpec } from "../data/cars";
+import { CARS, DLC_PACKS, SIGNED_BUILDS, carById, type CarSpec, type DlcPack, type DlcPackId } from "../data/cars";
 import { newComp, type CompState } from "./competitive";
 import type { MapTheme } from "../data/mapGen";
-import { PARTS, STOCK_BUILD, STOCK_TUNE, partKey, partOf, type Build, type BuildKey, type Tune, type PartOption } from "../data/parts";
+import { PARTS, STOCK_BUILD, STOCK_TUNE, TUNE_SLIDERS, partKey, partOf, type Build, type BuildKey, type Tune, type PartOption } from "../data/parts";
 import { LOCATIONS, RUMORS, TECH_NOTES, WEATHERS, type WeatherId } from "../data/world";
 import { DEFAULT_SETTINGS, type Settings } from "./settings";
 import { NO_DAMAGE, applyRepair, type Damage, type RepairJob } from "./damage";
@@ -27,12 +27,17 @@ export interface OwnedCar {
   label?: string;
   damage?: Damage;
   repairing?: { key: RepairJob["key"]; name: string; endsAt: number; total: number } | null;
+  /** Игровой день покупки — для «остывания» цены при перепродаже (анти-арбитраж). */
+  boughtDay?: number;
 }
 
+/**
+ * Сейв v2 («Монетизация v2»): премиум-игра + Steam DLC, внутриигровой премиум-валюты нет.
+ * v1 содержал `carbon` (◆) — при загрузке поле просто удаляется (`migrate`).
+ */
 export interface SaveData {
-  v: 1;
+  v: 2;
   cash: number;
-  carbon: number;
   rep: number;
   cars: OwnedCar[];
   selected: string;
@@ -43,7 +48,12 @@ export interface SaveData {
   discovered: string[];
   best: Record<string, number>;
   stats: { runs: number; trips: number; totalScore: number; restored: number };
-  daily: { date: string; done: boolean };
+  /** Необязательное задание игрового дня. Пропуск ничего не отнимает. */
+  daily: { day: number; done: boolean };
+  /** Игровой календарь: день сменяется после ACTS_PER_DAY действий (заезд, событие, вылазка), а не по реальной дате. */
+  clock: { day: number; acts: number };
+  /** Владение DLC-пакетами. В Steam это entitlement аккаунта; в прототипе — демо-переключатель. */
+  dlc: Partial<Record<DlcPackId, boolean>>;
   settings: Settings;
   lastWeather: WeatherId;
   culture?: string;
@@ -71,9 +81,10 @@ export function newOwnedCar(carId: string, opts: Partial<OwnedCar> = {}): OwnedC
 export function newSave(): SaveData {
   const starter = newOwnedCar("vostok07");
   return {
-    v: 1, cash: 3000, carbon: 300, rep: 0, cars: [starter], selected: starter.uid, inventory: {},
+    v: 2, cash: 3000, rep: 0, cars: [starter], selected: starter.uid, inventory: {},
     notesFound: [], notesRead: [], rumors: {}, discovered: ["vostok07"], best: {},
-    stats: { runs: 0, trips: 0, totalScore: 0, restored: 0 }, daily: { date: "", done: false },
+    stats: { runs: 0, trips: 0, totalScore: 0, restored: 0 }, daily: { day: 0, done: false },
+    clock: { day: 1, acts: 0 }, dlc: {},
     settings: structuredCloneSafe(DEFAULT_SETTINGS), lastWeather: "clear", mapChoice: { kind: "classic", seed: 0 }, comp: newComp(),
   };
 }
@@ -117,13 +128,21 @@ export function isFullyRestored(c: OwnedCar): boolean {
 // ---------------- Покупки ----------------
 export type Result = { ok: true; msg?: string } | { ok: false; msg: string };
 
+/** Машины, которые сейчас продаются в салоне: обычные + машины из DLC-пакетов, которыми игрок владеет. */
+export function dealershipCars(save: SaveData): CarSpec[] {
+  return CARS.filter((c) => c.availability === "shop" || (c.availability === "premium" && !!c.dlc && packOwned(save, c.dlc)));
+}
+
 export function buyCar(save: SaveData, carId: string): Result {
   const spec = carById(carId);
-  if (spec.availability !== "shop") return { ok: false, msg: "Эту машину не купить в салоне — её надо найти." };
+  if (spec.availability === "premium") {
+    const pack = spec.dlc ? DLC_PACKS.find((p) => p.id === spec.dlc) : undefined;
+    if (!pack || !packOwned(save, pack.id)) return { ok: false, msg: `Машина из DLC «${pack?.name ?? "?"}» — в салоне появится, когда пакет есть.` };
+  } else if (spec.availability !== "shop") return { ok: false, msg: "Эту машину не купить в салоне — её надо найти." };
   if (save.rep < SHOP_REP[spec.tier]) return { ok: false, msg: `Нужно ${SHOP_REP[spec.tier]} REP` };
   if (save.cash < spec.price) return { ok: false, msg: "Не хватает денег, балбес." };
   save.cash -= spec.price;
-  const c = newOwnedCar(carId);
+  const c = newOwnedCar(carId, { boughtDay: gameDay(save) });
   save.cars.push(c);
   discover(save, carId);
   save.selected = c.uid;
@@ -148,7 +167,7 @@ export function sellCar(save: SaveData, carUid: string): Result {
   const c = getCar(save, carUid);
   if (!c) return { ok: false, msg: "Нет такой машины" };
   const spec = carById(c.carId);
-  if (spec.availability === "premium") return { ok: false, msg: "Эксклюзивы Синдиката не продаются." };
+  if (spec.availability === "premium") return { ok: false, msg: "DLC-машины не продаются: их всегда можно снова купить в салоне." };
   const v = sellValue(c);
   save.cash += v;
   save.cars = save.cars.filter((x) => x.uid !== carUid);
@@ -288,10 +307,12 @@ export interface RunReward {
   xp: number;
   levelUp: number | null;
   daily: boolean;
-  dailyReward: { cash: number; carbon: number } | null;
+  dailyReward: { cash: number } | null;
+  /** Наступил новый игровой день после этого заезда. */
+  newDay: boolean;
 }
 
-export function rewardRun(save: SaveData, score: number, weatherId: WeatherId, timed: boolean, now = new Date()): RunReward {
+export function rewardRun(save: SaveData, score: number, weatherId: WeatherId, timed: boolean): RunReward {
   const c = selectedCar(save);
   const restoredBonus = isFullyRestored(c) ? 1.1 : 1;
   const cash = Math.round((score / 35) * restoredBonus * (timed ? 1 : 0.6));
@@ -307,17 +328,38 @@ export function rewardRun(save: SaveData, score: number, weatherId: WeatherId, t
   const key = `${c.carId}:${weatherId}`;
   save.best[key] = Math.max(save.best[key] ?? 0, score);
   let dailyReward: RunReward["dailyReward"] = null;
-  const d = dailyChallenge(now);
-  if (timed && weatherId === d.weather && score >= d.target && !(save.daily.date === d.date && save.daily.done)) {
-    save.daily = { date: d.date, done: true };
+  const d = dailyChallenge(gameDay(save));
+  if (timed && weatherId === d.weather && score >= d.target && !(save.daily.day === d.day && save.daily.done)) {
+    save.daily = { day: d.day, done: true };
     save.cash += d.cash;
-    save.carbon += d.carbon;
-    dailyReward = { cash: d.cash, carbon: d.carbon };
+    dailyReward = { cash: d.cash };
   }
-  return { cash, rep, xp, levelUp: after > before ? after : null, daily: !!dailyReward, dailyReward };
+  const newDay = passTime(save);
+  return { cash, rep, xp, levelUp: after > before ? after : null, daily: !!dailyReward, dailyReward, newDay };
 }
 
-// ---------------- Ежедневный челлендж ----------------
+// ---------------- Игровой календарь ----------------
+/** Сколько действий (заезд, событие, вылазка, матч) составляют игровой день. */
+export const ACTS_PER_DAY = 3;
+
+export function gameDay(save: SaveData): number {
+  return save.clock?.day ?? 1;
+}
+
+/** Отмечает действие игрока. Возвращает true, если наступил новый игровой день. Реальное время не участвует. */
+export function passTime(save: SaveData, acts = 1): boolean {
+  save.clock ??= { day: 1, acts: 0 };
+  save.clock.acts += acts;
+  let newDay = false;
+  while (save.clock.acts >= ACTS_PER_DAY) {
+    save.clock.acts -= ACTS_PER_DAY;
+    save.clock.day += 1;
+    newDay = true;
+  }
+  return newDay;
+}
+
+// ---------------- Задание дня (необязательное, по игровому дню) ----------------
 export function dayKey(d: Date): string {
   return d.toISOString().slice(0, 10);
 }
@@ -340,12 +382,15 @@ export function mulberry32(seed: number): () => number {
   };
 }
 
-export function dailyChallenge(now: Date): { date: string; weather: WeatherId; target: number; cash: number; carbon: number } {
-  const date = dayKey(now);
-  const r = mulberry32(hashStr(date));
+/**
+ * Задание игрового дня: бонус $ за заезд в заданную погоду. Ничего не открывает, не нужно ни для чего,
+ * не сгорает в реальном времени — меняется только вместе с игровым днём.
+ */
+export function dailyChallenge(day: number): { day: number; weather: WeatherId; target: number; cash: number } {
+  const r = mulberry32(hashStr(`gameday:${day}`));
   const w = WEATHERS[Math.floor(r() * WEATHERS.length)];
   const target = Math.round((15000 + r() * 25000) / 1000) * 1000;
-  return { date, weather: w.id, target, cash: 1500 + Math.round(r() * 10) * 100, carbon: 25 };
+  return { day, weather: w.id, target, cash: 1500 + Math.round(r() * 10) * 100 };
 }
 
 // ---------------- Вылазки ----------------
@@ -365,6 +410,12 @@ const NOTHING_LINES = [
 ];
 
 export function scout(save: SaveData, locId: string, rnd: () => number = Math.random): ScoutResult | { error: string } {
+  const r = scoutInner(save, locId, rnd);
+  if (!("error" in r)) passTime(save);
+  return r;
+}
+
+function scoutInner(save: SaveData, locId: string, rnd: () => number): ScoutResult | { error: string } {
   const loc = LOCATIONS.find((l) => l.id === locId);
   if (!loc) return { error: "Нет такой локации" };
   if (save.rep < loc.repRequired) return { error: `Нужно ${loc.repRequired} REP` };
@@ -457,21 +508,44 @@ export function discover(save: SaveData, carId: string): void {
   if (!save.discovered.includes(carId)) save.discovered.push(carId);
 }
 
-// ---------------- Донат (СИМУЛЯЦИЯ: реальных платежей нет) ----------------
-export const CARBON_PACKS = [
-  { id: "p1", carbon: 250, priceRub: 149, priceUsd: 1.99 },
-  { id: "p2", carbon: 700, priceRub: 379, priceUsd: 4.99 },
-  { id: "p3", carbon: 1600, priceRub: 749, priceUsd: 9.99, bonus: "+15%" },
-  { id: "p4", carbon: 4200, priceRub: 1790, priceUsd: 24.99, bonus: "+30%" },
-];
-
-export function demoAddCarbon(save: SaveData, packId: string): Result {
-  const p = CARBON_PACKS.find((x) => x.id === packId);
-  if (!p) return { ok: false, msg: "Нет такого пакета" };
-  save.carbon += p.carbon;
-  return { ok: true, msg: `ДЕМО: начислено ${p.carbon}◆ без оплаты` };
+// ---------------- DLC-пакеты (ДЕМО: в Steam это покупка DLC, здесь — переключатель) ----------------
+export function packOwned(save: SaveData, id: DlcPackId): boolean {
+  return !!save.dlc?.[id];
 }
 
+/** Пакеты с флагом владения для UI. */
+export function packsView(save: SaveData): (DlcPack & { owned: boolean })[] {
+  return DLC_PACKS.map((p) => ({ ...p, owned: packOwned(save, p.id) }));
+}
+
+/** DLC-машина, пакет которой сейчас не активен: остаётся в сейве, но недоступна (как в Steam без DLC). */
+export function carLocked(save: SaveData, c: OwnedCar): boolean {
+  const spec = carById(c.carId);
+  return spec.availability === "premium" && !!spec.dlc && !packOwned(save, spec.dlc);
+}
+
+/**
+ * ДЕМО-переключатель владения пакетом. Реальных платежей, форм и цен в игровой валюте нет:
+ * в релизе владение приходит из Steam (ISteamApps::BIsDlcInstalled).
+ */
+export function demoSetPack(save: SaveData, id: DlcPackId, owned: boolean): Result {
+  const pack = DLC_PACKS.find((p) => p.id === id);
+  if (!pack) return { ok: false, msg: "Нет такого пакета" };
+  save.dlc ??= {};
+  save.dlc[id] = owned;
+  if (!owned && carLocked(save, selectedCar(save))) {
+    const free = save.cars.find((c) => !carLocked(save, c));
+    if (free) save.selected = free.uid;
+  }
+  return { ok: true, msg: owned ? `ДЕМО: «${pack.name}» отмечен как купленный в Steam` : `ДЕМО: «${pack.name}» выключен` };
+}
+
+/** Цвета покраски: базовые + косметика из пакетов, которыми игрок владеет. */
+export function extraPaints(save: SaveData): string[] {
+  return DLC_PACKS.filter((p) => packOwned(save, p.id)).flatMap((p) => p.paints);
+}
+
+// ---------------- Подписанные сборки (бесплатно; бывший Pro Spec) ----------------
 export function proBuild(spec: CarSpec): Build {
   return {
     engine: 2, turbo: spec.turbo ? 1 : 0, ecu: 1, intake: 1, intercooler: spec.turbo ? 1 : 0, exhaust: "popcorn",
@@ -485,32 +559,24 @@ export const PRO_TUNE: Tune = {
   pressureF: 2.0, pressureR: 2.6, brakeBias: 0.6, finalDrive: 1.05, diffPreload: 0.5,
 };
 
-export function buyPremium(save: SaveData, id: string): Result {
-  const pro = PRO_SPECS.find((p) => p.id === id);
-  if (pro) {
-    if (save.carbon < pro.carbon) return { ok: false, msg: "Не хватает ◆" };
-    save.carbon -= pro.carbon;
-    const spec = carById(pro.baseId);
-    const b = proBuild(spec);
-    const parts = (Object.keys(b) as BuildKey[]).map((k) => partKey(k, b[k]));
-    const c = newOwnedCar(pro.baseId, { build: b, tune: { ...PRO_TUNE }, ownedParts: parts, xp: masteryThreshold(5), color: pro.color, label: pro.title });
-    save.cars.push(c);
-    discover(save, pro.baseId);
-    save.selected = c.uid;
-    return { ok: true, msg: `${pro.title} в гараже. Мастерство 5 сразу.` };
-  }
-  const spec = CARS.find((c) => c.id === id && c.availability === "premium");
-  if (!spec || !spec.carbon) return { ok: false, msg: "Нет такого товара" };
-  if (save.cars.some((c) => c.carId === id)) return { ok: false, msg: "Уже есть в гараже." };
-  if (save.carbon < spec.carbon) return { ok: false, msg: "Не хватает ◆" };
-  save.carbon -= spec.carbon;
-  const b: Build = { ...proBuild(spec), angleKit: "pro", wheels: "xwide", widebody: 1, wing: "gt", engine: 0, turbo: 0, intercooler: 0 };
-  const parts = (Object.keys(b) as BuildKey[]).map((k) => partKey(k, b[k]));
-  const c = newOwnedCar(id, { build: b, tune: { ...PRO_TUNE }, ownedParts: parts, xp: masteryThreshold(3) });
-  save.cars.push(c);
-  discover(save, id);
-  save.selected = c.uid;
-  return { ok: true, msg: `${spec.model} — эксклюзив Синдиката твой.` };
+/** Рецепт подписанной сборки: детали и их цена в игровых $ (уже купленные/найденные — бесплатно). */
+export function signedBuildRecipe(save: SaveData, c: OwnedCar): { parts: PartOption[]; cash: number } {
+  const b = proBuild(carById(c.carId));
+  const parts = (Object.keys(b) as BuildKey[]).map((k) => partOf(k, b[k])).filter((p) => c.build[p.slot] !== p.value);
+  const cash = parts.reduce((a, p) => a + partCost(save, c, p).cash, 0);
+  return { parts, cash };
+}
+
+/** Применяет бесплатный подписанный сетап к своей машине той же модели. Детали не выдаются. */
+export function applySignedBuild(save: SaveData, c: OwnedCar, id: string): Result {
+  const sb = SIGNED_BUILDS.find((x) => x.id === id);
+  if (!sb) return { ok: false, msg: "Нет такой сборки" };
+  if (c.carId !== sb.baseId) return { ok: false, msg: `Сборка для ${carById(sb.baseId).model} — выбери такую машину в гараже.` };
+  const t = { ...PRO_TUNE };
+  for (const sl of TUNE_SLIDERS) t[sl.key] = Math.min(sl.max, Math.max(sl.min, t[sl.key]));
+  c.tune = t;
+  void save;
+  return { ok: true, msg: `Сетап «${sb.title}» применён. Детали из рецепта — в Тюнинге за $.` };
 }
 
 // ---------------- Сохранение ----------------
@@ -536,9 +602,17 @@ export function deserialize(raw: string | null): SaveData | null {
   }
 }
 
-function migrate(s: SaveData): SaveData {
+/** Загрузка старых сейвов. v1 → v2: удаляем Карбон ◆ (без компенсации), задание дня переводим на игровой день. */
+export function migrate(s: SaveData): SaveData {
   const fresh = newSave();
   const merged: SaveData = { ...fresh, ...s, settings: { ...fresh.settings, ...s.settings, bindings: { ...fresh.settings.bindings, ...(s.settings?.bindings ?? {}) } } };
+  delete (merged as Partial<SaveData> & { carbon?: number }).carbon;
+  if (typeof merged.daily?.day !== "number") merged.daily = { ...fresh.daily };
+  if (typeof merged.clock?.day !== "number" || typeof merged.clock?.acts !== "number") merged.clock = { ...fresh.clock };
+  merged.dlc = { ...(merged.dlc ?? {}) };
+  // Машины, полученные в старом прототипе за ◆, остаются: пакет помечаем как имеющийся, чтобы они не заблокировались.
+  for (const p of DLC_PACKS) if (merged.cars.some((c) => p.carIds.includes(c.carId))) merged.dlc[p.id] = true;
+  merged.v = 2;
   for (const c of merged.cars) {
     c.build = { ...STOCK_BUILD, ...c.build };
     c.tune = { ...STOCK_TUNE, ...c.tune };
