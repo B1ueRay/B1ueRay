@@ -3,7 +3,7 @@ import { BuddyScene } from './scene.js';
 import { Voice, Mic } from './voice.js';
 import { Sfx } from './sfx.js';
 import { KIDS_NOTICE, kidsInput, kidsMask, kidsShown, kidsSoften, kidsWhole } from './kids.mjs';
-import { IDEA, IDEA_SHRUG, IDEA_TASK, IDEA_NUDGE, KID_IDLE, KID_OPEN, KID_BACK, kidNight, kidNightPool, nextBreak, breakShown, ideaPool, starGate, starNote } from './ideas.mjs';
+import { IDEA, IDEA_SHRUG, IDEA_TASK, IDEA_NUDGE, KID_IDLE, KID_OPEN, KID_BACK, kidNight, kidNightPool, nextBreak, breakShown, ideaPool, starGate, starNote, starRefund, KID_POKES, KID_POKE3 } from './ideas.mjs';
 import { moodOf } from './mood.mjs';
 import { Explainer } from './explainer.js';
 
@@ -261,13 +261,18 @@ const pickRaw = (arr, quietMs = 0) => {
   }
   // [13] из мешка берём то, что давно не звучало (в том числе из других списков);
   // quietMs — строго: всё звучало недавно → null, и самодеятельность лучше промолчит, чем повторится
-  let i = bag.queue.findIndex((x) => fresh(keyOf(x), quietMs || 30 * 60000));
+  // [свежесть] из свежих — та, что звучала давнее всех (новая — раньше вчерашней), а не первая попавшаяся
+  const at = (x) => saidAt.get(keyOf(x)) || 0;
+  let i = -1;
+  bag.queue.forEach((x, j) => {
+    if (fresh(keyOf(x), quietMs || 30 * 60000) && (i < 0 || at(x) < at(bag.queue[i]))) i = j;
+  });
   if (i < 0) {
     if (quietMs) return null;
     i = 0;
   }
   bag.last = bag.queue.splice(i, 1)[0];
-  saidAt.set(keyOf(bag.last), Date.now());
+  markSaid(keyOf(bag.last));
   return bag.last;
 };
 // детский режим: заготовки без «блин/ёпт/кожаный» и без «ты меня бросил» (модель их не фильтрует — они свои)
@@ -278,8 +283,33 @@ const pick = (arr, quietMs = 0) => {
   const w = cfg?.kidsMode && kidsWhole(x[0]); // заменили фразу целиком — и эмоцию берём её
   return w ? [w[0], w[1], ...x.slice(2)] : [soft(x[0]), ...x.slice(1)];
 };
-// [13] когда что звучало (по шаблону фразы, не по подставленному тексту)
+// [13] когда что звучало (по шаблону фразы, не по подставленному тексту). [свежесть] Помним 14 дней и между запусками
+// (раньше — только до перезапуска): иначе каждое утро колобок начинал с чистого листа и через три дня всё шло по кругу
+const SAID_MS = 14 * 24 * 3600000;
 const saidAt = new Map();
+try {
+  for (const [k, t] of Object.entries(JSON.parse(localStorage.getItem('buddy.said') || '{}'))) if (typeof t === 'number' && Date.now() - t < SAID_MS) saidAt.set(k, t);
+} catch {
+  /* нет хранилища — помним до перезапуска */
+}
+let saidTimer = 0;
+function markSaid(key) {
+  saidAt.delete(key); // порядок вставки = давность: при переполнении выкидываем самое старое
+  saidAt.set(key, Date.now());
+  while (saidAt.size > 600) saidAt.delete(saidAt.keys().next().value);
+  if (!saidTimer) saidTimer = setTimeout(flushSaid, 5000);
+}
+function flushSaid() {
+  clearTimeout(saidTimer);
+  saidTimer = 0;
+  try {
+    localStorage.setItem('buddy.said', JSON.stringify(Object.fromEntries(saidAt)));
+  } catch {
+    /* не запомнили — не страшно */
+  }
+}
+window.addEventListener('beforeunload', flushSaid);
+window.addEventListener('pagehide', flushSaid);
 const keyOf = (x) => (Array.isArray(x) ? x[0] : x);
 const fresh = (key, ms) => !saidAt.has(key) || Date.now() - saidAt.get(key) > ms;
 // [13] счётчики дня — для фраз вроде «третий раз за день тыкаешь»; живут до полуночи
@@ -744,7 +774,7 @@ function greet(awayMs = Infinity) {
   if (cfg.kidsMode) return say(...(kidNight() ? pick(kidNightPool()) : pick(KID_OPEN, 3 * 3600000) || pick(KID_BACK))); // ночью — «пора спать»
   const t = Math.random() < 0.6 && timeGreet();
   if (t && fresh(t[0], 3 * 3600000)) {
-    saidAt.set(t[0], Date.now());
+    markSaid(t[0]);
     return say(...t);
   }
   const name = cfg.userName ? `, ${cfg.userName}` : '';
@@ -803,10 +833,10 @@ function welcomeBack(min, { slept: wasAsleep = false } = {}) {
   // утром после ночи — «доброе утро» (и помечаем: хоткей через полчаса не повторит его)
   const tg = min >= 240 && timeGreet();
   const useTg = tg && fresh(tg[0], 3 * 3600000);
-  if (useTg) saidAt.set(tg[0], Date.now());
+  if (useTg) markSaid(tg[0]);
   let [text, emo] = (useTg && tg) || pick(pool);
   if (pool === BACK_SHORT && dayStat('backs') >= 3 && Math.random() < 0.4 && fresh(BACK_COUNT[0], 3 * 3600000)) {
-    saidAt.set(BACK_COUNT[0], Date.now());
+    markSaid(BACK_COUNT[0]);
     [text, emo] = BACK_COUNT;
   }
   if (cfg.kidsMode) [text, emo] = kidNight() ? pick(kidNightPool()) : pick(KID_BACK); // детям — без кофе и «скукотищи»
@@ -819,6 +849,7 @@ function welcomeBack(min, { slept: wasAsleep = false } = {}) {
 async function hide() {
   if (!state.visible || state.seq) return;
   starNow(reply); // спрятался посреди ответа со [star] — звезда всё равно его
+  if (reply && !reply.done) starDrop(reply);
   state.hiddenAt = Date.now();
   endWait(); // спрятался — вопрос из памяти больше не ждёт ответа
   clearTimeout(streak.deadTimer);
@@ -1209,6 +1240,7 @@ function send(text, withScreen = false) {
   // предыдущий ответ ещё шёл и будет брошен — его контекст («ты сам спросил…», события) вернём в следующий запрос
   if (reply && !reply.done && reply.ctx) restoreNotes(reply.ctx.consumed);
   starNow(reply); // перебил ответ с [star], пока тот договаривал, — звезда всё равно его
+  if (reply && !reply.done) starDrop(reply);
   const r = newReply();
   els.input.value = '';
   if (text) {
@@ -1223,6 +1255,7 @@ function send(text, withScreen = false) {
   if (scene.mode === 'sitting') scene.nodT = scene.time; // кивнул: «принял»
   r.ctx = contextNotes();
   r.canStar = text && starGate(star, r.ctx.consumed.offered, cfg.kidsMode);
+  r.starKey = star.key;
   quizAnswer(r);
   api.chat(r.id, text, withScreen, r.canStar ? `${starNote(star)}; ${r.ctx.text}` : r.ctx.text); // талон — в начало: brain.js режет заметку на 1200 символах
 }
@@ -1238,6 +1271,7 @@ function kidsBlocked(text, b) {
   ensureShown();
   voice.stop();
   starNow(reply);
+  if (reply && !reply.done) starDrop(reply);
   if (reply && !reply.done) {
     if (reply.ctx) restoreNotes(reply.ctx.consumed);
     api.abortChat(); // ответ, которого ребёнок не увидит, в историю и память не пускаем
@@ -1449,6 +1483,7 @@ api.onChatEvent((ev) => {
         voice.stop();
         state.pendingHide = false;
         restoreNotes(r.ctx?.consumed);
+        starDrop(r);
         scene.setActivity({ thinking: false, looking: false });
         setStatus('');
         els.bubble.classList.remove('thinking');
@@ -1483,7 +1518,7 @@ api.onChatEvent((ev) => {
       setStatus('');
       els.bubble.classList.remove('thinking');
       handleError(ev);
-      quizAfter(r, true); // ответ не дошёл — карточка снова ждёт
+      starDrop(r); // ответ не дошёл — попытка не в счёт, карточка снова ждёт
       break;
     default:
       break;
@@ -1794,7 +1829,7 @@ function timeLine() {
     const ok = COUNT_LINES.filter(([t, , cond]) => cond() && fresh(t, 4 * 3600000));
     if (ok.length) {
       const [t, emo] = ok[Math.floor(Math.random() * ok.length)];
-      saidAt.set(t, Date.now());
+      markSaid(t);
       return [fill(t), emo];
     }
   }
@@ -1915,8 +1950,21 @@ function waitAnswer({ quiet = false, shrug = cfg.kidsMode ? IDEA_SHRUG : CB_SHRU
 // Повторный onIdle (после «Ай!» на тычок и т.п.) старый вопрос и кружку не воскрешает
 // [⭐] звёздочка за отгадку / сделанную затею: модель ставит [star] только по талону из заметки (starGate в ideas.mjs) —
 // детям, в ответ на затею-загадку или дело, одну на затею. Счётчик — в этом браузере; каждая 5-я — танец
-const star = { key: 0, given: true };
+const star = { key: 0, given: true, won: new Set() };
+// [свежесть] отгаданные загадки помним: «висит груша» каждый день — уже не новая звезда
+try {
+  star.won = new Set(JSON.parse(localStorage.getItem('buddy.won') || '[]'));
+} catch {
+  /* нет хранилища — помним до перезапуска */
+}
 const starNow = (r) => r && !r.ended && r.star && r.canStar && !star.given && giveStar();
+// ответ не дошёл до конца (перебили, спрятался, фильтр, обрыв) — попытка загадки не в счёт, карточка снова «жду»
+function starDrop(r) {
+  if (!r || r.dropped) return;
+  r.dropped = true;
+  if (r.canStar) starRefund(star, r.starKey);
+  quizAfter(r, true);
+}
 // ответ на загадку мультика: подпись на карточке — «слушай!», потом «⭐ Верно!» или «ещё попытка»
 function quizAnswer(r) {
   const s = explainer.spec;
@@ -1932,6 +1980,14 @@ function quizAfter(r, failed) {
 }
 function giveStar() {
   star.given = true;
+  if (!star.task && star.t) {
+    star.won.add(star.t);
+    try {
+      localStorage.setItem('buddy.won', JSON.stringify([...star.won].slice(-200)));
+    } catch {
+      /* не запомнили — не страшно */
+    }
+  }
   let n = 1;
   try {
     n = (Number(localStorage.getItem('buddy.stars')) || 0) + 1;
@@ -1995,7 +2051,8 @@ function offerIdea(now, forced = null) {
   // перерыв ждёт только идущий мультик или запись; остальное окошко закрываем — иначе любитель мультиков перерыва не дождётся
   if (forced ? explainer.cartoon?.playing || explainer.rec || (explainer.open && explainer.video?.pending) : explainer.open) return false;
   const pool = ideaPool({ kids: cfg.kidsMode, hour: new Date().getHours(), photo: false });
-  const it = forced && pool ? forced : pool?.length ? pick(pool) : null;
+  let it = forced && pool ? forced : pool?.length ? pick(pool) : null;
+  if (!forced && it?.[3]?.star && star.won.has(it[0])) it = pick(pool); // уже отгадывал — лучше другую затею (раз попробуем)
   if (!it) return false;
   const [t, emo] = it;
   if (forced && explainer.open) explainer.close();
@@ -2176,6 +2233,11 @@ function firstPoke(part) {
     const l = pick(POKE_SLEEPY, 2 * 3600000);
     if (l) return l;
   }
+  // детям — чаще свои «хи-хи, щекотно!», чем взрослые тычки со срезанным «блин»
+  if (cfg.kidsMode && Math.random() < 0.6) {
+    const l = pick(KID_POKES, 2 * 3600000);
+    if (l) return l;
+  }
   return (POKE_AT[part] && Math.random() < 0.55 && pick(POKE_AT[part], 2 * 3600000)) || pick(POKES);
 }
 function poke(part = 'face') {
@@ -2240,7 +2302,7 @@ function poke(part = 'face') {
     saveDay();
     return say(...POKE_MILESTONES[due]);
   }
-  if (n === 3) return say(...pick(POKE_ANNOYED));
+  if (n === 3) return say(...pick(cfg.kidsMode ? KID_POKE3 : POKE_ANNOYED));
   if (n === 5) return say(...pick(POKE_ANGRY));
   if (n === 1) return say(...firstPoke(part));
   const q = POKE_QUIET[n] || POKE_QUIET[7];
