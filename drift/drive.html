@@ -1,0 +1,48 @@
+<!doctype html>
+<html lang="ru">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1, user-scalable=no, viewport-fit=cover" />
+    <meta name="theme-color" content="#0b0c10" />
+    <meta name="apple-mobile-web-app-capable" content="yes" />
+    <title>Sideways Syndicate — тест-драйв</title>
+    <meta name="claude:search" content="Браузерный тест-драйв дрифт-симулятора: та же физика и графика, что в PC-версии, с сенсорным управлением для телефона. Слева руль пальцем, справа газ, тормоз и ручник, сверху телеметрия: скорость, угол заноса, обороты, передача. Похоже на мобильные дрифт-игры вроде гоночных аркад, но с упором на физику." />
+  </head>
+  <body>
+    <div id="game"></div>
+    <div id="hudT">
+      <div class="big"><b id="spd">0</b><small>км/ч</small></div>
+      <div class="big ang"><b id="ang">0</b><small>угол°</small></div>
+      <div class="row"><span id="gear">1</span><i class="rpm"><i id="rpm"></i></i><span id="rpmN">0</span></div>
+      <div class="row small" id="tele"></div>
+      <div class="row score" id="score"></div>
+    </div>
+    <div id="msg"></div>
+    <div id="top">
+      <button id="bReset" aria-label="Сбросить машину">↺</button>
+      <button id="bCam" aria-label="Камера">CAM</button>
+      <button id="bMenu" aria-label="Настройки">☰</button>
+      <button id="bFull" aria-label="Во весь экран">⤢</button>
+    </div>
+    <div id="shift">
+      <button id="bUp">▲</button>
+      <button id="bDn">▼</button>
+    </div>
+    <div id="touch">
+      <div id="steerBase"></div>
+      <div id="steerKnob"></div>
+      <div class="pad" id="hand"><span>РУЧНИК</span></div>
+      <div class="pad" id="brake"><span>ТОРМОЗ</span></div>
+      <div class="pad" id="gas"><span>ГАЗ</span></div>
+      <div id="hint">← руль: тяни пальцем вбок →</div>
+    </div>
+    <div class="panel hidden" id="panel"></div>
+    <div id="boot">
+      <div class="logo">SIDEWAYS<span>SYNDICATE</span></div>
+      <div class="sub" id="bootSub">Тест-драйв физики. Прогреваем резину…</div>
+      <button id="bStart" class="hidden">Поехали</button>
+      <div class="sub tiny">Лучше горизонтально. Слева — руль, справа — педали и ручник.<br />На ПК: WASD/стрелки, пробел — ручник, геймпад тоже работает.</div>
+    </div>
+    <script type="module" src="/src/mobile/main.ts"></script>
+  </body>
+</html>

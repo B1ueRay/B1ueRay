@@ -1,0 +1,399 @@
+import "./mobile.css";
+import { carById } from "../data/cars";
+import { STOCK_BUILD, STOCK_TUNE, type Build, type Tune } from "../data/parts";
+import { WEATHERS, weatherById, type WeatherId } from "../data/world";
+import type { MapData } from "../data/mapTypes";
+import { fallbackMap } from "../data/fallbackMap";
+import { generateMap, randomSeed, seedCode } from "../data/mapGen";
+import { newOwnedCar, type OwnedCar } from "../core/game";
+import { CULTURES } from "../core/traffic";
+import { DEFAULT_SETTINGS, QUALITY_PRESETS, type Settings } from "../core/settings";
+import { Renderer } from "../engine/renderer";
+import { GameAudio } from "../engine/audio";
+import { World } from "../engine/world";
+import { Session } from "../game/session";
+import { TouchInput, type SteerMode } from "./touch";
+
+/**
+ * Тест-драйв для браузера и телефона: та же физика, тюнинг, мир и рендер, что в PC-версии,
+ * но без меню, гаража и экономики. Задача — пощупать езду.
+ */
+
+// ---------- сетапы машин: от стока до про-корча ----------
+const DRIFT: Partial<Build> = { diff: "welded", handbrake: "hydro", angleKit: "street", suspension: "coilover", tireF: "sport", tireR: "drift", clutch: "sport" };
+const DRIFT_TUNE: Partial<Tune> = { heightF: -35, heightR: -30, springF: 0.55, springR: 0.5, damper: 0.55, arbF: 0.6, arbR: 0.45, camberF: -4.5, camberR: -0.75, toeF: -0.1, toeR: 0.15, caster: 7.5, ackermann: 0.3, pressureF: 2.0, pressureR: 2.6 };
+
+interface Preset {
+  id: string;
+  name: string;
+  car: string;
+  build: Partial<Build>;
+  tune: Partial<Tune>;
+  color?: string;
+}
+
+const PRESETS: Preset[] = [
+  { id: "z86stock", name: "Z86 сток", car: "toraZ86", build: {}, tune: {} },
+  { id: "z86", name: "Z86 «Перевал»", car: "toraZ86", build: { ...DRIFT, engine: 1, exhaust: "sport" }, tune: DRIFT_TUNE, color: "#f4f4f4" },
+  { id: "vostok", name: "Восток 07 дворовый", car: "vostok07", build: { ...DRIFT, engine: 1, exhaust: "straight" }, tune: DRIFT_TUNE, color: "#e23b3b" },
+  { id: "s5", name: "S5 стрит-дрифт", car: "hoshiS5", build: { ...DRIFT, engine: 1, turbo: 1, intercooler: 1, ecu: 1, exhaust: "popcorn", wheels: "wide" }, tune: DRIFT_TUNE, color: "#ff3d8b" },
+  { id: "e3", name: "E-Drei 325 стрит", car: "vogelE3", build: { ...DRIFT, engine: 1, exhaust: "sport" }, tune: DRIFT_TUNE },
+  { id: "jz", name: "Kurogane JZ про", car: "kurogane", build: { ...DRIFT, diff: "twoWay", angleKit: "pro", suspension: "pro", engine: 2, turbo: 1, intercooler: 1, ecu: 1, intake: 1, exhaust: "popcorn", widebody: 1, wing: "duck", wheels: "xwide", weight: 1 }, tune: DRIFT_TUNE, color: "#101010" },
+  { id: "fd", name: "RX-Seven FD", car: "kanzenRX7", build: { ...DRIFT, engine: 1, turbo: 1, ecu: 1, exhaust: "popcorn" }, tune: DRIFT_TUNE },
+  { id: "gt", name: "Falkon GT 5.0", car: "falkonGT", build: { ...DRIFT, diff: "oneHalf", exhaust: "straight", wheels: "wide" }, tune: DRIFT_TUNE },
+];
+
+const MAPS = [
+  { id: "port", name: "Портовый район" },
+  { id: "random", name: "Случайная" },
+  { id: "real", name: "Реальный город" },
+] as const;
+type MapId = (typeof MAPS)[number]["id"];
+
+interface Prefs {
+  preset: string;
+  weather: WeatherId;
+  map: MapId;
+  seed: number;
+  steer: SteerMode;
+  sens: number;
+  assist: number;
+  manual: boolean;
+  gfx: "low" | "medium" | "high";
+  traffic: number;
+}
+
+const PREF_KEY = "sideways-testdrive";
+function loadPrefs(): Prefs {
+  const d: Prefs = { preset: "z86", weather: "clear", map: "port", seed: randomSeed(), steer: "drag", sens: 1, assist: 0.35, manual: false, gfx: "medium", traffic: 6 };
+  try {
+    return { ...d, ...(JSON.parse(localStorage.getItem(PREF_KEY) ?? "{}") as Partial<Prefs>) };
+  } catch {
+    return d;
+  }
+}
+function savePrefs(p: Prefs): void {
+  try {
+    localStorage.setItem(PREF_KEY, JSON.stringify(p));
+  } catch {
+    /* приватный режим — без сохранения */
+  }
+}
+
+const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
+const isTouch = matchMedia("(pointer: coarse)").matches || "ontouchstart" in window;
+
+class TestDrive {
+  prefs = loadPrefs();
+  settings: Settings;
+  renderer: Renderer;
+  input: TouchInput;
+  audio = new GameAudio();
+  world: World | null = null;
+  map: MapData | null = null;
+  session: Session | null = null;
+  private realMap: MapData | null = null;
+  private last = performance.now();
+  private hudT = 0;
+  private fpsAcc = 0;
+  private fpsN = 0;
+  fps = 0;
+  private scale = 1;
+  private scaleT = 0;
+  private running = false;
+  private lastMsg = 0;
+
+  constructor() {
+    this.settings = this.makeSettings();
+    this.renderer = new Renderer($("game"), () => this.settings);
+    this.input = new TouchInput(() => this.settings, document.body);
+    this.input.steerMode = this.prefs.steer;
+    this.applyPrefs();
+    this.bindUi();
+    this.start();
+    $("bootSub").textContent = "Готово. Звук включится после нажатия.";
+    $("bStart").classList.remove("hidden");
+    requestAnimationFrame((t) => this.loop(t));
+  }
+
+  makeSettings(): Settings {
+    const p = this.prefs;
+    return {
+      ...DEFAULT_SETTINGS,
+      quality: p.gfx,
+      bloom: p.gfx === "high",
+      shadows: p.gfx !== "low",
+      particles: p.gfx === "low" ? 0.35 : p.gfx === "medium" ? 0.6 : 1,
+      fov: isTouch ? 66 : 62,
+      autoGearbox: !p.manual,
+      countersteer: p.assist,
+      stability: p.assist > 0 ? 0.1 : 0,
+      steerSens: p.sens,
+      vibration: true,
+    };
+  }
+
+  applyPrefs(): void {
+    this.settings = this.makeSettings();
+    this.input.steerMode = this.prefs.steer;
+    this.input.steerRange = Math.round(Math.min(window.innerWidth, window.innerHeight) * 0.28 / this.prefs.sens);
+    this.renderer.resize();
+    this.scale = 1;
+    $("shift").classList.toggle("hidden", !this.prefs.manual);
+    savePrefs(this.prefs);
+  }
+
+  private owned(): OwnedCar {
+    const pr = PRESETS.find((p) => p.id === this.prefs.preset) ?? PRESETS[0];
+    const spec = carById(pr.car);
+    return newOwnedCar(pr.car, { build: { ...STOCK_BUILD, ...pr.build }, tune: { ...STOCK_TUNE, ...pr.tune }, color: pr.color ?? spec.color, label: pr.name });
+  }
+
+  private mapFor(): MapData {
+    if (this.prefs.map === "random") return generateMap(this.prefs.seed);
+    if (this.prefs.map === "real" && this.realMap) return this.realMap;
+    return fallbackMap();
+  }
+
+  /** Перезапуск заезда: новая машина/погода; мир пересоздаётся только при смене карты. */
+  start(): void {
+    this.session?.dispose();
+    this.session = null;
+    const map = this.mapFor();
+    if (!this.world || this.map?.id !== map.id) {
+      this.world?.dispose();
+      this.map = map;
+      const q = QUALITY_PRESETS[this.settings.quality];
+      this.world = new World(map, Math.min(q.shadowMap, isTouch ? 1024 : 2048));
+    }
+    const weather = weatherById(this.prefs.weather);
+    this.world.scene.environment = this.renderer.envFor(weather.id, weather.sky, weather.night);
+    this.session = new Session(this.world, this.renderer.camera, this.audio, this.input, () => this.settings, {
+      owned: this.owned(), weather, mode: "free", duration: 0,
+      culture: CULTURES[0], traffic: this.prefs.traffic,
+    });
+    this.renderer.setScene(this.world.scene);
+  }
+
+  private async loadReal(): Promise<boolean> {
+    if (this.realMap) return true;
+    try {
+      const r = await fetch("./maps/city.json");
+      if (!r.ok) return false;
+      const m = (await r.json()) as MapData;
+      if (!m.roads?.length) return false;
+      this.realMap = m;
+      return true;
+    } catch {
+      return false;
+    }
+  }
+
+  // ---------- интерфейс ----------
+  bindUi(): void {
+    const unlock = () => this.audio.init();
+    window.addEventListener("pointerdown", unlock);
+    window.addEventListener("keydown", unlock);
+    $("bStart").addEventListener("click", () => {
+      this.audio.init();
+      $("boot").classList.add("hidden");
+      this.running = true;
+      if (isTouch) this.fullscreen();
+    });
+    $("bReset").addEventListener("click", () => this.input.tap("reset"));
+    $("bCam").addEventListener("click", () => this.input.tap("camera"));
+    $("bUp").addEventListener("click", () => this.input.tap("shiftUp"));
+    $("bDn").addEventListener("click", () => this.input.tap("shiftDown"));
+    $("bFull").addEventListener("click", () => this.fullscreen());
+    $("bMenu").addEventListener("click", () => this.togglePanel());
+    window.addEventListener("resize", () => this.applyPrefs());
+    document.addEventListener("visibilitychange", () => {
+      if (document.hidden) this.audio.silence();
+    });
+    if (!isTouch) $("touch").classList.add("hidden");
+  }
+
+  private fullscreen(): void {
+    const el = document.documentElement as HTMLElement & { webkitRequestFullscreen?: () => void };
+    try {
+      if (document.fullscreenElement) void document.exitFullscreen();
+      else if (el.requestFullscreen) {
+        el.requestFullscreen({ navigationUI: "hide" }).then(() => {
+          const o = screen.orientation as ScreenOrientation & { lock?: (o: string) => Promise<void> };
+          o.lock?.("landscape").catch(() => undefined);
+        }).catch(() => undefined);
+      } else el.webkitRequestFullscreen?.();
+    } catch {
+      /* iOS Safari без fullscreen API — играем как есть */
+    }
+  }
+
+  togglePanel(): void {
+    const p = $("panel");
+    if (!p.classList.contains("hidden")) {
+      p.classList.add("hidden");
+      return;
+    }
+    this.renderPanel();
+    p.classList.remove("hidden");
+  }
+
+  private renderPanel(): void {
+    const p = $("panel");
+    const pr = this.prefs;
+    const group = <T extends string | number | boolean>(title: string, items: { v: T; label: string }[], cur: T, set: (v: T) => void, note?: string) => {
+      const h = document.createElement("h3");
+      h.textContent = title;
+      const box = document.createElement("div");
+      box.className = "opts";
+      for (const it of items) {
+        const b = document.createElement("button");
+        b.textContent = it.label;
+        if (it.v === cur) b.className = "sel";
+        b.addEventListener("click", () => {
+          set(it.v);
+          this.renderPanel();
+        });
+        box.append(b);
+      }
+      p.append(h, box);
+      if (note) {
+        const n = document.createElement("div");
+        n.className = "note";
+        n.textContent = note;
+        p.append(n);
+      }
+    };
+    p.replaceChildren();
+    const restart = () => {
+      this.applyPrefs();
+      this.start();
+    };
+    group("Машина", PRESETS.map((x) => ({ v: x.id, label: x.name })), pr.preset, (v) => { pr.preset = v; restart(); });
+    group("Погода", WEATHERS.map((w) => ({ v: w.id, label: w.name })), pr.weather, (v) => { pr.weather = v; restart(); });
+    group("Карта", MAPS.map((m) => ({ v: m.id as MapId, label: m.id === "random" ? `Случайная #${seedCode(pr.seed)}` : m.name })), pr.map, (v) => {
+      if (v === "random" && pr.map === "random") pr.seed = randomSeed();
+      if (v === "real") {
+        void this.loadReal().then((ok) => {
+          pr.map = ok ? "real" : pr.map;
+          if (!ok) this.flash("Карта города не загрузилась");
+          restart();
+          this.renderPanel();
+        });
+        return;
+      }
+      pr.map = v;
+      restart();
+    }, "Повторное нажатие на «Случайная» — новый сид.");
+    group("Руль", [{ v: "drag" as SteerMode, label: "Палец" }, { v: "tilt" as SteerMode, label: "Наклон" }], pr.steer, (v) => {
+      pr.steer = v;
+      const D = DeviceOrientationEvent as unknown as { requestPermission?: () => Promise<string> };
+      if (v === "tilt" && D.requestPermission) D.requestPermission().catch(() => undefined);
+      this.applyPrefs();
+    }, "Наклон работает, если браузер даёт доступ к датчику движения.");
+    group("Чувствительность руля", [0.7, 0.85, 1, 1.2, 1.4].map((v) => ({ v, label: `×${v}` })), pr.sens, (v) => { pr.sens = v; this.applyPrefs(); });
+    group("Помощь контррулём", [{ v: 0, label: "Выкл (симулятор)" }, { v: 0.35, label: "Чуть-чуть" }, { v: 0.6, label: "Сильная" }], pr.assist, (v) => { pr.assist = v; this.applyPrefs(); });
+    group("Коробка", [{ v: false, label: "Автомат" }, { v: true, label: "Ручная ▲▼" }], pr.manual, (v) => { pr.manual = v; this.applyPrefs(); });
+    group("Трафик", [0, 6, 14].map((v) => ({ v, label: v ? String(v) : "Нет" })), pr.traffic, (v) => { pr.traffic = v; restart(); });
+    group("Графика", [{ v: "low" as const, label: "Низкая" }, { v: "medium" as const, label: "Средняя" }, { v: "high" as const, label: "Высокая" }], pr.gfx, (v) => {
+      pr.gfx = v;
+      this.world?.dispose();
+      this.world = null;
+      restart();
+    }, "Разрешение подстраивается само под 50+ FPS.");
+    const close = document.createElement("button");
+    close.textContent = "Закрыть";
+    close.style.marginTop = "14px";
+    close.style.width = "100%";
+    close.addEventListener("click", () => this.togglePanel());
+    p.append(close);
+  }
+
+  private flash(text: string): void {
+    const m = $("msg");
+    m.textContent = text;
+    this.lastMsg = performance.now();
+  }
+
+  // ---------- кадр ----------
+  private loop(t: number): void {
+    const dt = Math.min(0.1, (t - this.last) / 1000);
+    this.last = t;
+    this.fpsAcc += dt;
+    this.fpsN++;
+    if (this.fpsAcc > 1) {
+      this.fps = Math.round(this.fpsN / this.fpsAcc);
+      this.fpsAcc = 0;
+      this.fpsN = 0;
+      this.adapt();
+    }
+    const s = this.session;
+    if (s) {
+      if (this.running && $("panel").classList.contains("hidden")) s.update(dt);
+      else s.update(0.0001); // меню открыто — мир стоит, камера живая
+      this.hudT += dt;
+      if (this.hudT > 0.08) {
+        this.hudT = 0;
+        this.hud(s);
+      }
+    }
+    this.renderer.render();
+    requestAnimationFrame((tt) => this.loop(tt));
+  }
+
+  /** Динамическое разрешение: держим ≥50 FPS, понижая внутреннее разрешение до 55%. */
+  private adapt(): void {
+    if (!this.running) return;
+    const max = this.renderer.pixelRatio;
+    this.scaleT++;
+    let next = this.scale;
+    if (this.fps < 48) next = Math.max(0.55, this.scale - 0.1);
+    else if (this.fps > 58 && this.scaleT > 4) next = Math.min(1, this.scale + 0.05);
+    if (next !== this.scale) {
+      this.scale = next;
+      this.scaleT = 0;
+      this.renderer.gl.setPixelRatio(max * next);
+      this.renderer.gl.setSize(window.innerWidth, window.innerHeight);
+    }
+  }
+
+  private hud(s: Session): void {
+    const st = s.state;
+    const kmh = Math.round(st.speed * 3.6);
+    const ang = st.speed > 3 ? Math.round(Math.abs(st.slipDeg)) : 0;
+    $("spd").textContent = String(kmh);
+    $("ang").textContent = String(ang);
+    $("gear").textContent = st.gear === -1 ? "R" : st.gear === 0 ? "N" : String(st.gear);
+    const redline = s.params.redline;
+    $("rpm").style.width = `${Math.min(100, (st.rpm / redline) * 100)}%`;
+    $("rpmN").textContent = `${Math.round(st.rpm)} об/м${st.boost > 0.05 ? ` · ${st.boost.toFixed(2)} бар` : ""}`;
+    const latG = Math.abs(st.ay) / 9.81;
+    const inp = this.input.steerOut;
+    const surf = s.surfaceName !== "Асфальт" ? ` · ${s.surfaceName}` : "";
+    $("tele").textContent = `${latG.toFixed(2)} G · руль ${Math.round(inp * 100)}% · зад ${Math.round(Math.max(st.smokeL, st.smokeR) * 100)}% · перед ${Math.round(Math.min(1, st.frontSlip) * 100)}%${surf} · ${this.fps} FPS${this.scale < 1 ? ` ${Math.round(this.scale * 100)}%` : ""}`;
+    const sc = s.score;
+    $("score").textContent = sc.combo > 0 ? `+${Math.round(sc.combo)} ×${sc.mult.toFixed(1)}  ·  ${Math.round(sc.total)}` : `${Math.round(sc.total)} очков`;
+    const last = s.messages[s.messages.length - 1];
+    if (last && s.time - last.t < 1.6) {
+      $("msg").textContent = last.text;
+      this.lastMsg = performance.now();
+    } else if (performance.now() - this.lastMsg > 1800) $("msg").textContent = "";
+    if (this.input.touchUsed && kmh > 20) $("hint").style.opacity = "0";
+  }
+}
+
+function boot(): void {
+  const c = document.createElement("canvas");
+  if (!c.getContext("webgl2")) {
+    $("bootSub").textContent = "WebGL2 недоступен в этом браузере — открой в свежем Chrome/Safari.";
+    return;
+  }
+  try {
+    const td = new TestDrive();
+    (window as unknown as { td: TestDrive }).td = td;
+  } catch (e) {
+    $("bootSub").textContent = `Не удалось запустить: ${(e as Error).message}`;
+  }
+}
+
+boot();

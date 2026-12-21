@@ -1,0 +1,61 @@
+# CI для прототипа SIDEWAYS SYNDICATE.
+# Перенести в .github/workflows/drift-ci.yml (GitHub подхватывает workflow только оттуда).
+name: drift-ci
+
+on:
+  push:
+    paths:
+      - "drift/**"
+      - ".github/workflows/drift-ci.yml"
+  pull_request:
+    paths:
+      - "drift/**"
+      - ".github/workflows/drift-ci.yml"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: drift-ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    name: typecheck · test · build
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: drift
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - name: Setup Node 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: drift/package-lock.json
+
+      - name: Install
+        run: npm ci
+
+      - name: Typecheck
+        run: npm run typecheck
+
+      - name: Test
+        run: npm test
+
+      - name: Build
+        run: npm run build
+
+      - name: Upload dist
+        uses: actions/upload-artifact@v4
+        with:
+          name: drift-dist
+          path: drift/dist
+          retention-days: 7
+          if-no-files-found: warn
