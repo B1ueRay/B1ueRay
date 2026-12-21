@@ -3,7 +3,7 @@
 // аккаунта пользователя (capability `sample`), фото с камеры и память в `db`.
 // Собирается в один HTML скриптом scripts/build-mobile.js.
 
-/* global BuddyScene, Voice, Sfx, IDEA, IDEA_SHRUG, IDEA_TASK, IDEA_NUDGE, KID_IDLE, KID_OPEN, KID_BACK, kidNight, kidNightPool, nextBreak, breakShown, ideaPool, KIDS_PROMPT, KIDS_NOTICE, kidsPrompt, kidsInput, kidsMask, kidsShown, kidsSoften, kidsWhole, Explainer, EXPLAINER_NAME, EXPLAINER_DESC, EXPLAINER_SCHEMA, EXPLAINER_PROMPT, explainerSpec, cartoonResult */
+/* global BuddyScene, Voice, Sfx, IDEA, IDEA_SHRUG, IDEA_TASK, IDEA_NUDGE, KID_IDLE, KID_OPEN, KID_BACK, kidNight, kidNightPool, nextBreak, breakShown, ideaPool, STAR, starGate, KIDS_PROMPT, KIDS_NOTICE, kidsPrompt, kidsInput, kidsMask, kidsShown, kidsSoften, kidsWhole, Explainer, EXPLAINER_NAME, EXPLAINER_DESC, EXPLAINER_SCHEMA, EXPLAINER_PROMPT, explainerSpec, cartoonResult */
 const $ = (id) => document.getElementById(id);
 const els = {
   canvas: $('scene'), bubble: $('bubble'), bubbleText: $('bubbleText'), status: $('status'),
@@ -1194,8 +1194,21 @@ function drawWait(r, expl) {
     if (expl && settings.explainers && !explainer.open && ANNOUNCE_RE.test(cleanBubble(r.shown))) {
       setStatus('рисую…');
       if (!voice.active) scene.setActivity({ thinking: true });
+      drawAlive(r);
     }
   }, 900);
+}
+// [живость] сцена пишется 5–15 с: раз в 2,5 с — рожица «думаю» (не сползает в neutral), один раз — «ещё чуть-чуть!».
+// Гаснет, как только окошко открылось, пошёл новый ответ или этот кончился
+let drawLive = 0;
+function drawAlive(r) {
+  clearInterval(drawLive);
+  let k = 0;
+  drawLive = setInterval(() => {
+    if (reply !== r || r.done || explainer.open || els.status.textContent !== 'рисую…') return clearInterval(drawLive);
+    if (!voice.active) scene.setEmotion('thinking', 3);
+    if (++k === 2 && !voice.active) pop('ещё чуть-чуть!', 'small');
+  }, 2500);
 }
 function feedText(r, full) {
   // onText даёт весь ответ — разбираем только новое
@@ -1234,7 +1247,8 @@ function feedText(r, full) {
     } else if (ACTION_RE.test(tag)) {
       doTrick(tag);
     } else if (strayTag(tag)) {
-      /* выдуманный тег вроде [giggle] — не читаем вслух */
+      // выдуманный тег вроде [giggle] — не читаем вслух; но [happy, star] — всё-таки звезда
+      if (tag.split(/\s*,\s*|\s+/).includes('star')) r.star = true;
     } else {
       pushText(r, r.raw.slice(i, j + 1));
     }
@@ -1393,8 +1407,6 @@ async function send(text, photo) {
   if (!text && !photo) return;
   const blocked = settings.kids && text ? kidsInput(text) : null;
   if (blocked) return kidsBlocked(text, blocked);
-  // ответ на загадку мультика (печатать начал — ожидание уже снято, поэтому смотрим на саму затею)
-  if (explainer.open && explainer.cartoon?.ended && idea.asked?.t.startsWith('загадка из мультика')) explainer.setQuizHint('Ответ у меня — слушай!');
   endWait();
   // «мёртвый» не отвечает лёжа: любое общее дело сбрасывает серию тычков
   clearTimeout(streak.deadTimer);
@@ -1410,14 +1422,16 @@ async function send(text, photo) {
     say('Поговорить не получится: в этом просмотре нет доступа к Claude. Открой меня в claude.ai.', 'sad');
     return;
   }
+  starNow(reply); // перебил ответ с [star], пока тот договаривал, — звезда всё равно его
   ctl?.abort();
   voice.stop();
   logChat('you', text || (photo ? '📷 фото' : ''));
   const r = { raw: '', pos: 0, seen: 0, shown: '', sent: '', emotion: 'neutral', done: false };
   reply = r;
-  const header = `[контекст, не зачитывай: ${contextNotes()}]\n`;
-  if (idea.sent && idea.sent.at !== star.at) Object.assign(star, { at: idea.sent.at, given: false }); // новая затея — новая звезда
-  r.canStar = Boolean(settings.kids && !star.given && Date.now() - star.at < 5 * 60000);
+  const notes = contextNotes();
+  r.canStar = Boolean(text) && starGate(star, idea.sent, settings.kids);
+  quizAnswer(r);
+  const header = `[контекст, не зачитывай: ${r.canStar ? `${notes}; ${STAR.note}` : notes}]\n`;
   const content = header + (photo ? `${PHOTO_NOW}\n` : '') + (text || 'Что скажешь про это фото?');
   // старые служебные заголовки больше не нужны — не платим за них в каждом запросе
   for (const t of turns) if (t.role === 'user') t.content = t.content.replace(CTX_HEAD_RE, '');
@@ -1470,6 +1484,8 @@ async function send(text, photo) {
     else showBubble(cleanBubble(r.shown), { sticky: voice.active });
   } catch (e) {
     if (reply !== r) return;
+    r.failed = true;
+    quizAfter(r); // ответ не дошёл — карточка загадки снова «жду» (replyEnded без r.done может и не прийти)
     turns.pop(); // неотвеченное сообщение не тащим в историю
     if (e?.code === 'cancelled') return;
     const code = e?.code;
@@ -1518,6 +1534,7 @@ function kidsBlocked(text, b) {
   streak.n = 0;
   scene.revive();
   touch();
+  starNow(reply);
   if (reply && !reply.done) ctl?.abort();
   reply = null; // события брошенного ответа дальше не показываем
   state.busy = false;
@@ -1595,7 +1612,8 @@ explainer.hush = () => voice.stop();
 function quizWait() {
   const q = explainer.cartoon?.ended && explainer.spec?.quiz;
   if (!q || (cbWait.on && !cbWait.quiz)) return;
-  idea.asked = { t: `загадка из мультика: ${q}`, at: Date.now(), task: false };
+  // «Ещё раз» / запись — та же загадка: тот же ключ, вторую звезду за неё не дадут
+  idea.asked = { t: `загадка из мультика: ${q}`, at: (explainer.spec.quizAt ||= Date.now()), task: false };
   els.input.placeholder = 'Твой ответ';
   clearTimeout(cb.phTimer);
   cb.phTimer = setTimeout(() => {
@@ -1817,9 +1835,20 @@ function waitAnswer({ quiet = false, shrug = settings.kids ? IDEA_SHRUG : CB_SHR
 // его ответ кончился вопросом — ждёт: голова набок, взгляд на строку ввода, ~12 с, молча
 // ответ договорён — один раз на ответ: ждём ответа на его вопрос, после длинной речи — кружка.
 // Повторный onIdle (после «Ай!» на тычок и т.п.) старый вопрос и кружку не воскрешает
-// [⭐] звёздочка за отгадку / сделанную затею: модель ставит [star], а даём только детям, только в ответ на затею или загадку
-// (5 мин) и одну на затею — иначе девальвация. Счётчик — в этом браузере; каждая 5-я — танец
-const star = { at: 0, given: true };
+// [⭐] звёздочка за отгадку / сделанную затею: модель ставит [star] только по талону из заметки (starGate в ideas.mjs) —
+// детям, в ответ на затею-загадку или дело, одну на затею. Счётчик — в этом браузере; каждая 5-я — танец
+const star = { key: 0, given: true };
+const starNow = (r) => r && !r.ended && r.star && r.canStar && !star.given && giveStar();
+// ответ на загадку мультика: подпись на карточке — «слушай!», потом «⭐ Верно!» или «ещё попытка»
+function quizAnswer(r) {
+  const s = explainer.spec;
+  r.quiz = Boolean(explainer.open && explainer.cartoon?.ended && s?.quiz && star.quiz && star.key === s.quizAt);
+  if (r.quiz) explainer.setQuizHint(star.given ? 'Звёздочка за неё уже твоя ⭐' : 'Ответ у меня — слушай!');
+}
+function quizAfter(r) {
+  if (!r?.quiz || star.given || explainer.spec?.quizAt !== star.key) return;
+  explainer.setQuizHint(r.failed ? 'Скажи мне ответ — я жду!' : /[?？]\s*$/.test(cleanBubble(r.shown)) ? 'Почти! Ещё попытка — я слушаю 🤔' : 'Понравилось?');
+}
 function giveStar() {
   star.given = true;
   let n = 1;
@@ -1839,8 +1868,9 @@ function giveStar() {
 }
 function replyEnded(r) {
   if (!r || r.ended) return;
-  r.ended = true;
   if (r.star && r.canStar && !star.given) giveStar();
+  r.ended = true;
+  quizAfter(r);
   // длинный ответ: «простой» считался от отправки — без паузы трюк начался бы сразу после его последнего слова
   nextFree = Math.max(nextFree || 0, performance.now() + 45000);
   waitIfAsked(r);
@@ -1888,7 +1918,7 @@ function offerIdea(now, forced = null) {
   const [t, emo, hint] = it;
   const f = it[3] || {};
   idea.next = now + (settings.kids ? IDEA.kidsGapMs : IDEA.grownGapMs);
-  idea.asked = { t, at: Date.now(), show: Boolean(f.show), task: Boolean(f.task || forced), hint: f.say ? hint : '' }; // «размялся!» — радуется
+  idea.asked = { t, at: Date.now(), show: Boolean(f.show), task: Boolean(f.task || forced), star: Boolean(f.star), hint: f.say ? hint : '' }; // «размялся!» — радуется
   idea.offered = true; // и перерыв считается: следующая затея — через обычную паузу
 
   say(t, emo, { noNote: true, words: settings.kids }); // ребёнок может не читать: затею — словами, даже в «бла»
@@ -1924,7 +1954,8 @@ function kidsNotice() {
   if (!settings.kids || lsGet('buddy.kidsNotice', false)) return;
   // на узком экране тост ложится на облачко — ждём, пока он договорит
   if (!state.visible || state.seq || els.toast.classList.contains('on') || els.bubble.classList.contains('on')) return void setTimeout(kidsNotice, 2000);
-  toast(KIDS_NOTICE, 12000);
+  // и совет про ПИН — в той же плашке: один тост родителю, а не два подряд поверх приветствия
+  toast(settings.kidsPin ? KIDS_NOTICE : `${KIDS_NOTICE} Задайте ПИН: меню «…» → «Детский режим», чтобы ребёнок не выключил его сам.`, 12000);
   lsSet('buddy.kidsNotice', true);
 }
 
@@ -2105,6 +2136,7 @@ function setKids(on) {
   turns = []; // правила поменялись — старый разговор (с матом или без) не тащим
   endWait(); // и детская затея-дело больше не ждёт ответа
   idea.asked = idea.sent = null;
+  star.given = true;
   cb.asked = cb.sent = null;
   // и ответ, который пишется по старым правилам, до ребёнка не доходит
   if (reply && !reply.done) ctl?.abort();
@@ -2231,6 +2263,7 @@ els.forgetBtn.addEventListener('click', () => {
   endWait(); // и ожидание ответа на стёртый вопрос
   cb.asked = cb.sent = null;
   idea.asked = idea.sent = null;
+  star.given = true; // затеи в разговоре больше нет — и звезды за неё
   clearTimeout(cb.phTimer);
   state.events = [];
   els.input.placeholder = PLACEHOLDER;
@@ -2248,11 +2281,8 @@ els.forgetBtn.addEventListener('click', () => {
 });
 renderSettings();
 renderLog();
-// первый запуск с детским режимом: подсказываем родителю закрыть его ПИНом, иначе ребёнок выключит одним тапом
-if (settings.fresh && settings.kids && !settings.kidsPin) {
-  setTimeout(() => toast('Родителям: детский режим включён. Задайте ПИН в меню «…» → «Детский режим».', 7000), 9000);
-  saveSettings();
-}
+// первый запуск с детским режимом: совет закрыть его ПИНом — в плашке kidsNotice (один тост родителю, а не два)
+if (settings.fresh && settings.kids && !settings.kidsPin) saveSettings();
 
 // ---------------- тач: тычки, свайп островка, тряска у носа ----------------
 // [A] сцена настроена на монитор (atan2(dx, 600px)) — на телефоне всё близко, усиливаем ×3

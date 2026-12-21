@@ -91,7 +91,7 @@ async function load() {
   $('apiKeyState').textContent = cfg.has_apiKey ? 'ключ сохранён (оставь поле пустым, чтобы не менять)' : '';
   $('sttKeyState').textContent = cfg.has_sttApiKey ? 'ключ сохранён' : '';
   shownCfg = cfg;
-  keyFor = cfg.ttsKeyFor || cfg.ttsProvider || 'openai'; // старый конфиг: main угадает по виду ключа
+  keyFor = cfg.ttsKeyFor || cfg.ttsProvider || 'openai'; // ttsKeyFor считает main (старый конфиг — по виду ключа)
   forget = false;
   if (cfg.ttsProvider) {
     prevVoice[cfg.ttsProvider] = cfg.ttsVoice;

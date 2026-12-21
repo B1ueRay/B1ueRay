@@ -3,7 +3,7 @@ import { BuddyScene } from './scene.js';
 import { Voice, Mic } from './voice.js';
 import { Sfx } from './sfx.js';
 import { KIDS_NOTICE, kidsInput, kidsMask, kidsShown, kidsSoften, kidsWhole } from './kids.mjs';
-import { IDEA, IDEA_SHRUG, IDEA_TASK, IDEA_NUDGE, KID_IDLE, KID_OPEN, KID_BACK, kidNight, kidNightPool, nextBreak, breakShown, ideaPool } from './ideas.mjs';
+import { IDEA, IDEA_SHRUG, IDEA_TASK, IDEA_NUDGE, KID_IDLE, KID_OPEN, KID_BACK, kidNight, kidNightPool, nextBreak, breakShown, ideaPool, STAR, starGate } from './ideas.mjs';
 import { moodOf } from './mood.mjs';
 import { Explainer } from './explainer.js';
 
@@ -139,7 +139,8 @@ explainer.hush = () => voice.stop();
 function quizWait() {
   const q = explainer.cartoon?.ended && explainer.spec?.quiz;
   if (!q || (cbWait.on && !cbWait.quiz)) return;
-  idea.asked = { t: `загадка из мультика: ${q}`, at: Date.now(), task: false };
+  // «Ещё раз» / запись — та же загадка: тот же ключ, вторую звезду за неё не дадут
+  idea.asked = { t: `загадка из мультика: ${q}`, at: (explainer.spec.quizAt ||= Date.now()), task: false };
   hintInput('Твой ответ');
   waitAnswer({ shrug: IDEA_SHRUG, ms: 60000 });
   cbWait.quiz = cbWait.idea = true;
@@ -1196,8 +1197,6 @@ function send(text, withScreen = false) {
   hintInput(''); // ответил (голосом, кликом, словами) — подсказка затеи больше не нужна
   const blocked = cfg.kidsMode && text ? kidsInput(text) : null;
   if (blocked) return kidsBlocked(text, blocked);
-  // ответ на загадку мультика (печатать начал — ожидание уже снято, поэтому смотрим на саму затею)
-  if (explainer.open && explainer.cartoon?.ended && idea.asked?.t.startsWith('загадка из мультика')) explainer.setQuizHint('Ответ у меня — слушай!');
   endWait();
   // «мёртвый» не отвечает лёжа: любое общее дело сбрасывает серию тычков
   clearTimeout(streak.deadTimer);
@@ -1208,6 +1207,7 @@ function send(text, withScreen = false) {
   voice.stop();
   // предыдущий ответ ещё шёл и будет брошен — его контекст («ты сам спросил…», события) вернём в следующий запрос
   if (reply && !reply.done && reply.ctx) restoreNotes(reply.ctx.consumed);
+  starNow(reply); // перебил ответ с [star], пока тот договаривал, — звезда всё равно его
   const r = newReply();
   els.input.value = '';
   if (text) {
@@ -1221,9 +1221,9 @@ function send(text, withScreen = false) {
   reactToMood(text, withScreen);
   if (scene.mode === 'sitting') scene.nodT = scene.time; // кивнул: «принял»
   r.ctx = contextNotes();
-  if (r.ctx.consumed.offered && r.ctx.consumed.offered.at !== star.at) Object.assign(star, { at: r.ctx.consumed.offered.at, given: false }); // новая затея — новая звезда
-  r.canStar = Boolean(cfg.kidsMode && !star.given && Date.now() - star.at < 5 * 60000);
-  api.chat(r.id, text, withScreen, r.ctx.text);
+  r.canStar = text && starGate(star, r.ctx.consumed.offered, cfg.kidsMode);
+  quizAnswer(r);
+  api.chat(r.id, text, withScreen, r.canStar ? `${r.ctx.text}; ${STAR.note}` : r.ctx.text);
 }
 
 // детский режим: фильтр не пропустил запрос — в Claude он не уходит, бадди отвечает сам
@@ -1236,6 +1236,7 @@ function kidsBlocked(text, b) {
   touch();
   ensureShown();
   voice.stop();
+  starNow(reply);
   if (reply && !reply.done) {
     if (reply.ctx) restoreNotes(reply.ctx.consumed);
     api.abortChat(); // ответ, которого ребёнок не увидит, в историю и память не пускаем
@@ -1464,8 +1465,10 @@ api.onChatEvent((ev) => {
       setStatus('');
       els.bubble.classList.remove('thinking');
       if (!r.segs.length) {
-        // ни одного предложения (пусто или одни ремарки) — облачко сразу убираем
+        // ни одного предложения (пусто или одни ремарки) — облачко сразу убираем; [star] без слов — всё равно звезда
         hideBubble();
+        starNow(r);
+        quizAfter(r);
       } else if (!voice.active) {
         bubbleTimer = setTimeout(hideBubble, 4000);
         replyEnded(r);
@@ -1479,6 +1482,7 @@ api.onChatEvent((ev) => {
       setStatus('');
       els.bubble.classList.remove('thinking');
       handleError(ev);
+      quizAfter(r, true); // ответ не дошёл — карточка снова ждёт
       break;
     default:
       break;
@@ -1908,9 +1912,20 @@ function waitAnswer({ quiet = false, shrug = cfg.kidsMode ? IDEA_SHRUG : CB_SHRU
 // Риторическое «круто, да?» тоже даст паузу ожидания — он не давит и не обижается
 // ответ договорён — один раз на ответ: ждём ответа на его вопрос, после длинной речи — кружка.
 // Повторный onIdle (после «Ай!» на тычок и т.п.) старый вопрос и кружку не воскрешает
-// [⭐] звёздочка за отгадку / сделанную затею: модель ставит [star], а даём только детям, только в ответ на затею или загадку
-// (5 мин) и одну на затею — иначе девальвация. Счётчик — в этом браузере; каждая 5-я — танец
-const star = { at: 0, given: true };
+// [⭐] звёздочка за отгадку / сделанную затею: модель ставит [star] только по талону из заметки (starGate в ideas.mjs) —
+// детям, в ответ на затею-загадку или дело, одну на затею. Счётчик — в этом браузере; каждая 5-я — танец
+const star = { key: 0, given: true };
+const starNow = (r) => r && !r.ended && r.star && r.canStar && !star.given && giveStar();
+// ответ на загадку мультика: подпись на карточке — «слушай!», потом «⭐ Верно!» или «ещё попытка»
+function quizAnswer(r) {
+  const s = explainer.spec;
+  r.quiz = Boolean(explainer.open && explainer.cartoon?.ended && s?.quiz && star.quiz && star.key === s.quizAt);
+  if (r.quiz) explainer.setQuizHint(star.given ? 'Звёздочка за неё уже твоя ⭐' : 'Ответ у меня — слушай!');
+}
+function quizAfter(r, failed) {
+  if (!r?.quiz || star.given || explainer.spec?.quizAt !== star.key) return;
+  explainer.setQuizHint(failed ? 'Скажи мне ответ — я жду!' : /[?？]\s*$/.test(r.shown.trim()) ? 'Почти! Ещё попытка — я слушаю 🤔' : 'Понравилось?');
+}
 function giveStar() {
   star.given = true;
   let n = 1;
@@ -1930,8 +1945,9 @@ function giveStar() {
 }
 function replyEnded(r) {
   if (!r || r.ended) return;
-  r.ended = true;
   if (r.star && r.canStar && !star.given) giveStar();
+  r.ended = true;
+  quizAfter(r);
   // длинный ответ: «простой» считался от отправки — без паузы трюк начался бы сразу после его последнего слова
   state.nextFreeWill = Math.max(state.nextFreeWill || 0, performance.now() + 45000);
   waitIfAsked(r);
@@ -1980,7 +1996,7 @@ function offerIdea(now, forced = null) {
   const [t, emo] = it;
   if (forced && explainer.open) explainer.close();
   idea.next = now + (cfg.kidsMode ? IDEA.kidsGapMs : IDEA.grownGapMs);
-  idea.asked = { t, at: Date.now(), task: Boolean(it[3]?.task || forced), hint: it[3]?.say ? it[2] : '' }; // «размялся!» — радуется
+  idea.asked = { t, at: Date.now(), task: Boolean(it[3]?.task || forced), star: Boolean(it[3]?.star), hint: it[3]?.say ? it[2] : '' }; // «размялся!» — радуется
   hintInput(it[2]); // подсказка — в строку чата, как на телефоне
   idea.offered = true; // и перерыв считается: следующая затея — через обычную паузу
 
@@ -2454,6 +2470,7 @@ function resetChat(silent = false) {
   pokesSinceChat = 0;
   cb.asked = null;
   idea.asked = null;
+  star.given = true; // затеи в разговоре больше нет — и звезды за неё
   hintInput('');
   endWait();
   if (!silent) say('Всё, я всё забыл. Начнём с чистого листа!', 'wink');

@@ -601,7 +601,6 @@ export class Explainer {
   }
 
   cartoonStart() {
-    this.quizHint = '';
     this.cartoon = { playing: false, ended: false, paused: false };
     this.root.classList.add('cartoon');
     this.els.save.hidden = !recMime() || !this.els.canvas.captureStream;
@@ -618,6 +617,7 @@ export class Explainer {
   cartoonPlay(from, restart) {
     const c = this.cartoon;
     if (!c || !this.narrate) return;
+    this.quizHint = ''; // смотрит снова (старт, «Ещё раз», запись) — карточка опять «жду», а не прошлое «⭐ Верно!»
     this.narrate(this.cartoonLines(from), restart);
     Object.assign(c, { playing: true, ended: false, paused: false });
     this.els.play.textContent = '❚❚';
