@@ -266,7 +266,9 @@ const pickRaw = (arr, quietMs = 0) => {
   // из двух самых давних — случайно: иначе через пару недель фразы шли бы строго по расписанию
   const ok = bag.queue.map((x, j) => j).filter((j) => fresh(keyOf(bag.queue[j]), quietMs || 30 * 60000));
   ok.sort((a, b) => at(bag.queue[a]) - at(bag.queue[b]));
-  let i = ok.length ? ok[Math.floor(Math.random() * Math.min(2, ok.length))] : -1;
+  // но новая (ни разу не звучавшая) — всегда раньше звучавшей: в пулах по 3–4 строки «из двух» брало бы старую при живой новой
+  const two = ok.length > 1 && (at(bag.queue[ok[1]]) === 0 || at(bag.queue[ok[0]]) > 0) ? 2 : 1;
+  let i = ok.length ? ok[Math.floor(Math.random() * two)] : -1;
   if (i < 0) {
     if (quietMs) return null;
     i = 0;
@@ -1149,6 +1151,7 @@ const FREE_WILL = {
     'Взлёт по расписанию! Расписание я придумал только что.',
     'Полетаю, пока ты думаешь. Думай подольше!',
     'Внимание, низко летящий колобок!',
+    'Пристегнулся? Летим до облака и обратно!',
   ]],
   dance: ['happy', [
     'Ла-ла-ла, никто не смотрит — танцую!',
@@ -1649,6 +1652,7 @@ async function listen() {
   }
   starNow(reply); // перебил микрофоном ответ со [star] — звезда всё равно его
   if (reply && !reply.done) starDrop(reply); // а попытку загадки не съедаем
+  else if (reply?.done && !reply.ended) quizAfter(reply); // договаривал — voice.stop() onIdle не зовёт, карточка не виснет на «слушай!»
   voice.stop();
   api.abortChat();
   if (reply) reply.done = true; // старый ответ отменён — не висим в "думаю…"
@@ -2034,6 +2038,7 @@ const starNow = (r) => r && !r.ended && r.star && r.canStar && !star.given && gi
 function starDrop(r) {
   if (!r || r.dropped) return;
   r.dropped = true;
+  r.failed = true; // помним на ответе: поздний quizAfter (прятка, фильтр) не перетрёт «жду» на «Почти!»
   if (r.canStar) starRefund(star, r.starKey);
   quizAfter(r, true);
 }
@@ -2045,6 +2050,7 @@ function quizAnswer(r) {
 }
 function quizAfter(r, failed) {
   if (!r?.quiz || star.given || explainer.spec?.quizAt !== star.key) return;
+  failed ||= r.failed; // ответ оборвался или перебит — его никто не судил, «Почти!» было бы враньём
   // талона не было (взрослый, окно вышло) — звезды и не могло быть: не судим, верно ли
   if (!r.canStar) return explainer.setQuizHint(failed ? 'Скажи мне ответ — я жду!' : 'Понравилось?');
   // звезды не было — значит, не отгадал (на неверный ответ Haiku может и без вопроса сказать «Подумай ещё!»)
@@ -2125,7 +2131,7 @@ function offerIdea(now, forced = null) {
   if (forced ? explainer.cartoon?.playing || explainer.rec || (explainer.open && explainer.video?.pending) : explainer.open) return false;
   const pool = ideaPool({ kids: cfg.kidsMode, hour: new Date().getHours(), photo: false });
   let it = forced && pool ? forced : pool?.length ? pick(pool) : null;
-  if (!forced && it?.[3]?.star && (star.won.has(it[0]) || dayStat('rstars') >= RIDDLE.dayStars)) it = pick(pool); // уже отгадывал или потолок — лучше другую затею (раз попробуем)
+  if (!forced && it?.[3]?.star && (star.won.has(it[0]) || dayStat('rstars') >= RIDDLE.dayStars || Date.now() - bank.at < 30 * 60000)) it = pick(pool); // уже отгадывал, потолок или только что загадывал по просьбе (не викторина) — лучше другую затею (раз попробуем)
   if (!it) return false;
   const [t, emo] = it;
   if (forced && explainer.open) explainer.close();

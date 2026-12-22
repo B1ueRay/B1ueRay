@@ -152,7 +152,9 @@ function pickRaw(arr, quietMs = 0) {
   // из двух самых давних — случайно: иначе через пару недель фразы шли бы строго по расписанию
   const ok = bag.queue.map((x, j) => j).filter((j) => fresh(keyOf(bag.queue[j]), quietMs || 2 * 3600000));
   ok.sort((a, b) => at(bag.queue[a]) - at(bag.queue[b]));
-  let i = ok.length ? ok[Math.floor(Math.random() * Math.min(2, ok.length))] : -1;
+  // но новая (ни разу не звучавшая) — всегда раньше звучавшей: в пулах по 3–4 строки «из двух» брало бы старую при живой новой
+  const two = ok.length > 1 && (at(bag.queue[ok[1]]) === 0 || at(bag.queue[ok[0]]) > 0) ? 2 : 1;
+  let i = ok.length ? ok[Math.floor(Math.random() * two)] : -1;
   if (i < 0) {
     if (quietMs) return null;
     // всё звучало недавно — берём то, что звучало давнее всего
@@ -603,6 +605,7 @@ const FREE_WILL = {
     'Взлёт по расписанию! Расписание я придумал только что.',
     'Полетаю, пока ты думаешь. Думай подольше!',
     'Внимание, низко летящий колобок!',
+    'Пристегнулся? Летим до облака и обратно!',
   ]],
   dance: ['happy', [
     'Ла-ла-ла, никто не смотрит — танцую!',
@@ -1554,6 +1557,7 @@ async function send(text, photo) {
     } else {
       voice.stop(); // refused: отозванное не дочитываем
       say(line, emo, { noNote: true }); // «Что-то со связью» — не реплика разговора, в контекст как «ты сам сказал» не идёт
+      if (code === 'refused') note('на прошлый вопрос ты не ответил (отказ) — сам эту тему не поднимай'); // ход выкинут — без заметки модель не знала бы
     }
   } finally {
     if (photo) userTurn.content = userTurn.content.replace(PHOTO_NOW, PHOTO_OLD); // даже если ответ перебили
@@ -2028,7 +2032,7 @@ function offerIdea(now, forced = null) {
   if (forced ? explainer.cartoon?.playing || explainer.rec || (explainer.open && explainer.video?.pending) : explainer.open) return false;
   const pool = ideaPool({ kids: settings.kids, hour: new Date().getHours(), photo: canImages });
   let it = forced && pool ? forced : pool?.length ? pick(pool) : null;
-  if (!forced && it?.[3]?.star && (star.won.has(it[0]) || dayStat('rstars') >= RIDDLE.dayStars)) it = pick(pool); // уже отгадывал или потолок — лучше другую затею (раз попробуем)
+  if (!forced && it?.[3]?.star && (star.won.has(it[0]) || dayStat('rstars') >= RIDDLE.dayStars || Date.now() - bank.at < 30 * 60000)) it = pick(pool); // уже отгадывал, потолок или только что загадывал по просьбе (не викторина) — лучше другую затею (раз попробуем)
   if (!it) return false;
   if (forced && explainer.open) explainer.close();
   const [t, emo, hint] = it;
