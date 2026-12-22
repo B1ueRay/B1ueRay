@@ -3,7 +3,7 @@ import { BuddyScene } from './scene.js';
 import { Voice, Mic } from './voice.js';
 import { Sfx } from './sfx.js';
 import { KIDS_NOTICE, kidsInput, kidsMask, kidsShown, kidsSoften, kidsWhole } from './kids.mjs';
-import { IDEA, IDEA_SHRUG, IDEA_TASK, IDEA_NUDGE, KID_IDLE, KID_OPEN, KID_BACK, kidNight, kidNightPool, nextBreak, breakShown, ideaPool, starGate, starNote, starRefund, KID_POKES, KID_POKE3 } from './ideas.mjs';
+import { IDEA, IDEA_SHRUG, IDEA_TASK, IDEA_NUDGE, KID_IDLE, KID_OPEN, KID_BACK, kidNight, kidNightPool, nextBreak, breakShown, ideaPool, starGate, starNote, starRefund, KID_POKES, KID_POKE3, RIDDLES, RIDDLE, RIDDLE_LEAD, RIDDLE_WAIT, riddleWant, riddleNote, bankNote } from './ideas.mjs';
 import { moodOf } from './mood.mjs';
 import { Explainer } from './explainer.js';
 
@@ -446,7 +446,7 @@ function contextNotes() {
   if (asked) parts.push(`${Math.round((Date.now() - asked.at) / 60000)} мин назад ты сам спросил по памяти: «${asked.q}» — если он отвечает, это про это`);
   // [затеи] своя затея — так же отдельно от журнала
   const offered = idea.asked && Date.now() - idea.asked.at < IDEA.holdMs ? idea.asked : null;
-  if (offered) parts.push(`${Math.max(1, Math.round((Date.now() - offered.at) / 60000))} мин назад ты сам предложил затею: «${offered.t}» — если ответ про неё, подхвати и продолжи`);
+  if (offered) parts.push(offered.bank ? bankNote(offered) : `${Math.max(1, Math.round((Date.now() - offered.at) / 60000))} мин назад ты сам предложил затею: «${offered.t}» — если ответ про неё, подхвати и продолжи`);
   parts.push(...events);
   // забираем журнал, но если запрос не дойдёт (нет сети, нет ключа) — вернём его обратно
   const consumed = { events: events.splice(0), pokes: pokesSinceChat, asked, offered, wipe: cb.wipe };
@@ -1029,7 +1029,8 @@ setInterval(() => {
   // засыпаем, только когда тебя нет: ни кликов, ни движения мыши
   const awayMin = (now - Math.max(state.lastInteraction, state.userSeenAt)) / 60000;
   // пустая панель чата, к которой давно не прикасались, сама уезжает — иначе бадди "замирает"
-  if (state.chatOpen && !els.input.value.trim() && now - state.lastInteraction > 25000 && !voice.active && !mic.recording && (!reply || reply.done)) {
+  // ждёт ответ на затею или загадку — панель не убираем, пока ребёнок думает
+  if (state.chatOpen && !els.input.value.trim() && now - state.lastInteraction > 25000 && !voice.active && !mic.recording && (!reply || reply.done) && !(cbWait.on && cbWait.idea)) {
     closeChat();
   }
   const busy = voice.active || scene.activity.thinking || scene.activity.listening || state.chatOpen || cbWait.on;
@@ -1251,6 +1252,10 @@ function send(text, withScreen = false) {
   hintInput(''); // ответил (голосом, кликом, словами) — подсказка затеи больше не нужна
   const blocked = cfg.kidsMode && text ? kidsInput(text) : null;
   if (blocked) return kidsBlocked(text, blocked);
+  if (cfg.kidsMode && text && !withScreen && !kidNight() && !explainer.open && riddleWant(text, bank.at)) {
+    if (askRiddle(text)) return;
+    note(riddleNote(dayStat('rstars') >= RIDDLE.dayStars, dayStat('rstars'))); // потолок или всё отгадано — загадает модель, без талона
+  }
   endWait();
   // «мёртвый» не отвечает лёжа: любое общее дело сбрасывает серию тычков
   clearTimeout(streak.deadTimer);
@@ -1309,6 +1314,48 @@ function kidsBlocked(text, b) {
   say(b.reply, b.emotion, { noNote: true });
   logChat('buddy', b.reply);
   note(`детский фильтр не пропустил реплику ребёнка (${KIDS_TOPIC[b.topic] || b.topic}), ты ответил заготовкой — сам эту тему не поднимай${['help', 'secret', 'lonely'].includes(b.topic) ? ', но если он вернётся к ней — отнесись тепло и снова посоветуй рассказать взрослому' : ''}`);
+}
+
+// [загадки] «загадай загадку» — из своего запаса: без запроса и без ожидания. Дальше — как затея-загадка:
+// ответ уйдёт модели с талоном, она и рассудит «верно → [star] / неверно → подсказка»
+const bank = { at: 0 }; // когда последний раз загадал из запаса — для «ещё!»
+function askRiddle(text) {
+  const left = RIDDLES.filter((x) => !star.won.has(x[0]));
+  if (!left.length || dayStat('rstars') >= RIDDLE.dayStars) return false;
+  endWait();
+  clearTimeout(streak.deadTimer);
+  streak.n = 0;
+  scene.revive();
+  touch();
+  ensureShown();
+  voice.stop();
+  starNow(reply);
+  if (reply && !reply.done) starDrop(reply);
+  else if (reply?.done && !reply.ended) quizAfter(reply);
+  if (reply && !reply.done) {
+    if (reply.ctx) restoreNotes(reply.ctx.consumed);
+    api.abortChat();
+  }
+  reply = null;
+  els.input.value = '';
+  showYou(kidsMask(text).text);
+  logChat('you', text);
+  scene.setActivity({ thinking: false, looking: false });
+  setStatus('');
+  els.bubble.classList.remove('thinking');
+  const it = pickRaw(left); // новый массив — мешок с нуля: берётся давнее всех по памяти о сказанном
+  const [t, emo, hint] = it;
+  idea.asked = { t, at: Date.now(), task: false, star: true, ans: it[3].ans, hint: '', bank: true };
+  idea.offered = true;
+  idea.next = performance.now() + IDEA.kidsGapMs; // своя затея следом не влезет
+  bank.at = Date.now();
+  say(`${pick(RIDDLE_LEAD)} ${t}`, emo, { noNote: true, words: true });
+  logChat('buddy', t);
+  hintInput(hint);
+  waitAnswer({ shrug: RIDDLE_WAIT, ms: RIDDLE.waitMs });
+  cbWait.idea = true; // как у затеи: открытый чат ожидание не стирает
+  state.nextFreeWill = Math.max(state.nextFreeWill || 0, performance.now() + 4 * 60000);
+  return true;
 }
 
 function showYou(text) {
@@ -2005,6 +2052,7 @@ function quizAfter(r, failed) {
 }
 function giveStar() {
   star.given = true;
+  if (!star.task) dayStat('rstars', 1); // звёзды за загадки (и из мультика) — для дневного потолка запаса
   if (!star.task && !star.quiz && star.t) { // мультик-загадку модель придумывает заново — в «отгаданные» пишем только свои
     star.won.add(star.t);
     try {
@@ -2077,7 +2125,7 @@ function offerIdea(now, forced = null) {
   if (forced ? explainer.cartoon?.playing || explainer.rec || (explainer.open && explainer.video?.pending) : explainer.open) return false;
   const pool = ideaPool({ kids: cfg.kidsMode, hour: new Date().getHours(), photo: false });
   let it = forced && pool ? forced : pool?.length ? pick(pool) : null;
-  if (!forced && it?.[3]?.star && star.won.has(it[0])) it = pick(pool); // уже отгадывал — лучше другую затею (раз попробуем)
+  if (!forced && it?.[3]?.star && (star.won.has(it[0]) || dayStat('rstars') >= RIDDLE.dayStars)) it = pick(pool); // уже отгадывал или потолок — лучше другую затею (раз попробуем)
   if (!it) return false;
   const [t, emo] = it;
   if (forced && explainer.open) explainer.close();

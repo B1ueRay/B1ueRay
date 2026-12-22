@@ -15,6 +15,8 @@ function asModule(src, names, transform = (x) => x) {
     .replace(/^export (class|function|const) /gm, '$1 ');
   return `const { ${names.join(', ')} } = (() => {\n${body}\nreturn { ${names.join(', ')} };\n})();\n`;
 }
+// ideas.mjs растёт каждый раунд — экспорты берём из исходника, а не руками (забытое имя роняло телефон ReferenceError'ом)
+const exportsOf = (src) => [...src.matchAll(/^export (?:class|function|const) (\w+)/gm)].map((m) => m[1]);
 
 // на телефоне холст не во весь экран (снизу строка чата) — размеры берём у холста, а не у окна
 const sceneFix = (s) => s.replace(/window\.innerWidth/g, 'this.canvas.clientWidth').replace(/window\.innerHeight/g, 'this.canvas.clientHeight');
@@ -39,7 +41,7 @@ const js = [
   asModule(read('src/renderer/voice.js'), ['Voice']),
   asModule(read('src/renderer/sfx.js'), ['Sfx']),
   asModule(read('src/renderer/mood.mjs'), ['moodOf']),
-  asModule(read('src/renderer/ideas.mjs'), ['IDEA', 'IDEA_SHRUG', 'IDEA_TASK', 'IDEA_NUDGE', 'KID_IDLE', 'KID_OPEN','KID_BACK','kidNight','kidNightPool', 'nextBreak', 'breakShown', 'ideaPool', 'STAR', 'starGate', 'starNote', 'starRefund', 'KID_POKES', 'KID_POKE3']),
+  asModule(read('src/renderer/ideas.mjs'), exportsOf(read('src/renderer/ideas.mjs'))),
   asModule(read('src/renderer/kids.mjs'), ['KIDS_PROMPT', 'KIDS_NOTICE', 'kidsPrompt', 'kidsInput', 'kidsMask', 'kidsShown', 'kidsSoften', 'kidsWhole']),
   asModule(read('src/renderer/explainer-spec.mjs'), ['EXPLAINER_NAME', 'EXPLAINER_DESC', 'EXPLAINER_SCHEMA', 'EXPLAINER_PROMPT', 'explainerSpec', 'cartoonResult']),
   asModule(read('src/renderer/explainer.js'), ['Explainer']),
