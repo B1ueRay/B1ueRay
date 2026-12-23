@@ -147,6 +147,16 @@ body {
 /* маленький прозрачный чат: над строкой ввода, кликается насквозь, листается пальцем */
 .logBtn { left: calc(max(12px, env(safe-area-inset-left, 0px)) + 60px); }
 .logBtn.off { text-decoration: line-through; opacity: .7; }
+/* копилка ⭐ N: только в детском режиме и при N > 0; не кнопка, без blur (над живым WebGL на iPhone он дорогой) */
+.piggy { position: fixed; z-index: 2; top: calc(10px + env(safe-area-inset-top, 0px)); right: calc(max(12px, env(safe-area-inset-right, 0px)) + 50px);
+  height: 42px; min-width: 48px; padding: 0 12px; box-sizing: border-box; display: inline-flex; align-items: center; gap: 5px;
+  border-radius: 21px; background: rgba(255,250,245,.14); color: #ffe9dc; font: 700 15px/1 system-ui, -apple-system, sans-serif;
+  font-variant-numeric: tabular-nums; pointer-events: none; contain: layout paint; }
+.piggy[hidden] { display: none; }
+.piggy span { font-size: 16px; }
+.piggy.bump { animation: piggyBump .6s cubic-bezier(.3,1.6,.5,1); }
+@keyframes piggyBump { 0% { transform: scale(1); } 35% { transform: scale(1.22); } 100% { transform: scale(1); } }
+@media (prefers-reduced-motion: reduce) { .piggy.bump { animation: none; } }
 .explainerBox { position: fixed; z-index: 2; left: max(10px, env(safe-area-inset-left, 0px)); right: max(10px, env(safe-area-inset-right, 0px));
   bottom: calc(72px + env(safe-area-inset-bottom, 0px)); height: min(40vh, 340px); }
 /* пока открыта объяснялка — сцена с колобком ужимается над ней, чтобы он не прятался под шторкой */
@@ -185,6 +195,7 @@ body.explaining #scene { bottom: auto; height: calc(100% - 82px - min(40vh, 340p
 <button id="logBtn" class="voiceModeBtn logBtn" type="button" aria-label="Показать или спрятать чат">чат</button>
 <div id="log" class="log" aria-live="polite" hidden></div>
 <div id="explainer" class="explainerBox" hidden></div>
+<div id="piggy" class="piggy" role="img" aria-label="Звёздочек: 0" hidden><span aria-hidden="true">⭐</span><b id="piggyN">0</b></div>
 <button id="menuBtn" class="menuBtn" type="button" aria-label="Меню"><svg viewBox="0 0 24 24"><circle cx="5" cy="12" r="2.2"/><circle cx="12" cy="12" r="2.2"/><circle cx="19" cy="12" r="2.2"/></svg></button>
 <div id="menu" class="menu" hidden>
   <button id="muteBtn" class="item" type="button">Без голоса</button>

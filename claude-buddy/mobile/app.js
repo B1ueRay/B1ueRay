@@ -3,7 +3,7 @@
 // аккаунта пользователя (capability `sample`), фото с камеры и память в `db`.
 // Собирается в один HTML скриптом scripts/build-mobile.js.
 
-/* global BuddyScene, Voice, Sfx, IDEA, IDEA_SHRUG, IDEA_TASK, IDEA_NUDGE, KID_IDLE, KID_OPEN, KID_BACK, kidNight, kidNightPool, nextBreak, breakShown, ideaPool, starGate, starNote, starRefund, KID_POKES, KID_POKE3, RIDDLES, RIDDLE, RIDDLE_LEAD, RIDDLE_WAIT, riddleWant, riddleNote, bankNote, KIDS_PROMPT, KIDS_NOTICE, kidsPrompt, kidsInput, kidsMask, kidsShown, kidsSoften, kidsWhole, Explainer, EXPLAINER_NAME, EXPLAINER_DESC, EXPLAINER_SCHEMA, EXPLAINER_PROMPT, explainerSpec, cartoonResult */
+/* global BuddyScene, Voice, Sfx, IDEA, IDEA_SHRUG, IDEA_TASK, IDEA_NUDGE, KID_IDLE, KID_OPEN, KID_BACK, kidNight, kidNightPool, nextBreak, breakShown, ideaPool, starGate, starNote, starRefund, KID_POKES, KID_POKE3, RIDDLES, RIDDLE, RIDDLE_LEAD, RIDDLE_WAIT, riddleWant, riddleNote, bankNote, kidIdle, KIDS_PROMPT, KIDS_NOTICE, kidsPrompt, kidsInput, kidsMask, kidsShown, kidsSoften, kidsWhole, Explainer, EXPLAINER_NAME, EXPLAINER_DESC, EXPLAINER_SCHEMA, EXPLAINER_PROMPT, explainerSpec, cartoonResult */
 const $ = (id) => document.getElementById(id);
 const els = {
   canvas: $('scene'), bubble: $('bubble'), bubbleText: $('bubbleText'), status: $('status'),
@@ -11,6 +11,7 @@ const els = {
   photo: $('photoInput'), photoBtn: $('photoBtn'), preview: $('photoPreview'), menuBtn: $('menuBtn'), voiceModeBtn: $('voiceModeBtn'),
   menu: $('menu'), muteBtn: $('muteBtn'), smartBtn: $('smartBtn'), forgetBtn: $('forgetBtn'), memList: $('memList'),
   log: $('log'), logBtn: $('logBtn'), explBtn: $('explBtn'), kidsBtn: $('kidsBtn'), pinRow: $('pinRow'), pinHint: $('pinHint'), pinInput: $('pinInput'), pinOk: $('pinOk'), pinSkip: $('pinSkip'),
+  piggy: $('piggy'), piggyN: $('piggyN'),
 };
 
 const scene = new BuddyScene(els.canvas);
@@ -756,7 +757,7 @@ function timeLine() {
   const cnt = r < 0.2 && countLine();
   if (cnt) return cnt;
   // своё для времени суток — чаще; общее — остальное; всё уже звучало за 2 часа — молчим
-  const line = settings.kids ? pick(KID_IDLE, 2 * 3600000) : (r < 0.6 && pick(DAY_LINES[dayPart()], 2 * 3600000)) || pick(IDLE_LINES, 2 * 3600000);
+  const line = settings.kids ? pick(kidIdle(), 2 * 3600000) : (r < 0.6 && pick(DAY_LINES[dayPart()], 2 * 3600000)) || pick(IDLE_LINES, 2 * 3600000);
   return line && [fill(line[0]), line[1]];
 }
 
@@ -1959,6 +1960,26 @@ function quizAfter(r) {
   // звезды не было — значит, не отгадал (на неверный ответ Haiku может и без вопроса сказать «Подумай ещё!»)
   explainer.setQuizHint(r.failed ? 'Скажи мне ответ — я жду!' : 'Почти! Ещё попытка — я слушаю 🤔');
 }
+// [копилка] ⭐ N — одно число, без шкал, «до награды» и сравнений; не кнопка. Только детям и только когда N > 0
+function showPiggy(bump = false) {
+  let n = 0;
+  try {
+    n = Number(localStorage.getItem('buddy.stars')) || 0;
+  } catch {
+    /* нет хранилища — и копилки нет */
+  }
+  const off = !settings.kids || n <= 0;
+  if (els.piggy.hidden !== off) els.piggy.hidden = off;
+  if (off) return;
+  els.piggyN.textContent = String(n);
+  els.piggy.setAttribute('aria-label', `Звёздочек: ${n}`);
+  if (bump) {
+    els.piggy.classList.remove('bump');
+    void els.piggy.offsetWidth; // перезапуск анимации
+    els.piggy.classList.add('bump');
+  }
+}
+els.piggy.addEventListener('animationend', () => els.piggy.classList.remove('bump')); // «бум» отыграл — класс снимаем
 function giveStar() {
   star.given = true;
   if (!star.task) dayStat('rstars', 1); // звёзды за загадки (и из мультика) — для дневного потолка запаса
@@ -1978,6 +1999,7 @@ function giveStar() {
     /* без памяти — просто звезда */
   }
   pop(`⭐ ${n}`, 'small');
+  showPiggy(true);
   sfx.tink();
   setTimeout(() => sfx.tink(), 140);
   logChat('buddy', `⭐ звёздочка! Всего: ${n}`);
@@ -2269,6 +2291,7 @@ function setKids(on) {
   els.log.replaceChildren();
   renderLog();
   hideBubble();
+  showPiggy();
   toast(on ? 'Детский режим включён' : 'Детский режим выключен');
 }
 els.kidsBtn.addEventListener('click', () => {
@@ -2904,4 +2927,5 @@ requestAnimationFrame(loop);
   else renderMemList();
 })();
 
+showPiggy();
 window.__buddy = { scene, voice, say, send, doTrick, state, cb, fps, quality, idea, offerIdea };

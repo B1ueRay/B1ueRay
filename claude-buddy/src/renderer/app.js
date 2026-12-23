@@ -3,7 +3,7 @@ import { BuddyScene } from './scene.js';
 import { Voice, Mic } from './voice.js';
 import { Sfx } from './sfx.js';
 import { KIDS_NOTICE, kidsInput, kidsMask, kidsShown, kidsSoften, kidsWhole } from './kids.mjs';
-import { IDEA, IDEA_SHRUG, IDEA_TASK, IDEA_NUDGE, KID_IDLE, KID_OPEN, KID_BACK, kidNight, kidNightPool, nextBreak, breakShown, ideaPool, starGate, starNote, starRefund, KID_POKES, KID_POKE3, RIDDLES, RIDDLE, RIDDLE_LEAD, RIDDLE_WAIT, riddleWant, riddleNote, bankNote } from './ideas.mjs';
+import { IDEA, IDEA_SHRUG, IDEA_TASK, IDEA_NUDGE, KID_IDLE, KID_OPEN, KID_BACK, kidNight, kidNightPool, nextBreak, breakShown, ideaPool, starGate, starNote, starRefund, KID_POKES, KID_POKE3, RIDDLES, RIDDLE, RIDDLE_LEAD, RIDDLE_WAIT, riddleWant, riddleNote, bankNote, kidIdle } from './ideas.mjs';
 import { moodOf } from './mood.mjs';
 import { Explainer } from './explainer.js';
 
@@ -26,6 +26,8 @@ const els = {
   log: $('log'),
   logBtn: $('logBtn'),
   fx: $('fx'),
+  piggy: $('piggy'),
+  piggyN: $('piggyN'),
 };
 
 const scene = new BuddyScene(els.canvas);
@@ -1910,7 +1912,7 @@ function timeLine() {
     }
   }
   // своё для времени суток — чаще; общее — остальное; всё уже звучало за 2 часа — молчим
-  const line = cfg.kidsMode ? pick(KID_IDLE, 2 * 3600000) : (r < 0.6 && pick(DAY_LINES[dayPart()], 2 * 3600000)) || pick(IDLE_LINES, 2 * 3600000);
+  const line = cfg.kidsMode ? pick(kidIdle(), 2 * 3600000) : (r < 0.6 && pick(DAY_LINES[dayPart()], 2 * 3600000)) || pick(IDLE_LINES, 2 * 3600000);
   return line && [fill(line[0]), line[1]];
 }
 state.nextChat = performance.now() + 150000;
@@ -2056,6 +2058,24 @@ function quizAfter(r, failed) {
   // звезды не было — значит, не отгадал (на неверный ответ Haiku может и без вопроса сказать «Подумай ещё!»)
   explainer.setQuizHint(failed ? 'Скажи мне ответ — я жду!' : 'Почти! Ещё попытка — я слушаю 🤔');
 }
+// [копилка] ⭐ N: число держим в переменной — positionBubble зовётся каждый кадр, localStorage там читать нельзя
+let piggyN = 0;
+try {
+  piggyN = Number(localStorage.getItem('buddy.stars')) || 0;
+} catch {
+  /* нет хранилища — и копилки нет */
+}
+function showPiggy(bump = false) {
+  els.piggyN.textContent = String(piggyN);
+  els.piggy.setAttribute('aria-label', `Звёздочек: ${piggyN}`);
+  if (bump) {
+    els.piggy.classList.remove('bump');
+    void els.piggy.offsetWidth; // перезапуск анимации
+    els.piggy.classList.add('bump');
+  }
+}
+els.piggy.addEventListener('animationend', () => els.piggy.classList.remove('bump')); // «бум» отыграл — класс снимаем
+showPiggy();
 function giveStar() {
   star.given = true;
   if (!star.task) dayStat('rstars', 1); // звёзды за загадки (и из мультика) — для дневного потолка запаса
@@ -2075,6 +2095,8 @@ function giveStar() {
     /* без памяти — просто звезда */
   }
   pop(`⭐ ${n}`, 'small');
+  piggyN = n;
+  showPiggy(true);
   sfx.tink();
   setTimeout(() => sfx.tink(), 140);
   logChat('buddy', `⭐ звёздочка! Всего: ${n}`);
@@ -2887,6 +2909,8 @@ function positionBubble() {
   const vmHidden = !state.visible;
   if (els.voiceMode.hidden !== vmHidden) els.voiceMode.hidden = vmHidden;
   if (els.logBtn.hidden !== vmHidden) els.logBtn.hidden = vmHidden;
+  const pgOff = vmHidden || !cfg.kidsMode || piggyN <= 0; // копилка — только детям и когда есть хоть одна звезда
+  if (els.piggy.hidden !== pgOff) els.piggy.hidden = pgOff;
   if (vmHidden && explainer.open) explainer.close(); // спрятался — окошко уходит вместе с ним
   const logHidden = vmHidden || !cfg.showLog || !els.log.firstElementChild || explainer.open;
   if (els.log.hidden !== logHidden) {
