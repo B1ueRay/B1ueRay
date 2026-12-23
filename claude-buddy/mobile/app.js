@@ -176,7 +176,7 @@ function pick(arr, quietMs = 0) {
 
 // [15] счётчики дня. Сутки телефона начинаются в 4 утра: открыл в полвторого ночи — это ещё «сегодня»
 const dayKey = () => new Date(Date.now() - 4 * 3600000).toDateString();
-const freshDay = () => ({ d: dayKey(), opens: 0, pokes: 0, tricks: 0, first: 0, cb: 0, ms: [] });
+const freshDay = () => ({ d: dayKey(), opens: 0, pokes: 0, tricks: 0, first: 0, cb: 0, rstars: 0, ms: [] }); // rstars — потолок звёзд за загадки
 // чужое/битое из localStorage: берём только поля нужного типа, остальное — по умолчанию
 let day = (() => {
   const base = freshDay();
@@ -1455,7 +1455,7 @@ async function send(text, photo) {
     return;
   }
   // [загадки] «загадай загадку» — из своего запаса, без запроса; без Claude ответ не засудить — поэтому после проверок доступа
-  if (settings.kids && text && !photo && !kidNight() && !explainer.open && riddleWant(text, bank.at)) {
+  if (settings.kids && text && !photo && !kidNight() && !explainer.open && riddleWant(text, bank.at, star.key === bank.key && !star.given)) {
     if (askRiddle(text)) return;
     note(riddleNote(dayStat('rstars') >= RIDDLE.dayStars, dayStat('rstars'))); // потолок или всё отгадано — загадает модель, без талона
   }
@@ -1469,6 +1469,7 @@ async function send(text, photo) {
   const notes = contextNotes();
   r.canStar = Boolean(text || photo) && starGate(star, idea.sent, settings.kids); // «сфоткай рисунок» — фото без слов тоже ответ
   r.starKey = star.key;
+  if (bank.at && !(r.canStar && star.key === bank.key)) bank.at = 0; // разговор ушёл от загадки — «ещё» дальше не наше
   quizAnswer(r);
   const header = `[контекст, не зачитывай: ${r.canStar ? `${notes}; ${starNote(star)}` : notes}]\n`;
   // [затеи] заголовок со «ты сам предложил затею…» на следующих ходах вычищается — короткая строка о затее остаётся в
@@ -1597,7 +1598,7 @@ function kidsBlocked(text, b) {
 
 // [загадки] «загадай загадку» — из своего запаса: без запроса и без ожидания. Дальше — как затея-загадка:
 // ответ уйдёт модели с талоном, она и рассудит «верно → [star] / неверно → подсказка»
-const bank = { at: 0 }; // когда последний раз загадал из запаса — для «ещё!»
+const bank = { at: 0, key: 0 }; // когда последний раз загадал из запаса — для «ещё!»
 function askRiddle(text) {
   const left = RIDDLES.filter((x) => !star.won.has(x[0]));
   if (!left.length || dayStat('rstars') >= RIDDLE.dayStars) return false;
@@ -1623,6 +1624,7 @@ function askRiddle(text) {
   idea.offered = true;
   idea.next = performance.now() + IDEA.kidsGapMs; // своя затея следом не влезет
   bank.at = Date.now();
+  bank.key = idea.asked.at; // ключ талона этой загадки (starGate: offered.key || offered.at)
   say(`${rnd(RIDDLE_LEAD)} ${t}`, emo, { noNote: true, words: true });
   logChat('buddy', t);
   clearTimeout(bubbleTimer);
@@ -2054,7 +2056,7 @@ function offerIdea(now, forced = null) {
   if (forced ? explainer.cartoon?.playing || explainer.rec || (explainer.open && explainer.video?.pending) : explainer.open) return false;
   const pool = ideaPool({ kids: settings.kids, hour: new Date().getHours(), photo: canImages });
   let it = forced && pool ? forced : pool?.length ? pick(pool) : null;
-  if (!forced && it?.[3]?.star && (star.won.has(it[0]) || dayStat('rstars') >= RIDDLE.dayStars || Date.now() - bank.at < 30 * 60000)) it = pick(pool); // уже отгадывал, потолок или только что загадывал по просьбе (не викторина) — лучше другую затею (раз попробуем)
+  if (!forced && it?.[3]?.star && (star.won.has(it[0]) || dayStat('rstars') >= RIDDLE.dayStars || Date.now() - bank.at < 30 * 60000)) it = pick(pool.filter((x) => !x[3]?.star)) || it; // уже отгадывал, потолок или только что загадывал по просьбе (не викторина) — лучше другую затею (раз попробуем)
   if (!it) return false;
   if (forced && explainer.open) explainer.close();
   const [t, emo, hint] = it;

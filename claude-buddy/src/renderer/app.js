@@ -1257,7 +1257,7 @@ function send(text, withScreen = false) {
   hintInput(''); // ответил (голосом, кликом, словами) — подсказка затеи больше не нужна
   const blocked = cfg.kidsMode && text ? kidsInput(text) : null;
   if (blocked) return kidsBlocked(text, blocked);
-  if (cfg.kidsMode && text && !withScreen && !kidNight() && !explainer.open && riddleWant(text, bank.at)) {
+  if (cfg.has_apiKey && cfg.kidsMode && text && !withScreen && !kidNight() && !explainer.open && riddleWant(text, bank.at, star.key === bank.key && !star.given)) {
     if (askRiddle(text)) return;
     note(riddleNote(dayStat('rstars') >= RIDDLE.dayStars, dayStat('rstars'))); // потолок или всё отгадано — загадает модель, без талона
   }
@@ -1288,6 +1288,7 @@ function send(text, withScreen = false) {
   r.ctx = contextNotes();
   r.canStar = text && starGate(star, r.ctx.consumed.offered, cfg.kidsMode);
   r.starKey = star.key;
+  if (bank.at && !(r.canStar && star.key === bank.key)) bank.at = 0; // разговор ушёл от загадки — «ещё» дальше не наше
   quizAnswer(r);
   api.chat(r.id, text, withScreen, r.canStar ? `${starNote(star)}; ${r.ctx.text}` : r.ctx.text); // талон — в начало: brain.js режет заметку на 1200 символах
 }
@@ -1295,6 +1296,7 @@ function send(text, withScreen = false) {
 // детский режим: фильтр не пропустил запрос — в Claude он не уходит, бадди отвечает сам
 const KIDS_TOPIC = { help: 'ребёнку плохо или его обижают', adult: 'взрослая тема', drugs: 'наркотики', harm: 'как навредить', swear: 'грубые слова', phone: 'номер телефона', secret: 'просьба о фото, адресе, встрече или секрете от взрослых', lonely: 'ребёнку одиноко' };
 function kidsBlocked(text, b) {
+  state.pendingHide = false; // прощание из перебитого ответа не срабатывает после заготовки
   endWait();
   clearTimeout(streak.deadTimer);
   streak.n = 0;
@@ -1323,10 +1325,11 @@ function kidsBlocked(text, b) {
 
 // [загадки] «загадай загадку» — из своего запаса: без запроса и без ожидания. Дальше — как затея-загадка:
 // ответ уйдёт модели с талоном, она и рассудит «верно → [star] / неверно → подсказка»
-const bank = { at: 0 }; // когда последний раз загадал из запаса — для «ещё!»
+const bank = { at: 0, key: 0 }; // когда последний раз загадал из запаса — для «ещё!»
 function askRiddle(text) {
   const left = RIDDLES.filter((x) => !star.won.has(x[0]));
   if (!left.length || dayStat('rstars') >= RIDDLE.dayStars) return false;
+  state.pendingHide = false; // «ладно, прячусь [hide]» из перебитого ответа не должно унести колобка после загадки
   endWait();
   clearTimeout(streak.deadTimer);
   streak.n = 0;
@@ -1354,7 +1357,21 @@ function askRiddle(text) {
   idea.offered = true;
   idea.next = performance.now() + IDEA.kidsGapMs; // своя затея следом не влезет
   bank.at = Date.now();
-  say(`${pick(RIDDLE_LEAD)} ${t}`, emo, { noNote: true, words: true });
+  bank.key = idea.asked.at; // ключ талона этой загадки (starGate: offered.key || offered.at)
+  // спрятан, спускается или его поймали на подглядывании — загадку скажем, когда долетит: appear() стёр бы облачко,
+  // а «О, заметил!» перебил бы её
+  const line = `${pick(RIDDLE_LEAD)} ${t}`;
+  const speak = () => idea.asked?.bank && idea.asked.t === t && say(line, emo, { noNote: true, words: true });
+  if (state.visible && !state.seq) speak();
+  else {
+    const t0 = performance.now();
+    const iv = setInterval(() => {
+      if ((state.visible && !state.seq) || performance.now() - t0 > 8000) {
+        clearInterval(iv);
+        speak();
+      }
+    }, 200);
+  }
   logChat('buddy', t);
   hintInput(hint);
   waitAnswer({ shrug: RIDDLE_WAIT, ms: RIDDLE.waitMs });
@@ -2010,6 +2027,7 @@ function waitAnswer({ quiet = false, shrug = cfg.kidsMode ? IDEA_SHRUG : CB_SHRU
     if (quiet) return; // ждал на свой вопрос из ответа — молча перестаёт, без «ну ладно…»
     if (state.away || !state.visible || state.seq || voice.active || (reply && !reply.done) || els.input.value.trim()) return;
     showBubble(pick(shrug), { micro: true });
+    state.lastInteraction = performance.now(); // «напиши „подскажи“» — и панель чата не уезжает в ту же секунду
     scene.setEmotion(shrug === CB_SHRUG ? 'sad' : 'happy', 1.6); // ребёнку и на затею — без грустной рожицы
   }, ms || (quiet ? 12000 : 22000));
   // долгое дело — раз тихонько подбодрить (не сбивая ожидание)
@@ -2153,7 +2171,7 @@ function offerIdea(now, forced = null) {
   if (forced ? explainer.cartoon?.playing || explainer.rec || (explainer.open && explainer.video?.pending) : explainer.open) return false;
   const pool = ideaPool({ kids: cfg.kidsMode, hour: new Date().getHours(), photo: false });
   let it = forced && pool ? forced : pool?.length ? pick(pool) : null;
-  if (!forced && it?.[3]?.star && (star.won.has(it[0]) || dayStat('rstars') >= RIDDLE.dayStars || Date.now() - bank.at < 30 * 60000)) it = pick(pool); // уже отгадывал, потолок или только что загадывал по просьбе (не викторина) — лучше другую затею (раз попробуем)
+  if (!forced && it?.[3]?.star && (star.won.has(it[0]) || dayStat('rstars') >= RIDDLE.dayStars || Date.now() - bank.at < 30 * 60000)) it = pick(pool.filter((x) => !x[3]?.star)) || it; // уже отгадывал, потолок или только что загадывал по просьбе (не викторина) — лучше другую затею (раз попробуем)
   if (!it) return false;
   const [t, emo] = it;
   if (forced && explainer.open) explainer.close();
