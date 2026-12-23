@@ -1259,7 +1259,9 @@ function send(text, withScreen = false) {
   if (blocked) return kidsBlocked(text, blocked);
   if (cfg.has_apiKey && cfg.kidsMode && text && !withScreen && !kidNight() && !explainer.open && riddleWant(text, bank.at, star.key === bank.key && !star.given)) {
     if (askRiddle(text)) return;
-    note(riddleNote(dayStat('rstars') >= RIDDLE.dayStars, dayStat('rstars'))); // потолок или всё отгадано — загадает модель, без талона
+    const capped = dayStat('rstars') >= RIDDLE.dayStars;
+    note(riddleNote(capped, dayStat('rstars'), capped && dayStat('rcap') > 0)); // потолок или всё отгадано — загадает модель, без талона
+    if (capped) dayStat('rcap', 1);
   }
   endWait();
   // «мёртвый» не отвечает лёжа: любое общее дело сбрасывает серию тычков
@@ -1288,7 +1290,7 @@ function send(text, withScreen = false) {
   r.ctx = contextNotes();
   r.canStar = text && starGate(star, r.ctx.consumed.offered, cfg.kidsMode);
   r.starKey = star.key;
-  if (bank.at && !(r.canStar && star.key === bank.key)) bank.at = 0; // разговор ушёл от загадки — «ещё» дальше не наше
+  if (bank.at) bank.at = r.canStar && star.key === bank.key ? Date.now() : 0; // ответ про загадку — окно «ещё» с этой минуты; ушёл от неё — «ещё» дальше не наше
   quizAnswer(r);
   api.chat(r.id, text, withScreen, r.canStar ? `${starNote(star)}; ${r.ctx.text}` : r.ctx.text); // талон — в начало: brain.js режет заметку на 1200 символах
 }
@@ -1360,8 +1362,13 @@ function askRiddle(text) {
   bank.key = idea.asked.at; // ключ талона этой загадки (starGate: offered.key || offered.at)
   // спрятан, спускается или его поймали на подглядывании — загадку скажем, когда долетит: appear() стёр бы облачко,
   // а «О, заметил!» перебил бы её
-  const line = `${pick(RIDDLE_LEAD)} ${t}`;
-  const speak = () => idea.asked?.bank && idea.asked.t === t && say(line, emo, { noNote: true, words: true });
+  const line = `${pick(RIDDLE_LEAD)} ${t.replace(/^Загадка[:!]\s*(\S)/u, (_, c) => c.toUpperCase())}`;
+  const speak = () => {
+    if (!(idea.asked?.bank && idea.asked.t === t)) return;
+    say(line, emo, { noNote: true, words: true });
+    clearTimeout(bubbleTimer);
+    bubbleTimer = setTimeout(hideBubble, 30000); // загадку видно, пока думает
+  };
   if (state.visible && !state.seq) speak();
   else {
     const t0 = performance.now();
@@ -2026,7 +2033,9 @@ function waitAnswer({ quiet = false, shrug = cfg.kidsMode ? IDEA_SHRUG : CB_SHRU
     endWait();
     if (quiet) return; // ждал на свой вопрос из ответа — молча перестаёт, без «ну ладно…»
     if (state.away || !state.visible || state.seq || voice.active || (reply && !reply.done) || els.input.value.trim()) return;
-    showBubble(pick(shrug), { micro: true });
+    const sh = pick(shrug);
+    showBubble(sh, { micro: true });
+    if (shrug === RIDDLE_WAIT) voice.say(sh, { micro: true, words: true });
     state.lastInteraction = performance.now(); // «напиши „подскажи“» — и панель чата не уезжает в ту же секунду
     scene.setEmotion(shrug === CB_SHRUG ? 'sad' : 'happy', 1.6); // ребёнку и на затею — без грустной рожицы
   }, ms || (quiet ? 12000 : 22000));

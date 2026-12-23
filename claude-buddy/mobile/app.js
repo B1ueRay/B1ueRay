@@ -176,7 +176,7 @@ function pick(arr, quietMs = 0) {
 
 // [15] счётчики дня. Сутки телефона начинаются в 4 утра: открыл в полвторого ночи — это ещё «сегодня»
 const dayKey = () => new Date(Date.now() - 4 * 3600000).toDateString();
-const freshDay = () => ({ d: dayKey(), opens: 0, pokes: 0, tricks: 0, first: 0, cb: 0, rstars: 0, ms: [] }); // rstars — потолок звёзд за загадки
+const freshDay = () => ({ d: dayKey(), opens: 0, pokes: 0, tricks: 0, first: 0, cb: 0, rstars: 0, rcap: 0, ms: [] }); // rstars — потолок звёзд за загадки
 // чужое/битое из localStorage: берём только поля нужного типа, остальное — по умолчанию
 let day = (() => {
   const base = freshDay();
@@ -1457,7 +1457,9 @@ async function send(text, photo) {
   // [загадки] «загадай загадку» — из своего запаса, без запроса; без Claude ответ не засудить — поэтому после проверок доступа
   if (settings.kids && text && !photo && !kidNight() && !explainer.open && riddleWant(text, bank.at, star.key === bank.key && !star.given)) {
     if (askRiddle(text)) return;
-    note(riddleNote(dayStat('rstars') >= RIDDLE.dayStars, dayStat('rstars'))); // потолок или всё отгадано — загадает модель, без талона
+    const capped = dayStat('rstars') >= RIDDLE.dayStars;
+    note(riddleNote(capped, dayStat('rstars'), capped && dayStat('rcap') > 0)); // потолок или всё отгадано — загадает модель, без талона
+    if (capped) dayStat('rcap', 1);
   }
   starNow(reply); // перебил ответ с [star], пока тот договаривал, — звезда всё равно его
   if (reply && !reply.done) starDrop(reply);
@@ -1469,7 +1471,7 @@ async function send(text, photo) {
   const notes = contextNotes();
   r.canStar = Boolean(text || photo) && starGate(star, idea.sent, settings.kids); // «сфоткай рисунок» — фото без слов тоже ответ
   r.starKey = star.key;
-  if (bank.at && !(r.canStar && star.key === bank.key)) bank.at = 0; // разговор ушёл от загадки — «ещё» дальше не наше
+  if (bank.at) bank.at = r.canStar && star.key === bank.key ? Date.now() : 0; // ответ про загадку — окно «ещё» с этой минуты; ушёл от неё — «ещё» дальше не наше
   quizAnswer(r);
   const header = `[контекст, не зачитывай: ${r.canStar ? `${notes}; ${starNote(star)}` : notes}]\n`;
   // [затеи] заголовок со «ты сам предложил затею…» на следующих ходах вычищается — короткая строка о затее остаётся в
@@ -1625,7 +1627,7 @@ function askRiddle(text) {
   idea.next = performance.now() + IDEA.kidsGapMs; // своя затея следом не влезет
   bank.at = Date.now();
   bank.key = idea.asked.at; // ключ талона этой загадки (starGate: offered.key || offered.at)
-  say(`${rnd(RIDDLE_LEAD)} ${t}`, emo, { noNote: true, words: true });
+  say(`${pick(RIDDLE_LEAD)} ${t.replace(/^Загадка[:!]\s*(\S)/u, (_, c) => c.toUpperCase())}`, emo, { noNote: true, words: true });
   logChat('buddy', t);
   clearTimeout(bubbleTimer);
   bubbleTimer = setTimeout(hideBubble, 15000); // дать прочитать и подумать
@@ -1915,7 +1917,9 @@ function waitAnswer({ quiet = false, shrug = settings.kids ? IDEA_SHRUG : CB_SHR
     endWait();
     if (quiet) return; // ждал на свой вопрос из ответа — молча перестаёт
     if (document.hidden || !state.visible || state.seq || state.busy || voice.active || els.input.value.trim()) return;
-    showBubble(pick(shrug), { micro: true });
+    const sh = pick(shrug);
+    showBubble(sh, { micro: true });
+    if (shrug === RIDDLE_WAIT) voice.say(sh, { micro: true, words: true });
     scene.setEmotion(shrug === CB_SHRUG ? 'sad' : 'happy', 1.6); // ребёнку и на затею — без грустной рожицы
   }, ms || (quiet ? 12000 : 22000));
   // долгое дело — раз тихонько подбодрить (не сбивая ожидание)
