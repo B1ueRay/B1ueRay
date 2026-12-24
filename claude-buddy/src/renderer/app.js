@@ -1281,6 +1281,8 @@ function send(text, withScreen = false) {
   hintInput(''); // ответил (голосом, кликом, словами) — подсказка затеи больше не нужна
   const blocked = cfg.kidsMode && text ? kidsInput(text) : null;
   if (blocked) return kidsBlocked(text, blocked);
+  // «ещё!», пока он хвалит за отгадку: звезда за ту загадку — уже его, и «ещё» — про новую (повторный starNow ниже — пустой)
+  starNow(reply);
   if (cfg.kidsMode && text && !withScreen && STARS_ASK.test(text.trim())) {
     // «сколько у меня звёздочек?» — число знаем мы, модель бы его выдумала
     endWait();
@@ -1307,7 +1309,7 @@ function send(text, withScreen = false) {
     cbWait.idea = true;
     return;
   }
-  if (cfg.has_apiKey && cfg.kidsMode && text && !withScreen && !kidNight() && !explainer.open && riddleWant(text, bank.at, star.key === bank.key && !star.given)) {
+  if (cfg.has_apiKey && cfg.kidsMode && text && !withScreen && !kidNight() && !explainer.open && riddleWant(text, bank.at, Boolean(idea.asked?.bank) || (star.key === bank.key && !star.given))) {
     if (askRiddle(text)) return;
     const capped = dayStat('rstars') >= RIDDLE.dayStars;
     note(riddleNote(capped, dayStat('rstars'), capped && dayStat('rcap') > 0)); // потолок или всё отгадано — загадает модель, без талона
@@ -1382,6 +1384,11 @@ function askRiddle(text) {
   const left = RIDDLES.filter((x) => !star.won.has(x[0]));
   if (!left.length || dayStat('rstars') >= RIDDLE.dayStars) return false;
   state.pendingHide = false; // «ладно, прячусь [hide]» из перебитого ответа не должно унести колобка после загадки
+  if (state.hideQueued) {
+    // «спрячься» ждал конца трюка, а следом попросил загадку — последнее слово за загадкой
+    clearInterval(queuedTimer);
+    state.hideQueued = false;
+  }
   endWait();
   clearTimeout(streak.deadTimer);
   streak.n = 0;
@@ -1429,9 +1436,19 @@ function askRiddle(text) {
   else {
     const t0 = performance.now();
     const iv = setInterval(() => {
-      if ((state.visible && !state.seq) || performance.now() - t0 > 8000) {
+      // «Попался!» после подглядывания — договорить, потом загадка
+      if (state.visible && !state.seq && !voice.active) {
         clearInterval(iv);
         speak();
+      } else if (performance.now() - t0 > 15000) {
+        clearInterval(iv);
+        if (state.visible && !state.seq) speak();
+        else if (idea.asked?.bank && idea.asked.t === t) {
+          // так и не вылез — из темноты загадку не говорим: ждать ответа не на что
+          idea.asked = null;
+          bank.at = 0;
+          endWait();
+        }
       }
     }, 200);
   }

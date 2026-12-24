@@ -146,13 +146,18 @@ export const RIDDLE = { dayStars: 5, moreMs: 3 * 60000, waitMs: 60000 };
 // голая просьба: без темы («про динозавров»), без «сложную», не «отгадай мою» — такое решает модель
 export const RIDDLE_ASK = /^(?:(?:а|ну|ой|слушай|клод|клауд|колобок|давай|можно|можешь|хочу|я|пожалуйста|ещё|еще|теперь|тогда|мне|снова|опять|одну|новую|другую|ты)[\s,!]+){0,4}(?:загадай(?:-ка)?|загадывай|загадаешь|загадаете|загадать|скажи|давай|хочу|можно|го|ещё|еще|(?:по)?играем в|поиграть в|сыграем в)?(?:[\s,]+(?:мне|нам|ещё|еще|одну|новую|другую|пожалуйста))*[\s,]*(?:загадк[уи]|загадочку)(?:[\s,]+(?:мне|нам|ещё|еще|пожалуйста|плиз|клод|клауд|колобок))*[\s!?.…)]*$/iu;
 // «ещё!» — только 3 мин после загадки из банка (иначе это может быть «ещё мультик»)
-export const RIDDLE_MORE = /^(?:(?:а|ну|давай|можно|хочу|загадай|загадывай)[\s,]+){0,2}(?:ещё|еще|другую|следующую|новую)(?:[\s,]+(?:одну|разок|загадку|давай|пожалуйста))*[\s!?.)]*$/iu;
+export const RIDDLE_MORE = /^(?:(?:а|ну|да|ага|угу|конечно|давай|можно|хочу|загадай|загадывай)[\s,!]+){0,2}(?:ещё|еще|другую|следующую|новую)(?:[\s,]+(?:одну|разок|загадку|давай|пожалуйста))*[\s!?.)]*$/iu;
+// «я хочу загадать загадку» — загадывать хочет он сам: это решает модель
+const RIDDLE_MINE = /(?:^|[\s,!])(?:я\s+)?(?:хочу|можно|дай(?:те)?)\s+(?:я\s+|мне\s+)?(?:тебе\s+)?загадать/iu;
+// голое согласие на «загадать ещё?»
+const RIDDLE_YES = /^(?:да|ага|угу|конечно|давай|давайте|хочу|хорошо|ладно|можно|загадай|загадывай)(?:[\s,!]+(?:да|ага|давай|конечно|хочу|ещё|еще|загадай|загадывай|пожалуйста|клод|колобок))*[\s!?.)…]*$/iu;
 // open — загадка из запаса ещё не отгадана: голое «ещё» тогда скорее ответ на «попробуешь ещё?», а не «давай новую»
 export function riddleWant(text, bankAt, open = false, now = Date.now()) {
   const t = text.replace(/\p{Extended_Pictographic}|\uFE0F/gu, '').trim(); // «Загадай загадку 😊»
-  if (RIDDLE_ASK.test(t)) return true;
-  if (!(bankAt > 0 && now - bankAt < RIDDLE.moreMs) || !RIDDLE_MORE.test(t)) return false;
-  return !open || /другую|следующую|новую|загадк/i.test(t);
+  if (RIDDLE_ASK.test(t) && !RIDDLE_MINE.test(t)) return true;
+  if (!(bankAt > 0 && now - bankAt < RIDDLE.moreMs)) return false;
+  if (RIDDLE_MORE.test(t)) return !open || /другую|следующую|новую|загадк/i.test(t);
+  return !open && RIDDLE_YES.test(t); // отгадал, а он спросил «загадать ещё?» — «да!» значит новую
 }
 // «сколько у меня звёздочек?» — число знает приложение, модель бы его выдумала
 export const STARS_ASK = /^(?:(?:а|ну|слушай|клод|клауд|колобок)[\s,]+)?сколько\s+(?:у\s+меня\s+)?(?:звёзд|звезд)(?:очек|ов)?(?:\s+у\s+меня)?(?:\s+(?:уже|сейчас|теперь|набралось|накопилось))?(?:[\s,]+(?:клод|клауд|колобок))?[\s?!.…]*$/iu;
@@ -267,7 +272,7 @@ export const KID_SEASON = {
     ['Осенью дни становятся короче — и деревья это чувствуют: готовятся к зиме и сбрасывают листья.', 'sleepy'],
   ],
 };
-const SOUTH = /^(?:Australia|Antarctica)\/|^Pacific\/(?:Auckland|Chatham|Fiji|Tongatapu|Apia|Noumea|Efate)|^America\/(?:Argentina|Santiago|Sao_Paulo|Montevideo|Asuncion|La_Paz|Lima|Punta_Arenas)|^Africa\/(?:Johannesburg|Maputo|Harare|Lusaka|Windhoek|Gaborone|Maseru|Mbabane|Antananarivo)|^Indian\/(?:Mauritius|Reunion)/;
+const SOUTH = /^(?:Australia|Antarctica)\/|^Pacific\/(?:Auckland|Chatham|Fiji|Tongatapu|Apia|Noumea|Efate)|^America\/(?:Argentina|Buenos_Aires|Cordoba|Catamarca|Jujuy|Mendoza|Rosario|Santiago|Sao_Paulo|Montevideo|Asuncion|La_Paz|Lima|Punta_Arenas)|^Africa\/(?:Johannesburg|Maputo|Harare|Lusaka|Windhoek|Gaborone|Maseru|Mbabane|Antananarivo)|^Indian\/(?:Mauritius|Reunion)|^Atlantic\/Stanley/;
 export function seasonOf(month = new Date().getMonth(), tz = '') {
   try { tz ||= Intl.DateTimeFormat().resolvedOptions().timeZone || ''; } catch { /* без Intl — север */ }
   const m = SOUTH.test(tz) ? (month + 6) % 12 : month;

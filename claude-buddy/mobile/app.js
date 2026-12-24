@@ -1471,6 +1471,8 @@ async function send(text, photo) {
   if (!text && !photo) return;
   const blocked = settings.kids && text ? kidsInput(text) : null;
   if (blocked) return kidsBlocked(text, blocked);
+  // «ещё!», пока он хвалит за отгадку: звезда за ту загадку — уже его, и «ещё» — про новую (повторный starNow ниже — пустой)
+  starNow(reply);
   endWait();
   // «мёртвый» не отвечает лёжа: любое общее дело сбрасывает серию тычков
   clearTimeout(streak.deadTimer);
@@ -1510,7 +1512,7 @@ async function send(text, photo) {
     waitAnswer({ shrug: RIDDLE_WAIT, ms: RIDDLE.waitMs });
     return;
   }
-  if (settings.kids && text && !photo && !kidNight() && !explainer.open && riddleWant(text, bank.at, star.key === bank.key && !star.given)) {
+  if (settings.kids && text && !photo && !kidNight() && !explainer.open && riddleWant(text, bank.at, Boolean(idea.asked?.bank) || (star.key === bank.key && !star.given))) {
     if (askRiddle(text)) return;
     const capped = dayStat('rstars') >= RIDDLE.dayStars;
     note(riddleNote(capped, dayStat('rstars'), capped && dayStat('rcap') > 0)); // потолок или всё отгадано — загадает модель, без талона
