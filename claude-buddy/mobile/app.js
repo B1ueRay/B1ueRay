@@ -3,7 +3,7 @@
 // аккаунта пользователя (capability `sample`), фото с камеры и память в `db`.
 // Собирается в один HTML скриптом scripts/build-mobile.js.
 
-/* global BuddyScene, Voice, Sfx, IDEA, IDEA_SHRUG, IDEA_TASK, IDEA_NUDGE, KID_IDLE, KID_OPEN, KID_BACK, kidNight, kidNightPool, nextBreak, breakShown, ideaPool, starGate, starNote, starRefund, KID_POKES, KID_POKE3, RIDDLES, RIDDLE, RIDDLE_LEAD, RIDDLE_WAIT, riddleWant, riddleNote, bankNote, kidIdle, KIDS_PROMPT, KIDS_NOTICE, kidsPrompt, kidsInput, kidsMask, kidsShown, kidsSoften, kidsWhole, Explainer, EXPLAINER_NAME, EXPLAINER_DESC, EXPLAINER_SCHEMA, EXPLAINER_PROMPT, explainerSpec, cartoonResult */
+/* global BuddyScene, Voice, Sfx, IDEA, IDEA_SHRUG, IDEA_TASK, IDEA_NUDGE, KID_IDLE, KID_OPEN, KID_BACK, kidNight, kidNightPool, nextBreak, breakShown, ideaPool, starGate, starNote, starRefund, KID_POKES, KID_POKE3, RIDDLES, RIDDLE, RIDDLE_LEAD, RIDDLE_WAIT, riddleWant, riddleNote, bankNote, kidIdle, RIDDLE_AGAIN, KIDS_PROMPT, KIDS_NOTICE, kidsPrompt, kidsInput, kidsMask, kidsShown, kidsSoften, kidsWhole, Explainer, EXPLAINER_NAME, EXPLAINER_DESC, EXPLAINER_SCHEMA, EXPLAINER_PROMPT, explainerSpec, cartoonResult */
 const $ = (id) => document.getElementById(id);
 const els = {
   canvas: $('scene'), bubble: $('bubble'), bubbleText: $('bubbleText'), status: $('status'),
@@ -1455,6 +1455,19 @@ async function send(text, photo) {
     return;
   }
   // [загадки] «загадай загадку» — из своего запаса, без запроса; без Claude ответ не засудить — поэтому после проверок доступа
+  // «повтори» — загадку из запаса скажем ещё раз сами: облачко с ней давно погасло, а попытка не тратится
+  // загадка из запаса ещё не отгадана: до первого ответа она в idea.asked, после — в талоне (star)
+  const bankT = idea.asked?.bank ? idea.asked.t : star.bank && !star.given && star.key === bank.key ? star.t : '';
+  if (settings.kids && text && !photo && bankT && RIDDLE_AGAIN.test(text.trim())) {
+    endWait();
+    touch();
+    logChat('you', text);
+    say(`Повторяю! ${bankT.replace(/^Загадка[:!]\s*(\S)/u, (_, c) => c.toUpperCase())}`, 'happy', { noNote: true, words: true });
+    clearTimeout(bubbleTimer);
+    bubbleTimer = setTimeout(hideBubble, 15000);
+    waitAnswer({ shrug: RIDDLE_WAIT, ms: RIDDLE.waitMs });
+    return;
+  }
   if (settings.kids && text && !photo && !kidNight() && !explainer.open && riddleWant(text, bank.at, star.key === bank.key && !star.given)) {
     if (askRiddle(text)) return;
     const capped = dayStat('rstars') >= RIDDLE.dayStars;
@@ -1627,7 +1640,15 @@ function askRiddle(text) {
   idea.next = performance.now() + IDEA.kidsGapMs; // своя затея следом не влезет
   bank.at = Date.now();
   bank.key = idea.asked.at; // ключ талона этой загадки (starGate: offered.key || offered.at)
-  say(`${pick(RIDDLE_LEAD)} ${t.replace(/^Загадка[:!]\s*(\S)/u, (_, c) => c.toUpperCase())}`, emo, { noNote: true, words: true });
+  const lead = pick(RIDDLE_LEAD);
+  const body = t.replace(/^Загадка[:!]\s*(\S)/u, (_, c) => c.toUpperCase());
+  say(`${lead} ${body}`, emo, { noNote: true, words: true });
+  if (unlocked) {
+    // голосом — двумя фразами: зачин весело, загадка своей интонацией (до первого касания say() голос глушит — не обходим)
+    voice.stop();
+    voice.enqueue({ text: lead, emotion: 'happy', words: true });
+    voice.enqueue({ text: body, emotion: emo, words: true });
+  }
   logChat('buddy', t);
   clearTimeout(bubbleTimer);
   bubbleTimer = setTimeout(hideBubble, 15000); // дать прочитать и подумать

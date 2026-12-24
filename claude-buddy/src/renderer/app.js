@@ -3,7 +3,7 @@ import { BuddyScene } from './scene.js';
 import { Voice, Mic } from './voice.js';
 import { Sfx } from './sfx.js';
 import { KIDS_NOTICE, kidsInput, kidsMask, kidsShown, kidsSoften, kidsWhole } from './kids.mjs';
-import { IDEA, IDEA_SHRUG, IDEA_TASK, IDEA_NUDGE, KID_IDLE, KID_OPEN, KID_BACK, kidNight, kidNightPool, nextBreak, breakShown, ideaPool, starGate, starNote, starRefund, KID_POKES, KID_POKE3, RIDDLES, RIDDLE, RIDDLE_LEAD, RIDDLE_WAIT, riddleWant, riddleNote, bankNote, kidIdle } from './ideas.mjs';
+import { IDEA, IDEA_SHRUG, IDEA_TASK, IDEA_NUDGE, KID_IDLE, KID_OPEN, KID_BACK, kidNight, kidNightPool, nextBreak, breakShown, ideaPool, starGate, starNote, starRefund, KID_POKES, KID_POKE3, RIDDLES, RIDDLE, RIDDLE_LEAD, RIDDLE_WAIT, riddleWant, riddleNote, bankNote, kidIdle, RIDDLE_AGAIN } from './ideas.mjs';
 import { moodOf } from './mood.mjs';
 import { Explainer } from './explainer.js';
 
@@ -1257,6 +1257,21 @@ function send(text, withScreen = false) {
   hintInput(''); // ответил (голосом, кликом, словами) — подсказка затеи больше не нужна
   const blocked = cfg.kidsMode && text ? kidsInput(text) : null;
   if (blocked) return kidsBlocked(text, blocked);
+  // «повтори» — загадку из запаса скажем ещё раз сами: облачко с ней давно погасло, а попытка не тратится
+  // загадка из запаса ещё не отгадана: до первого ответа она в idea.asked, после — в талоне (star)
+  const bankT = idea.asked?.bank ? idea.asked.t : star.bank && !star.given && star.key === bank.key ? star.t : '';
+  if (cfg.kidsMode && text && !withScreen && bankT && RIDDLE_AGAIN.test(text.trim())) {
+    endWait();
+    touch();
+    els.input.value = '';
+    logChat('you', text);
+    say(`Повторяю! ${bankT.replace(/^Загадка[:!]\s*(\S)/u, (_, c) => c.toUpperCase())}`, 'happy', { noNote: true, words: true });
+    clearTimeout(bubbleTimer);
+    bubbleTimer = setTimeout(hideBubble, 30000);
+    waitAnswer({ shrug: RIDDLE_WAIT, ms: RIDDLE.waitMs });
+    cbWait.idea = true;
+    return;
+  }
   if (cfg.has_apiKey && cfg.kidsMode && text && !withScreen && !kidNight() && !explainer.open && riddleWant(text, bank.at, star.key === bank.key && !star.given)) {
     if (askRiddle(text)) return;
     const capped = dayStat('rstars') >= RIDDLE.dayStars;
@@ -1362,10 +1377,16 @@ function askRiddle(text) {
   bank.key = idea.asked.at; // ключ талона этой загадки (starGate: offered.key || offered.at)
   // спрятан, спускается или его поймали на подглядывании — загадку скажем, когда долетит: appear() стёр бы облачко,
   // а «О, заметил!» перебил бы её
-  const line = `${pick(RIDDLE_LEAD)} ${t.replace(/^Загадка[:!]\s*(\S)/u, (_, c) => c.toUpperCase())}`;
+  const lead = pick(RIDDLE_LEAD);
+  const body = t.replace(/^Загадка[:!]\s*(\S)/u, (_, c) => c.toUpperCase());
+  const line = `${lead} ${body}`;
   const speak = () => {
     if (!(idea.asked?.bank && idea.asked.t === t)) return;
     say(line, emo, { noNote: true, words: true });
+    // голосом — двумя фразами: зачин весело, загадка своей интонацией (одной фразой «Ура, загадки!» звучало задумчиво)
+    voice.stop();
+    voice.enqueue({ text: lead, emotion: 'happy', words: true });
+    voice.enqueue({ text: body, emotion: emo, words: true });
     clearTimeout(bubbleTimer);
     bubbleTimer = setTimeout(hideBubble, 30000); // загадку видно, пока думает
   };
