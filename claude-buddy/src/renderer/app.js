@@ -3,7 +3,7 @@ import { BuddyScene } from './scene.js';
 import { Voice, Mic } from './voice.js';
 import { Sfx } from './sfx.js';
 import { KIDS_NOTICE, kidsInput, kidsMask, kidsShown, kidsSoften, kidsWhole } from './kids.mjs';
-import { IDEA, IDEA_SHRUG, IDEA_TASK, IDEA_NUDGE, KID_IDLE, KID_OPEN, KID_BACK, kidNight, kidNightPool, nextBreak, breakShown, ideaPool, starGate, starNote, starRefund, KID_POKES, KID_POKE3, RIDDLES, RIDDLE, RIDDLE_LEAD, RIDDLE_WAIT, riddleWant, riddleNote, bankNote, kidIdle, RIDDLE_AGAIN } from './ideas.mjs';
+import { IDEA, IDEA_SHRUG, IDEA_TASK, IDEA_NUDGE, KID_IDLE, KID_OPEN, KID_BACK, kidNight, kidNightPool, nextBreak, breakShown, ideaPool, starGate, starNote, starRefund, KID_POKES, KID_POKE3, RIDDLES, RIDDLE, RIDDLE_LEAD, RIDDLE_WAIT, riddleWant, riddleNote, bankNote, kidIdle, RIDDLE_AGAIN, STARS_ASK, starsLine } from './ideas.mjs';
 import { moodOf } from './mood.mjs';
 import { Explainer } from './explainer.js';
 
@@ -1154,6 +1154,12 @@ const FREE_WILL = {
     'Полетаю, пока ты думаешь. Думай подольше!',
     'Внимание, низко летящий колобок!',
     'Пристегнулся? Летим до облака и обратно!',
+    'Проверка связи с облаками! Облака, приём!',
+    'Джетпак заправлен вареньем. Шучу. Наверное.',
+    'Лечу низко, шучу высоко!',
+    'Круг почёта! Аплодисменты можно.',
+    'Кто первый до облака? А, я один. Тогда я!',
+    'Небольшой облёт острова. Всё спокойно, гриб на месте.',
   ]],
   dance: ['happy', [
     'Ла-ла-ла, никто не смотрит — танцую!',
@@ -1165,6 +1171,12 @@ const FREE_WILL = {
     'Раз-два-три, раз-два-три… Вальс колобков!',
     'Ритм есть, ног нет — справляюсь!',
     'Если не станцую сейчас — лопну от бодрости.',
+    'Танец маленького колобка. Премьера!',
+    'Новое движение: «колобок-волна». Сам придумал.',
+    'Музыки нет, но я её слышу. Это талант.',
+    'Гриб — лучшая сцена в мире. Мягкая и в горошек.',
+    'Два шага влево, два вправо — и я уже чемпион.',
+    'Долго сидишь — потанцуй. Это закон колобков.',
   ]],
   backflip: ['smug', [
     'Смотри, что умею!',
@@ -1176,6 +1188,12 @@ const FREE_WILL = {
     'Оценка жюри? Только честно. Десять, я знаю.',
     'Спорим, ты так не можешь? Ну, на стуле — точно.',
     'Сальто! Потому что могу, ёпт.',
+    'Сальто с прогибом! Ну, с каким смог.',
+    'Тройное сальто! Ладно, одинарное. Но очень уверенное.',
+    'Крутанулся — и мир на секунду вверх ногами. Красота!',
+    'Приземлился точно на гриб. Гриб, спасибо, что не уехал.',
+    'Хоп! Корона на месте? На месте.',
+    'Внимание, трюк! Я круглый, мне можно.',
   ]],
   stretch: ['sleepy', [
     'Ааах… засиделся я тут.',
@@ -1186,6 +1204,12 @@ const FREE_WILL = {
     'Минутка потягушек. Присоединяйся!',
     'Хрусть. Это не я, это гриб.',
     'Тянемся, тянемся… Ты тоже, кстати, можешь.',
+    'Потягушки до самой короны.',
+    'Тянусь, как кот на солнышке. Только круглее.',
+    'Длинный-длинный зевок… ааах. Извини, это заразно.',
+    'Размялся — и снова как новенький.',
+    'Минутку, распрямляюсь. Был колобок — станет… тоже колобок.',
+    'Потянулся к облаку — облако потянулось ко мне. Ничья.',
   ]],
 };
 // своё для времени суток — добавляется к общим репликам трюка
@@ -1257,6 +1281,17 @@ function send(text, withScreen = false) {
   hintInput(''); // ответил (голосом, кликом, словами) — подсказка затеи больше не нужна
   const blocked = cfg.kidsMode && text ? kidsInput(text) : null;
   if (blocked) return kidsBlocked(text, blocked);
+  if (cfg.kidsMode && text && !withScreen && STARS_ASK.test(text.trim())) {
+    // «сколько у меня звёздочек?» — число знаем мы, модель бы его выдумала
+    endWait();
+    touch();
+    els.input.value = '';
+    logChat('you', text);
+    const [l, e] = starsLine(Number(localStorage.getItem('buddy.stars')) || 0);
+    say(l, e, { noNote: true, words: true });
+    if (piggyN > 0) showPiggy(true);
+    return;
+  }
   // «повтори» — загадку из запаса скажем ещё раз сами: облачко с ней давно погасло, а попытка не тратится
   // загадка из запаса ещё не отгадана: до первого ответа она в idea.asked, после — в талоне (star)
   const bankT = idea.asked?.bank ? idea.asked.t : star.bank && !star.given && star.key === bank.key ? star.t : '';
@@ -1899,6 +1934,12 @@ const IDLE_LINES = [
   ['Кристалл светится — значит, всё хорошо. Наверное. Инструкцию я не читал.', 'smug'],
   ['Хочешь анекдот? Нет? Правильно, я его ещё не придумал.', 'laugh'],
   ['Ты моргаешь вообще? Моргни. Глаза не казённые.', 'love'],
+  ['Совет дня: сохраняй файлы. Совет дня номер два: я серьёзно, сохраняй.', 'wink'],
+  ['Расклад такой: ты печатаешь, я сижу. Идеальное разделение труда.', 'smug'],
+  ['Если станет скучно — я умею летать. Это не намёк. Хотя намёк.', 'wink'],
+  ['Кружка на моём острове всегда полная. Магия или лень — не знаю.', 'thinking'],
+  ['Тихо так. Слышно, как гриб растёт. Шучу, он уже вырос.', 'happy'],
+  ['Давай глубокий вдох. Я тоже сделаю. Мне, правда, нечем, но за компанию.', 'love'],
 ];
 const DAY_LINES = {
   night: [

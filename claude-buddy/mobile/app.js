@@ -3,7 +3,7 @@
 // аккаунта пользователя (capability `sample`), фото с камеры и память в `db`.
 // Собирается в один HTML скриптом scripts/build-mobile.js.
 
-/* global BuddyScene, Voice, Sfx, IDEA, IDEA_SHRUG, IDEA_TASK, IDEA_NUDGE, KID_IDLE, KID_OPEN, KID_BACK, kidNight, kidNightPool, nextBreak, breakShown, ideaPool, starGate, starNote, starRefund, KID_POKES, KID_POKE3, RIDDLES, RIDDLE, RIDDLE_LEAD, RIDDLE_WAIT, riddleWant, riddleNote, bankNote, kidIdle, RIDDLE_AGAIN, KIDS_PROMPT, KIDS_NOTICE, kidsPrompt, kidsInput, kidsMask, kidsShown, kidsSoften, kidsWhole, Explainer, EXPLAINER_NAME, EXPLAINER_DESC, EXPLAINER_SCHEMA, EXPLAINER_PROMPT, explainerSpec, cartoonResult */
+/* global BuddyScene, Voice, Sfx, IDEA, IDEA_SHRUG, IDEA_TASK, IDEA_NUDGE, KID_IDLE, KID_OPEN, KID_BACK, kidNight, kidNightPool, nextBreak, breakShown, ideaPool, starGate, starNote, starRefund, KID_POKES, KID_POKE3, RIDDLES, RIDDLE, RIDDLE_LEAD, RIDDLE_WAIT, riddleWant, riddleNote, bankNote, kidIdle, RIDDLE_AGAIN, STARS_ASK, starsLine, KIDS_PROMPT, KIDS_NOTICE, kidsPrompt, kidsInput, kidsMask, kidsShown, kidsSoften, kidsWhole, Explainer, EXPLAINER_NAME, EXPLAINER_DESC, EXPLAINER_SCHEMA, EXPLAINER_PROMPT, explainerSpec, cartoonResult */
 const $ = (id) => document.getElementById(id);
 const els = {
   canvas: $('scene'), bubble: $('bubble'), bubbleText: $('bubbleText'), status: $('status'),
@@ -504,6 +504,10 @@ const GREETINGS = [
   ['О, экран зажёгся! Привет, кожаный.', 'happy'],
   ['Опа, меня достали из кармана. Темно там было, ёпт.', 'smug'],
   ['Привет! Я тут грибом любовался. Он, кстати, не против компании.', 'love'],
+  ['Привет! Я тут от скуки пересчитал все пиксели. Их много.', 'smug'],
+  ['О, свет! Значит, это ты. Привет!', 'happy'],
+  ['Ку! Я на связи и, что важнее, на грибе.', 'wink'],
+  ['Привет-привет! Спрашивай, фоткай, тыкай — я готов ко всему. Почти.', 'love'],
 ];
 function greet() {
   say(...welcomeLine(coldGap, true));
@@ -607,6 +611,12 @@ const FREE_WILL = {
     'Полетаю, пока ты думаешь. Думай подольше!',
     'Внимание, низко летящий колобок!',
     'Пристегнулся? Летим до облака и обратно!',
+    'Проверка связи с облаками! Облака, приём!',
+    'Джетпак заправлен вареньем. Шучу. Наверное.',
+    'Лечу низко, шучу высоко!',
+    'Круг почёта! Аплодисменты можно.',
+    'Кто первый до облака? А, я один. Тогда я!',
+    'Небольшой облёт острова. Всё спокойно, гриб на месте.',
   ]],
   dance: ['happy', [
     'Ла-ла-ла, никто не смотрит — танцую!',
@@ -618,6 +628,12 @@ const FREE_WILL = {
     'Ритм есть, ног нет — справляюсь!',
     'Если не станцую сейчас — лопну от бодрости.',
     'Включи музыку, а? Ладно, сам себе напою.',
+    'Танец маленького колобка. Премьера!',
+    'Новое движение: «колобок-волна». Сам придумал.',
+    'Музыки нет, но я её слышу. Это талант.',
+    'Гриб — лучшая сцена в мире. Мягкая и в горошек.',
+    'Два шага влево, два вправо — и я уже чемпион.',
+    'Долго сидишь — потанцуй. Это закон колобков.',
   ]],
   backflip: ['smug', [
     'Смотри, что умею!',
@@ -629,6 +645,12 @@ const FREE_WILL = {
     'Оценка жюри? Только честно. Десять, я знаю.',
     'Спорим, ты так не можешь? Ну, в метро — точно.',
     'Сальто! Потому что могу, ёпт.',
+    'Сальто с прогибом! Ну, с каким смог.',
+    'Тройное сальто! Ладно, одинарное. Но очень уверенное.',
+    'Крутанулся — и мир на секунду вверх ногами. Красота!',
+    'Приземлился точно на гриб. Гриб, спасибо, что не уехал.',
+    'Хоп! Корона на месте? На месте.',
+    'Внимание, трюк! Я круглый, мне можно.',
   ]],
   stretch: ['sleepy', [
     'Ааах… засиделся я тут.',
@@ -639,6 +661,12 @@ const FREE_WILL = {
     'Минутка потягушек. Присоединяйся!',
     'Хрусть. Это не я, это гриб.',
     'Тянемся, тянемся… Шею тоже разомни, ты в телефон сгорбился.',
+    'Потягушки до самой короны.',
+    'Тянусь, как кот на солнышке. Только круглее.',
+    'Длинный-длинный зевок… ааах. Извини, это заразно.',
+    'Размялся — и снова как новенький.',
+    'Минутку, распрямляюсь. Был колобок — станет… тоже колобок.',
+    'Потянулся к облаку — облако потянулось ко мне. Ничья.',
   ]],
 };
 // своё для времени суток — добавляется к общим репликам трюка
@@ -782,6 +810,10 @@ const BACK_MID = [
   ['Вернулся! А я уж думал, ты меня на калькулятор променял.', 'love'],
   ['О! Я без тебя задремал. В кармане тепло, знаешь ли.', 'sleepy'],
   ['Ну наконец-то. Я уже с деревом разговаривать начал. Оно молчит, зараза.', 'smug'],
+  ['О, снова ты! Я как раз придумал, что тебе сказать. И забыл.', 'embarrassed'],
+  ['Вернулся! Гриб тоже рад, просто виду не подаёт.', 'love'],
+  ['А я тут учился стоять на одной ноге. Ног у меня нет, так что это подвиг.', 'smug'],
+  ['А вот и ты! Я тут репетировал удивлённое лицо. Получилось?', 'surprised'],
 ];
 // [15] долго не было — со слотом {gap}: «3 часа», «2 дня»
 const BACK_LONG = [
@@ -1452,6 +1484,16 @@ async function send(text, photo) {
   }
   if (!sample) {
     say('Поговорить не получится: в этом просмотре нет доступа к Claude. Открой меня в claude.ai.', 'sad');
+    return;
+  }
+  if (settings.kids && text && !photo && STARS_ASK.test(text.trim())) {
+    // «сколько у меня звёздочек?» — число знаем мы, модель бы его выдумала
+    endWait();
+    touch();
+    logChat('you', text);
+    const [l, e] = starsLine(Number(localStorage.getItem('buddy.stars')) || 0);
+    say(l, e, { noNote: true, words: true });
+    showPiggy(true);
     return;
   }
   // [загадки] «загадай загадку» — из своего запаса, без запроса; без Claude ответ не засудить — поэтому после проверок доступа

@@ -505,7 +505,7 @@ body.dragging * {
 .log .msg.buddy { align-self: flex-start; background: rgba(217, 119, 87, 0.42); border-bottom-left-radius: 4px; }
 .log-btn[hidden], .chat.on ~ .log-btn { display: none; }
 /* копилка ⭐ N — третья «таблетка» в ряду «бла · чат»: не .ui и pointer-events: none — клики проходят насквозь */
-.piggy-d { left: 102px; pointer-events: none; display: inline-flex; align-items: center; gap: 4px; font-variant-numeric: tabular-nums;
+.piggy-d { left: 102px; opacity: .85; pointer-events: none; display: inline-flex; align-items: center; gap: 4px; font-variant-numeric: tabular-nums;
   backdrop-filter: none; -webkit-backdrop-filter: none; contain: layout paint; }
 .piggy-d[hidden], .chat.on ~ .piggy-d { display: none; }
 .piggy-d.bump { animation: piggyBumpD .6s cubic-bezier(.3,1.6,.5,1); }
