@@ -3,7 +3,7 @@
 // аккаунта пользователя (capability `sample`), фото с камеры и память в `db`.
 // Собирается в один HTML скриптом scripts/build-mobile.js.
 
-/* global BuddyScene, Voice, Sfx, IDEA, IDEA_SHRUG, IDEA_TASK, IDEA_NUDGE, KID_IDLE, KID_OPEN, KID_BACK, kidNight, kidNightPool, nextBreak, breakShown, ideaPool, starGate, starNote, starRefund, KID_POKES, KID_POKE3, RIDDLES, RIDDLE, RIDDLE_LEAD, RIDDLE_WAIT, riddleWant, riddleNote, bankNote, kidIdle, RIDDLE_AGAIN, riddleAgain, STARS_ASK, starsLine, holidayLines, KIDS_PROMPT, KIDS_NOTICE, kidsPrompt, kidsInput, kidsMask, kidsShown, kidsSoften, kidsWhole, Explainer, EXPLAINER_NAME, EXPLAINER_DESC, EXPLAINER_SCHEMA, EXPLAINER_PROMPT, explainerSpec, cartoonResult */
+/* global BuddyScene, Voice, Sfx, IDEA, IDEA_SHRUG, IDEA_TASK, IDEA_NUDGE, KID_IDLE, KID_OPEN, KID_BACK, kidNight, kidNightPool, nextBreak, breakShown, ideaPool, starGate, starNote, starRefund, KID_POKES, KID_POKE3, RIDDLES, RIDDLE, RIDDLE_LEAD, RIDDLE_WAIT, riddleWant, riddleNote, bankNote, kidIdle, nightKind, RIDDLE_AGAIN, riddleAgain, STARS_ASK, starsLine, holidayLines, KIDS_PROMPT, KIDS_NOTICE, kidsPrompt, kidsInput, kidsMask, kidsShown, kidsSoften, kidsWhole, Explainer, EXPLAINER_NAME, EXPLAINER_DESC, EXPLAINER_SCHEMA, EXPLAINER_PROMPT, explainerSpec, cartoonResult */
 const $ = (id) => document.getElementById(id);
 const els = {
   canvas: $('scene'), bubble: $('bubble'), bubbleText: $('bubbleText'), status: $('status'),
@@ -1496,7 +1496,7 @@ async function send(text, photo) {
     touch();
     hushReply();
     logChat('you', text);
-    const [l, e] = starsLine(Number(localStorage.getItem('buddy.stars')) || 0, kidNight());
+    const [l, e] = starsLine(Number(localStorage.getItem('buddy.stars')) || 0, nightKind());
     say(l, e, { noNote: true, words: true });
     showPiggy(true);
     return;
@@ -1510,6 +1510,7 @@ async function send(text, photo) {
     touch();
     hushReply();
     bank.at = Date.now(); // окно «ещё/повтори» — с этой минуты
+    bank.turns = 0;
     if (star.key === bank.key) star.last = Date.now(); // и талон не истечёт, пока он думает заново
     logChat('you', text);
     say(`Повторяю! ${bankT.replace(/^Загадка[:!]\s*(\S)/u, (_, c) => c.toUpperCase())}`, 'happy', { noNote: true, words: true });
@@ -1534,6 +1535,7 @@ async function send(text, photo) {
   const notes = contextNotes();
   r.canStar = Boolean(text || photo) && starGate(star, idea.sent, settings.kids); // «сфоткай рисунок» — фото без слов тоже ответ
   r.starKey = star.key;
+  bank.turns += 1;
   if (bank.at) bank.at = r.canStar && star.key === bank.key ? Date.now() : 0; // ответ про загадку — окно «ещё» с этой минуты; ушёл от неё — «ещё» дальше не наше
   quizAnswer(r);
   const header = `[контекст, не зачитывай: ${r.canStar ? `${notes}; ${starNote(star)}` : notes}]\n`;
@@ -1663,7 +1665,8 @@ function kidsBlocked(text, b) {
 
 // [загадки] «загадай загадку» — из своего запаса: без запроса и без ожидания. Дальше — как затея-загадка:
 // ответ уйдёт модели с талоном, она и рассудит «верно → [star] / неверно → подсказка»
-const bank = { at: 0, key: 0 }; // когда последний раз загадал из запаса — для «ещё!»
+// at — окно «ещё!» (обновляется на ответах про загадку); asked — когда загадал (30 мин без затей-загадок); turns — реплик с её произнесения
+const bank = { at: 0, key: 0, asked: 0, turns: 0 };
 // местный ответ (не модель) поверх идущего ответа: его голос, стрим и облачко — гасим, как askRiddle
 function hushReply() {
   if (reply && !reply.done) {
@@ -1702,6 +1705,8 @@ function askRiddle(text) {
   idea.offered = true;
   idea.next = performance.now() + IDEA.kidsGapMs; // своя затея следом не влезет
   bank.at = Date.now();
+  bank.asked = bank.at;
+  bank.turns = 0;
   bank.key = idea.asked.at; // ключ талона этой загадки (starGate: offered.key || offered.at)
   const lead = pick(RIDDLE_LEAD);
   const body = t.replace(/^Загадка[:!]\s*(\S)/u, (_, c) => c.toUpperCase());
@@ -2144,7 +2149,7 @@ function offerIdea(now, forced = null) {
   if (forced ? explainer.cartoon?.playing || explainer.rec || (explainer.open && explainer.video?.pending) : explainer.open) return false;
   const pool = ideaPool({ kids: settings.kids, hour: new Date().getHours(), photo: canImages });
   let it = forced && pool ? forced : pool?.length ? pick(pool) : null;
-  if (!forced && it?.[3]?.star && (star.won.has(it[0]) || dayStat('rstars') >= RIDDLE.dayStars || Date.now() - bank.at < 30 * 60000)) it = pick(pool.filter((x) => !x[3]?.star)) || it; // уже отгадывал, потолок или только что загадывал по просьбе (не викторина) — лучше другую затею (раз попробуем)
+  if (!forced && it?.[3]?.star && (star.won.has(it[0]) || dayStat('rstars') >= RIDDLE.dayStars || Date.now() - bank.asked < 30 * 60000)) it = pick(pool.filter((x) => !x[3]?.star)) || it; // уже отгадывал, потолок или только что загадывал по просьбе (не викторина) — лучше другую затею (раз попробуем)
   if (!it) return false;
   if (forced && explainer.open) explainer.close();
   const [t, emo, hint] = it;

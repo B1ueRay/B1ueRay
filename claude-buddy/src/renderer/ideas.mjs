@@ -172,19 +172,24 @@ export const STARS_ASK = /^(?:(?:а|ну|слушай|клод|клауд|кол
 export const starsLine = (n, night = false) =>
   n > 0
     ? [`Звёздочек у тебя: ${n}! Они копятся в уголке — посмотри.`, 'happy']
-    : night
+    : night === 'dawn'
+      ? ['Пока ни одной. Вот проснёмся как следует — поиграем в загадки и заработаем!', 'wink'] // 5–7: загадки с 7 утра
+      : night
       ? ['Пока ни одной. Завтра днём поиграем в загадки — заработаем!', 'wink'] // ночью запас загадок спит
       : ['Пока ни одной. Скажи «загадай загадку» — заработаем!', 'wink'];
 // «повтори» / «я забыл» — загадку из запаса повторяем сами: не попытка, без модели
-export const RIDDLE_AGAIN = /^(?:(?:а|ну|ой|клод|колобок)[\s,]+)?(?:повтори(?:-ка)?(?:\s+(?:загадку|ещё раз|еще раз|пожалуйста))*|ещё раз|еще раз|какая загадка|какая была загадка|не расслышал[аи]?|я забыл[аи]?(?:\s+загадку)?)[\s!?.,…]*(?:пожалуйста)?[\s!?.…]*$/iu;
+export const RIDDLE_AGAIN = /^(?:(?:а|ну|ой|клод|колобок|можно|скажи|пожалуйста)[\s,]+){0,3}(?:повтори(?:-ка)?(?:\s+загадку)?|ещё раз|еще раз|какая (?:была )?загадка|(?:я\s+)?не (?:рас|у)?слышал[аи]?|(?:я\s+)?забыл[аи]?(?:\s+загадку)?)(?:[\s,!?.…]+(?:повтори(?:-ка)?(?:\s+загадку)?|ещё раз|еще раз|какая (?:была )?загадка|(?:я\s+)?не (?:рас|у)?слышал[аи]?|(?:я\s+)?забыл[аи]?(?:\s+загадку)?))*(?:[\s,]+пожалуйста)?[\s!?.…]*$/iu; // «я забыл, повтори», «а можно ещё раз?»
 // какую загадку повторить на «повтори» (или '' — пусть решает модель). «Не понял» — про последний ответ, не сюда.
 // asked — idea.asked: загадка из запаса ещё без ответа — её; поверх уже другая затея — не наше.
 // После ответов — пока талон открыт и разговор о ней: bank.at обновляется на каждом ответе про загадку
 export function riddleAgain(text, asked, star, bank, now = Date.now()) {
   if (!RIDDLE_AGAIN.test(text.trim())) return '';
   if (asked) return asked.bank ? asked.t : '';
-  const open = star.bank && !star.given && star.key === bank.key && bank.at > 0 && now - bank.at < RIDDLE.moreMs;
-  return open ? star.t : '';
+  // талон ещё живой (как в starGate: попытки и 15 мин) — иначе звали бы отгадывать без звезды
+  const open = star.bank && !star.given && star.key === bank.key && bank.at > 0 && now - bank.at < RIDDLE.moreMs &&
+    star.tries < STAR.tries && now - star.since < STAR.quizMaxMs;
+  // голое «повтори» — только сразу после загадки (≤ 1 реплика с её произнесения): дальше это может быть про другое
+  return open && ((bank.turns || 0) <= 1 || /загадк/i.test(text)) ? star.t : '';
 }
 export const RIDDLE_LEAD = ['Держи!', 'Ура, загадки — моё любимое!', 'Слушай внимательно!', 'Есть одна!', 'Хе-хе, эта хитрая!', 'Вот, вспомнил!', 'Загадываю!', 'О, у меня как раз есть!', 'А вот такая!', 'Угадаешь эту?', 'Ага, слушай!', 'Внимание, загадка!'];
 // не ответил за минуту — не «ладно, потом»: он сам просил
@@ -291,7 +296,7 @@ export const KID_SEASON = {
     ['Осенью дни становятся короче — и деревья это чувствуют: готовятся к зиме и сбрасывают листья.', 'sleepy'],
   ],
 };
-const SOUTH = /^(?:Australia|Antarctica)\/|^Pacific\/(?:Easter|Norfolk|Pitcairn|Auckland|Chatham|Fiji|Tongatapu|Apia|Noumea|Efate)|^America\/(?:Argentina|Buenos_Aires|Cordoba|Catamarca|Jujuy|Mendoza|Rosario|Santiago|Coyhaique|Sao_Paulo|Montevideo|Asuncion|La_Paz|Lima|Punta_Arenas)|^Africa\/(?:Johannesburg|Maputo|Harare|Lusaka|Windhoek|Gaborone|Maseru|Mbabane|Antananarivo)|^Indian\/(?:Mauritius|Reunion)|^Atlantic\/(?:Stanley|South_Georgia)|^Indian\/Kerguelen/;
+const SOUTH = /^(?:Australia|Antarctica)\/|^Pacific\/(?:Easter|Norfolk|Pitcairn|Rarotonga|Tahiti|Gambier|Niue|Auckland|Chatham|Fiji|Tongatapu|Apia|Noumea|Efate)|^America\/(?:Argentina|Buenos_Aires|Cordoba|Catamarca|Jujuy|Mendoza|Rosario|Santiago|Coyhaique|Campo_Grande|Cuiaba|Sao_Paulo|Montevideo|Asuncion|La_Paz|Lima|Punta_Arenas)|^Africa\/(?:Johannesburg|Maputo|Harare|Lusaka|Windhoek|Gaborone|Maseru|Mbabane|Blantyre)|^Indian\/(?:Mauritius|Reunion|Antananarivo)|^Atlantic\/(?:Stanley|South_Georgia|St_Helena)|^Indian\/Kerguelen/;
 export function seasonOf(month = new Date().getMonth(), tz = '') {
   try { tz ||= Intl.DateTimeFormat().resolvedOptions().timeZone || ''; } catch { /* без Intl — север */ }
   const m = SOUTH.test(tz) ? (month + 6) % 12 : month;
@@ -359,6 +364,8 @@ export const KID_BACK = [
 ];
 // поздно вечером и ночью детям — не «чем займёмся?», а старые ночные «пора спать»
 export const kidNight = (h = new Date().getHours()) => h < 7 || h >= 22;
+// для копилки: 5–7 — «скоро утро», остальная ночь — «завтра»
+export const nightKind = (h = new Date().getHours()) => (!kidNight(h) ? false : h >= 5 && h < 7 ? 'dawn' : 'late');
 // чем встретить ребёнка ночью (22–5) и ранним утром (5–7): без кофе, сериалов и «чем займёмся?»
 const KID_LATE = [
   ['Ты чего не спишь? Ночью надо спать — завтра поболтаем.', 'sleepy'],
