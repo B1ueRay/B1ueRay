@@ -3,7 +3,7 @@
 // аккаунта пользователя (capability `sample`), фото с камеры и память в `db`.
 // Собирается в один HTML скриптом scripts/build-mobile.js.
 
-/* global BuddyScene, Voice, Sfx, IDEA, IDEA_SHRUG, IDEA_TASK, IDEA_NUDGE, KID_IDLE, KID_OPEN, KID_BACK, kidNight, kidNightPool, nextBreak, breakShown, ideaPool, starGate, starNote, starRefund, KID_POKES, KID_POKE3, RIDDLES, RIDDLE, RIDDLE_LEAD, RIDDLE_WAIT, riddleWant, riddleNote, bankNote, kidIdle, RIDDLE_AGAIN, STARS_ASK, starsLine, KIDS_PROMPT, KIDS_NOTICE, kidsPrompt, kidsInput, kidsMask, kidsShown, kidsSoften, kidsWhole, Explainer, EXPLAINER_NAME, EXPLAINER_DESC, EXPLAINER_SCHEMA, EXPLAINER_PROMPT, explainerSpec, cartoonResult */
+/* global BuddyScene, Voice, Sfx, IDEA, IDEA_SHRUG, IDEA_TASK, IDEA_NUDGE, KID_IDLE, KID_OPEN, KID_BACK, kidNight, kidNightPool, nextBreak, breakShown, ideaPool, starGate, starNote, starRefund, KID_POKES, KID_POKE3, RIDDLES, RIDDLE, RIDDLE_LEAD, RIDDLE_WAIT, riddleWant, riddleNote, bankNote, kidIdle, RIDDLE_AGAIN, riddleAgain, STARS_ASK, starsLine, holidayLines, KIDS_PROMPT, KIDS_NOTICE, kidsPrompt, kidsInput, kidsMask, kidsShown, kidsSoften, kidsWhole, Explainer, EXPLAINER_NAME, EXPLAINER_DESC, EXPLAINER_SCHEMA, EXPLAINER_PROMPT, explainerSpec, cartoonResult */
 const $ = (id) => document.getElementById(id);
 const els = {
   canvas: $('scene'), bubble: $('bubble'), bubbleText: $('bubbleText'), status: $('status'),
@@ -785,7 +785,9 @@ function timeLine() {
   const cnt = r < 0.2 && countLine();
   if (cnt) return cnt;
   // своё для времени суток — чаще; общее — остальное; всё уже звучало за 2 часа — молчим
-  const line = settings.kids ? pick(kidIdle(), 2 * 3600000) : (r < 0.6 && pick(DAY_LINES[dayPart()], 2 * 3600000)) || pick(IDLE_LINES, 2 * 3600000);
+  // [праздник] 20.12–10.01: каждый пятый слот — праздничная, но одна и та же не чаще раза в 3 дня; нет свежей — как обычно
+  const hol = r >= 0.8 && holidayLines(settings.kids);
+  const line = (hol && pick(hol, 72 * 3600000)) || (settings.kids ? pick(kidIdle(), 2 * 3600000) : (r < 0.6 && pick(DAY_LINES[dayPart()], 2 * 3600000)) || pick(IDLE_LINES, 2 * 3600000));
   return line && [fill(line[0]), line[1]];
 }
 
@@ -1492,8 +1494,9 @@ async function send(text, photo) {
     // «сколько у меня звёздочек?» — число знаем мы, модель бы его выдумала
     endWait();
     touch();
+    hushReply();
     logChat('you', text);
-    const [l, e] = starsLine(Number(localStorage.getItem('buddy.stars')) || 0);
+    const [l, e] = starsLine(Number(localStorage.getItem('buddy.stars')) || 0, kidNight());
     say(l, e, { noNote: true, words: true });
     showPiggy(true);
     return;
@@ -1501,10 +1504,13 @@ async function send(text, photo) {
   // [загадки] «загадай загадку» — из своего запаса, без запроса; без Claude ответ не засудить — поэтому после проверок доступа
   // «повтори» — загадку из запаса скажем ещё раз сами: облачко с ней давно погасло, а попытка не тратится
   // загадка из запаса ещё не отгадана: до первого ответа она в idea.asked, после — в талоне (star)
-  const bankT = idea.asked?.bank ? idea.asked.t : star.bank && !star.given && star.key === bank.key ? star.t : '';
-  if (settings.kids && text && !photo && bankT && RIDDLE_AGAIN.test(text.trim())) {
+  const bankT = settings.kids && text && !photo ? riddleAgain(text, idea.asked, star, bank) : '';
+  if (bankT) {
     endWait();
     touch();
+    hushReply();
+    bank.at = Date.now(); // окно «ещё/повтори» — с этой минуты
+    if (star.key === bank.key) star.last = Date.now(); // и талон не истечёт, пока он думает заново
     logChat('you', text);
     say(`Повторяю! ${bankT.replace(/^Загадка[:!]\s*(\S)/u, (_, c) => c.toUpperCase())}`, 'happy', { noNote: true, words: true });
     clearTimeout(bubbleTimer);
@@ -1658,6 +1664,19 @@ function kidsBlocked(text, b) {
 // [загадки] «загадай загадку» — из своего запаса: без запроса и без ожидания. Дальше — как затея-загадка:
 // ответ уйдёт модели с талоном, она и рассудит «верно → [star] / неверно → подсказка»
 const bank = { at: 0, key: 0 }; // когда последний раз загадал из запаса — для «ещё!»
+// местный ответ (не модель) поверх идущего ответа: его голос, стрим и облачко — гасим, как askRiddle
+function hushReply() {
+  if (reply && !reply.done) {
+    starDrop(reply);
+    ctl?.abort();
+  } else if (reply?.done && !reply.ended) quizAfter(reply);
+  reply = null;
+  state.busy = false;
+  voice.stop();
+  scene.setActivity({ thinking: false, looking: false });
+  setStatus('');
+}
+
 function askRiddle(text) {
   const left = RIDDLES.filter((x) => !star.won.has(x[0]));
   if (!left.length || dayStat('rstars') >= RIDDLE.dayStars) return false;
@@ -2132,6 +2151,7 @@ function offerIdea(now, forced = null) {
   const f = it[3] || {};
   idea.next = now + (settings.kids ? IDEA.kidsGapMs : IDEA.grownGapMs);
   idea.asked = { t, at: Date.now(), show: Boolean(f.show), task: Boolean(f.task || forced), star: Boolean(f.star), ans: f.ans || '', hint: f.say ? hint : '' }; // «размялся!» — радуется
+  bank.at = 0; // своя затея или перерыв поверх загадки: «да!» на «Получилось?» — не «давай ещё загадку»
   idea.offered = true; // и перерыв считается: следующая затея — через обычную паузу
 
   say(t, emo, { noNote: true, words: settings.kids }); // ребёнок может не читать: затею — словами, даже в «бла»

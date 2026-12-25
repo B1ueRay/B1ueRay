@@ -3,7 +3,7 @@ import { BuddyScene } from './scene.js';
 import { Voice, Mic } from './voice.js';
 import { Sfx } from './sfx.js';
 import { KIDS_NOTICE, kidsInput, kidsMask, kidsShown, kidsSoften, kidsWhole } from './kids.mjs';
-import { IDEA, IDEA_SHRUG, IDEA_TASK, IDEA_NUDGE, KID_IDLE, KID_OPEN, KID_BACK, kidNight, kidNightPool, nextBreak, breakShown, ideaPool, starGate, starNote, starRefund, KID_POKES, KID_POKE3, RIDDLES, RIDDLE, RIDDLE_LEAD, RIDDLE_WAIT, riddleWant, riddleNote, bankNote, kidIdle, RIDDLE_AGAIN, STARS_ASK, starsLine } from './ideas.mjs';
+import { IDEA, IDEA_SHRUG, IDEA_TASK, IDEA_NUDGE, KID_IDLE, KID_OPEN, KID_BACK, kidNight, kidNightPool, nextBreak, breakShown, ideaPool, starGate, starNote, starRefund, KID_POKES, KID_POKE3, RIDDLES, RIDDLE, RIDDLE_LEAD, RIDDLE_WAIT, riddleWant, riddleNote, bankNote, kidIdle, RIDDLE_AGAIN, riddleAgain, STARS_ASK, starsLine, holidayLines } from './ideas.mjs';
 import { moodOf } from './mood.mjs';
 import { Explainer } from './explainer.js';
 
@@ -705,6 +705,12 @@ function say(text, emotion = 'happy', opts = {}) {
     emoFx(emotion);
   }
   showBubble(text, opts);
+  if (opts.parts) {
+    // голос по кускам (зачин + загадка): всю фразу в голос не отдаём — иначе лишний запрос нейроголоса, который уже не прозвучит
+    voice.stop();
+    for (const p of opts.parts) voice.enqueue({ words: opts.words, ...p });
+    return Promise.resolve();
+  }
   return voice.say(text, { emotion, ...opts });
 }
 
@@ -1248,7 +1254,7 @@ setInterval(() => {
   state.nextFreeWill = now + (2 + Math.random() * 4) * 60000 * FW_PACE[part];
   const name = pick(FW_PLAN[part]);
   // реплика — не к каждому трюку, и не та, что была за последние 2 часа: молча тоже смешно
-  const line = Math.random() < 0.6 && pick(freeWillLines(name, part), 2 * 3600000);
+  const line = Math.random() < (cfg.kidsMode ? 0.6 : 0.45) && pick(freeWillLines(name, part), 2 * 3600000); // взрослому чаще молча: 23 реплики трюков за день — много
   if (line) say(fill(line), FREE_WILL[name][0]);
   (async () => {
     await doTrick(name);
@@ -1287,22 +1293,28 @@ function send(text, withScreen = false) {
     // «сколько у меня звёздочек?» — число знаем мы, модель бы его выдумала
     endWait();
     touch();
+    hushReply();
     els.input.value = '';
     logChat('you', text);
-    const [l, e] = starsLine(Number(localStorage.getItem('buddy.stars')) || 0);
+    const [l, e] = starsLine(Number(localStorage.getItem('buddy.stars')) || 0, kidNight());
     say(l, e, { noNote: true, words: true });
     if (piggyN > 0) showPiggy(true);
     return;
   }
   // «повтори» — загадку из запаса скажем ещё раз сами: облачко с ней давно погасло, а попытка не тратится
   // загадка из запаса ещё не отгадана: до первого ответа она в idea.asked, после — в талоне (star)
-  const bankT = idea.asked?.bank ? idea.asked.t : star.bank && !star.given && star.key === bank.key ? star.t : '';
-  if (cfg.kidsMode && text && !withScreen && bankT && RIDDLE_AGAIN.test(text.trim())) {
+  const bankT = cfg.kidsMode && text && !withScreen ? riddleAgain(text, idea.asked, star, bank) : '';
+  if (bankT) {
     endWait();
     touch();
+    hushReply();
+    bank.at = Date.now(); // окно «ещё/повтори» — с этой минуты
+    if (star.key === bank.key) star.last = Date.now(); // и талон не истечёт, пока он думает заново
     els.input.value = '';
     logChat('you', text);
-    say(`Повторяю! ${bankT.replace(/^Загадка[:!]\s*(\S)/u, (_, c) => c.toUpperCase())}`, 'happy', { noNote: true, words: true });
+    const body = bankT.replace(/^Загадка[:!]\s*(\S)/u, (_, c) => c.toUpperCase());
+    const emo = RIDDLES.find((x) => x[0] === bankT)?.[1] || 'thinking';
+    say(`Повторяю! ${body}`, 'happy', { noNote: true, words: true, parts: [{ text: 'Повторяю!', emotion: 'happy' }, { text: body, emotion: emo }] });
     clearTimeout(bubbleTimer);
     bubbleTimer = setTimeout(hideBubble, 30000);
     waitAnswer({ shrug: RIDDLE_WAIT, ms: RIDDLE.waitMs });
@@ -1380,6 +1392,20 @@ function kidsBlocked(text, b) {
 // [загадки] «загадай загадку» — из своего запаса: без запроса и без ожидания. Дальше — как затея-загадка:
 // ответ уйдёт модели с талоном, она и рассудит «верно → [star] / неверно → подсказка»
 const bank = { at: 0, key: 0 }; // когда последний раз загадал из запаса — для «ещё!»
+// местный ответ (не модель) поверх идущего ответа: его голос, стрим и облачко — гасим, как askRiddle
+function hushReply() {
+  voice.stop();
+  if (reply && !reply.done) {
+    starDrop(reply);
+    if (reply.ctx) restoreNotes(reply.ctx.consumed);
+    api.abortChat();
+  } else if (reply?.done && !reply.ended) quizAfter(reply);
+  reply = null;
+  scene.setActivity({ thinking: false, looking: false });
+  setStatus('');
+  els.bubble.classList.remove('thinking');
+}
+
 function askRiddle(text) {
   const left = RIDDLES.filter((x) => !star.won.has(x[0]));
   if (!left.length || dayStat('rstars') >= RIDDLE.dayStars) return false;
@@ -1424,11 +1450,10 @@ function askRiddle(text) {
   const line = `${lead} ${body}`;
   const speak = () => {
     if (!(idea.asked?.bank && idea.asked.t === t)) return;
-    say(line, emo, { noNote: true, words: true });
+    logChat('buddy', t); // в историю — когда сказал, а не когда собирался
+    hintInput(hint);
     // голосом — двумя фразами: зачин весело, загадка своей интонацией (одной фразой «Ура, загадки!» звучало задумчиво)
-    voice.stop();
-    voice.enqueue({ text: lead, emotion: 'happy', words: true });
-    voice.enqueue({ text: body, emotion: emo, words: true });
+    say(line, emo, { noNote: true, words: true, parts: [{ text: lead, emotion: 'happy' }, { text: body, emotion: emo }] });
     clearTimeout(bubbleTimer);
     bubbleTimer = setTimeout(hideBubble, 30000); // загадку видно, пока думает
   };
@@ -1440,7 +1465,7 @@ function askRiddle(text) {
       if (state.visible && !state.seq && !voice.active) {
         clearInterval(iv);
         speak();
-      } else if (performance.now() - t0 > 15000) {
+      } else if (performance.now() - t0 > 25000) {
         clearInterval(iv);
         if (state.visible && !state.seq) speak();
         else if (idea.asked?.bank && idea.asked.t === t) {
@@ -1448,12 +1473,11 @@ function askRiddle(text) {
           idea.asked = null;
           bank.at = 0;
           endWait();
+          hintInput('');
         }
       }
     }, 200);
   }
-  logChat('buddy', t);
-  hintInput(hint);
   waitAnswer({ shrug: RIDDLE_WAIT, ms: RIDDLE.waitMs });
   cbWait.idea = true; // как у затеи: открытый чат ожидание не стирает
   state.nextFreeWill = Math.max(state.nextFreeWill || 0, performance.now() + 4 * 60000);
@@ -2015,7 +2039,9 @@ function timeLine() {
     }
   }
   // своё для времени суток — чаще; общее — остальное; всё уже звучало за 2 часа — молчим
-  const line = cfg.kidsMode ? pick(kidIdle(), 2 * 3600000) : (r < 0.6 && pick(DAY_LINES[dayPart()], 2 * 3600000)) || pick(IDLE_LINES, 2 * 3600000);
+  // [праздник] 20.12–10.01: каждый пятый слот — праздничная, но одна и та же не чаще раза в 3 дня; нет свежей — как обычно
+  const hol = r >= 0.8 && holidayLines(cfg.kidsMode);
+  const line = (hol && pick(hol, 72 * 3600000)) || (cfg.kidsMode ? pick(kidIdle(), 2 * 3600000) : (r < 0.6 && pick(DAY_LINES[dayPart()], 2 * 3600000)) || pick(IDLE_LINES, 2 * 3600000));
   return line && [fill(line[0]), line[1]];
 }
 state.nextChat = performance.now() + 150000;
@@ -2265,6 +2291,7 @@ function offerIdea(now, forced = null) {
   if (forced && explainer.open) explainer.close();
   idea.next = now + (cfg.kidsMode ? IDEA.kidsGapMs : IDEA.grownGapMs);
   idea.asked = { t, at: Date.now(), task: Boolean(it[3]?.task || forced), star: Boolean(it[3]?.star), ans: it[3]?.ans || '', hint: it[3]?.say ? it[2] : '' }; // «размялся!» — радуется
+  bank.at = 0; // своя затея или перерыв поверх загадки: «да!» на «Получилось?» — не «давай ещё загадку»
   hintInput(it[2]); // подсказка — в строку чата, как на телефоне
   idea.offered = true; // и перерыв считается: следующая затея — через обычную паузу
 
