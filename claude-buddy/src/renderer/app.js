@@ -3,7 +3,7 @@ import { BuddyScene } from './scene.js';
 import { Voice, Mic } from './voice.js';
 import { Sfx } from './sfx.js';
 import { KIDS_NOTICE, kidsInput, kidsMask, kidsShown, kidsSoften, kidsWhole } from './kids.mjs';
-import { IDEA, IDEA_SHRUG, IDEA_TASK, IDEA_NUDGE, KID_IDLE, KID_OPEN, KID_BACK, kidNight, kidNightPool, nextBreak, breakShown, ideaPool, starGate, starNote, starRefund, KID_POKES, KID_POKE3, RIDDLES, RIDDLE, RIDDLE_LEAD, RIDDLE_WAIT, riddleWant, riddleNote, bankNote, kidIdle, nightKind, RIDDLE_AGAIN, riddleAgain, STARS_ASK, starsLine, holidayLines } from './ideas.mjs';
+import { IDEA, IDEA_SHRUG, IDEA_TASK, IDEA_NUDGE, KID_IDLE, KID_OPEN, KID_BACK, kidNight, kidNightPool, nextBreak, breakShown, ideaPool, starGate, starNote, starRefund, KID_POKES, KID_POKE3, RIDDLES, RIDDLE, RIDDLE_LEAD, RIDDLE_WAIT, riddleWant, riddleNote, bankNote, kidIdle, nightKind, RIDDLE_AGAIN, riddleAgain, riddleHint, STARS_ASK, starsLine, holidayLines, newYearLines } from './ideas.mjs';
 import { moodOf } from './mood.mjs';
 import { Explainer } from './explainer.js';
 
@@ -778,7 +778,7 @@ function greet(awayMs = Infinity) {
   }
   const gapDays = daysApart(lastSeenAt);
   lastSeenAt = 0; // встречаем один раз за запуск: дальше прятки-появления — как обычно
-  if (reunion(gapDays)) return;
+  if (newYear(gapDays) || reunion(gapDays)) return;
   if (awayMs < 2 * 60000) return say(pick(QUICK_BACK), pick(GREET_EMOS), { micro: true });
   // [1] утро/ночь/понедельник/пятница — не чаще раза в 3 часа, иначе «Поздновато ты» на каждый хоткей
   if (cfg.kidsMode) return say(...(kidNight() ? pick(kidNightPool()) : pick(KID_OPEN, 3 * 3600000) || pick(KID_BACK))); // ночью — «пора спать»
@@ -789,6 +789,17 @@ function greet(awayMs = Infinity) {
   }
   const name = cfg.userName ? `, ${cfg.userName}` : '';
   say(pick(GREETINGS).replace('{name}', () => name), pick(GREET_EMOS));
+}
+// [праздник] 1–2 января — «С Новым годом!» один раз: в первой встрече этих дней (запуск, разблокировка, вернулся к компу).
+// Не виделись несколько дней — встреча всё равно праздничная, а Claude узнает, сколько; детям ночью — «пора спать», не это
+function newYear(days = 0) {
+  const ny = newYearLines(cfg.kidsMode);
+  if (!ny || (cfg.kidsMode && kidNight()) || !fresh(ny[0][0], 5 * 24 * 3600000)) return false;
+  markSaid(ny[0][0]); // pick из массива короче 3 сам не помечает
+  if (days >= 2) note(`не виделись ${plural(days, 'день', 'дня', 'дней')}`);
+  say(...pick(ny));
+  setTimeout(() => scene.waveHello(2.5), 2200);
+  return true;
 }
 // [16] не виделись несколько дней: встреча, заметка для Claude, а через неделю — ещё и сальто на радостях
 function reunion(days) {
@@ -824,6 +835,10 @@ const BACK_SHORT = [
   ['Опа, снова ты! За кофе ходил? Мне, конечно, не принёс.', 'wink'],
   ['С возвращением{name}! Я тут ничего не трогал. Почти.', 'embarrassed'],
   ['Пока тебя не было, тут ничего не случилось. Скукотища, ёпт.', 'sad'],
+  ['Опа, ты! А я тут тренировал серьёзное лицо. Не вышло.', 'laugh'],
+  ['Ты вернулся — значит, всё снова на своих местах.', 'love'],
+  ['С возвращением! Я почти не скучал. Ладно, скучал.', 'love'],
+  ['Ага, ты тут! А я как раз размялся. Мысленно.', 'happy'],
 ];
 const BACK_COUNT = ['С возвращением! Уже {backs} за день уходишь — ты прям бумеранг.', 'laugh'];
 const BACK_LONG = [
@@ -842,7 +857,8 @@ function welcomeBack(min, { slept: wasAsleep = false } = {}) {
   const slept = state.sleeping || wasAsleep;
   wake();
   touch();
-  if (min >= 36 * 60 && reunion(daysApart(Date.now() - min * 60000))) return true; // [16] экран был заблокирован несколько дней
+  const gone = min >= 36 * 60 ? daysApart(Date.now() - min * 60000) : 0;
+  if (newYear(gone) || (gone && reunion(gone))) return true; // [16] экран был заблокирован несколько дней; 1–2 января — сперва праздник
   let pool = min >= 45 ? BACK_LONG : BACK_SHORT;
   if (h >= 12 && h < 15 && min >= 20) pool = BACK_LUNCH;
   else if ((h >= 23 || h < 5) && min >= 10) pool = BACK_NIGHT;
@@ -1319,6 +1335,30 @@ function send(text, withScreen = false) {
     const emo = RIDDLES.find((x) => x[0] === bankT)?.[1] || 'thinking';
     whenShown(() => {
       say(`Повторяю! ${body}`, 'happy', { noNote: true, words: true, parts: [{ text: 'Повторяю!', emotion: 'happy' }, { text: body, emotion: emo }] });
+      clearTimeout(bubbleTimer);
+      bubbleTimer = setTimeout(hideBubble, 30000);
+    });
+    waitAnswer({ shrug: RIDDLE_WAIT, ms: RIDDLE.waitMs });
+    cbWait.idea = true;
+    return;
+  }
+  // «подскажи» к загадке из запаса — первую подсказку скажем сами (буква и число букв), без модели. Это попытка, как у модели:
+  // до первого ответа талона ещё нет — заводим (starGate), после — +1 к попыткам; окно талона и «ещё» — с этой минуты
+  const hintT = cfg.kidsMode && text && !withScreen ? riddleHint(text, idea.asked, star, bank) : '';
+  if (hintT) {
+    endWait();
+    touch();
+    hushReply();
+    bank.hinted = bank.key;
+    bank.at = Date.now();
+    bank.turns = 0;
+    if (idea.asked) starGate(star, idea.asked, true);
+    else Object.assign(star, { last: Date.now(), tries: star.tries + 1 });
+    els.input.value = '';
+    logChat('you', text);
+    note(`ты сам подсказал к загадке: «${hintT}» — попросит ещё, подскажи по-другому, не про буквы`);
+    whenShown(() => {
+      say(hintT, 'wink', { noNote: true, words: true });
       clearTimeout(bubbleTimer);
       bubbleTimer = setTimeout(hideBubble, 30000);
     });
@@ -2026,24 +2066,32 @@ const DAY_LINES = {
     ['{time}. Официально заявляю: я бодр. Почти. Ну, местами.', 'sleepy'],
     ['Сегодня {wd}. Начнём с чего-нибудь лёгкого? С кофе, например.', 'happy'],
     ['Ты уже работаешь, а я ещё зеваю. Кто из нас тут бот?', 'smug'],
+    ['Утро — время великих планов. Обед — время великих компромиссов.', 'wink'],
+    ['{time}, а я уже на посту. Гриб ещё спит, я за двоих.', 'happy'],
   ],
   noon: [
     ['Уже {time}… Ты обедать собираешься? Спрашиваю за себя. Хотя я не ем.', 'thinking'],
     ['Это у тебя живот урчит или мой кристалл гудит?', 'surprised'],
     ['Скоро обед. Только не бери то же, что вчера. Будь как я — разнообразным.', 'wink'],
     ['До обеда держимся. Я в тебя верю. Гриб — не очень.', 'happy'],
+    ['Полдень. Солнце в зените, продуктивность — где-то рядом.', 'smug'],
+    ['Иди обедать, я посторожу экран. Честно-честно, ничего не нажму.', 'wink'],
   ],
   afternoon: [
     ['Послеобеденная кома, фаза первая: смотрим в экран и делаем вид, что думаем.', 'sleepy'],
     ['Энергия после обеда: девяносто процентов. Ладно, сорок. Ладно, кофе.', 'laugh'],
     ['{time}. Самое время для второго дыхания. Или третьего кофе.', 'happy'],
     ['Пообедал — и сразу в бой? Уважаю. Я бы лёг.', 'smug'],
+    ['После обеда буквы на экране слегка плывут. У тебя тоже или это я?', 'sleepy'],
+    ['Коварный час: до вечера далеко, а обед уже был.', 'thinking'],
   ],
   late: [
     ['Финишная прямая! Главное — ничего нового не начинать. Особенно рефакторинг.', 'wink'],
     ['Я устал. Хотя весь день просто сидел на грибе. Это тоже работа, между прочим.', 'sleepy'],
     ['Уже {time}. Рабочий день не резиновый — но ты, похоже, проверяешь.', 'smug'],
     ['К вечеру я как пельмень: мягкий и немного помятый.', 'sleepy'],
+    ['Ещё чуть-чуть — и можно честно сказать «доделаю завтра».', 'smug'],
+    ['Вечер близко. Сохрани всё, что дорого. Ctrl+S — лучший друг.', 'wink'],
   ],
   evening: [
     ['Вечереет. Если работаешь — ты красавчик. Если залипаешь — тоже.', 'smug'],

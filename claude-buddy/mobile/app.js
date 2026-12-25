@@ -3,7 +3,7 @@
 // аккаунта пользователя (capability `sample`), фото с камеры и память в `db`.
 // Собирается в один HTML скриптом scripts/build-mobile.js.
 
-/* global BuddyScene, Voice, Sfx, IDEA, IDEA_SHRUG, IDEA_TASK, IDEA_NUDGE, KID_IDLE, KID_OPEN, KID_BACK, kidNight, kidNightPool, nextBreak, breakShown, ideaPool, starGate, starNote, starRefund, KID_POKES, KID_POKE3, RIDDLES, RIDDLE, RIDDLE_LEAD, RIDDLE_WAIT, riddleWant, riddleNote, bankNote, kidIdle, nightKind, RIDDLE_AGAIN, riddleAgain, STARS_ASK, starsLine, holidayLines, KIDS_PROMPT, KIDS_NOTICE, kidsPrompt, kidsInput, kidsMask, kidsShown, kidsSoften, kidsWhole, Explainer, EXPLAINER_NAME, EXPLAINER_DESC, EXPLAINER_SCHEMA, EXPLAINER_PROMPT, explainerSpec, cartoonResult */
+/* global BuddyScene, Voice, Sfx, IDEA, IDEA_SHRUG, IDEA_TASK, IDEA_NUDGE, KID_IDLE, KID_OPEN, KID_BACK, kidNight, kidNightPool, nextBreak, breakShown, ideaPool, starGate, starNote, starRefund, KID_POKES, KID_POKE3, RIDDLES, RIDDLE, RIDDLE_LEAD, RIDDLE_WAIT, riddleWant, riddleNote, bankNote, kidIdle, nightKind, RIDDLE_AGAIN, riddleAgain, riddleHint, STARS_ASK, starsLine, holidayLines, newYearLines, KIDS_PROMPT, KIDS_NOTICE, kidsPrompt, kidsInput, kidsMask, kidsShown, kidsSoften, kidsWhole, Explainer, EXPLAINER_NAME, EXPLAINER_DESC, EXPLAINER_SCHEMA, EXPLAINER_PROMPT, explainerSpec, cartoonResult */
 const $ = (id) => document.getElementById(id);
 const els = {
   canvas: $('scene'), bubble: $('bubble'), bubbleText: $('bubbleText'), status: $('status'),
@@ -865,6 +865,14 @@ const OPEN_DAY = {
 function welcomeLine(min, cold = false) {
   // [16] не виделись несколько дней — сперва об этом, а не «доброе утро»
   const days = min !== null && min >= 36 * 60 ? daysApart(Date.now() - min * 60000) : 0;
+  // [праздник] 1–2 января — «С Новым годом!» один раз, в первой встрече этих дней (не на «вернулся через минуту»); детям ночью — «пора спать»
+  const ny = (min === null || cold || min >= 3) && !(settings.kids && kidNight()) && newYearLines(settings.kids);
+  const nyl = ny && pick(ny, 5 * 24 * 3600000);
+  if (nyl) {
+    if (days >= 2) note(`не виделись ${plural(days, 'день', 'дня', 'дней')}`);
+    setTimeout(() => scene.waveHello(2.5), 2200);
+    return nyl;
+  }
   const re = reunionLine(days);
   if (re) {
     note(`не виделись ${plural(days, 'день', 'дня', 'дней')}`);
@@ -1514,6 +1522,26 @@ async function send(text, photo) {
     if (star.key === bank.key) star.last = Date.now(); // и талон не истечёт, пока он думает заново
     logChat('you', text);
     say(`Повторяю! ${bankT.replace(/^Загадка[:!]\s*(\S)/u, (_, c) => c.toUpperCase())}`, 'happy', { noNote: true, words: true });
+    clearTimeout(bubbleTimer);
+    bubbleTimer = setTimeout(hideBubble, 15000);
+    waitAnswer({ shrug: RIDDLE_WAIT, ms: RIDDLE.waitMs });
+    return;
+  }
+  // «подскажи» к загадке из запаса — первую подсказку скажем сами (буква и число букв), без модели. Это попытка, как у модели:
+  // до первого ответа талона ещё нет — заводим (starGate), после — +1 к попыткам; окно талона и «ещё» — с этой минуты
+  const hintT = settings.kids && text && !photo ? riddleHint(text, idea.asked, star, bank) : '';
+  if (hintT) {
+    endWait();
+    touch();
+    hushReply();
+    bank.hinted = bank.key;
+    bank.at = Date.now();
+    bank.turns = 0;
+    if (idea.asked) starGate(star, idea.asked, true);
+    else Object.assign(star, { last: Date.now(), tries: star.tries + 1 });
+    logChat('you', text);
+    note(`ты сам подсказал к загадке: «${hintT}» — попросит ещё, подскажи по-другому, не про буквы`);
+    say(hintT, 'wink', { noNote: true, words: true });
     clearTimeout(bubbleTimer);
     bubbleTimer = setTimeout(hideBubble, 15000);
     waitAnswer({ shrug: RIDDLE_WAIT, ms: RIDDLE.waitMs });

@@ -182,12 +182,27 @@ export const RIDDLE_AGAIN = /^(?:(?:а|ну|ой|клод|колобок|мож�
 // какую загадку повторить на «повтори» (или '' — пусть решает модель). «Не понял» — про последний ответ, не сюда.
 // asked — idea.asked: загадка из запаса ещё без ответа — её; поверх уже другая затея — не наше.
 // После ответов — пока талон открыт и разговор о ней: bank.at обновляется на каждом ответе про загадку
+// талон загадки из запаса ещё живой (как в starGate: попытки и 15 мин) и разговор о ней (окно «ещё» — 3 мин с ответа про неё)
+const bankOpen = (star, bank, now) =>
+  star.bank && !star.given && star.key === bank.key && bank.at > 0 && now - bank.at < RIDDLE.moreMs &&
+  star.tries < STAR.tries && now - star.since < STAR.quizMaxMs;
+// «подскажи» / «не знаю» к загадке из запаса — первую подсказку даём сами: первая буква и число букв (вторую — модель).
+// Только «Загадка…» с ответом в одно слово: «снег (снегопад)» → «снег»; задачки и числа — модели. Слово в 1–3 буквы — только длина
+export const RIDDLE_HINT = /^(?:(?:а|ну|ой|хм|клод|колобок|я)[\s,]+)?(?:подскажи(?:-ка)?|дай(?:те)?\s+подсказку|можно\s+подсказку|подсказку|подсказка|не\s+знаю|трудно|сложно)(?:[\s,]+(?:пожалуйста|мне|немножко|чуть-чуть|подскажи|клод|колобок))*[\s!?.,…)]*$/iu;
+export function riddleHint(text, asked, star, bank, now = Date.now()) {
+  if (!RIDDLE_HINT.test(text.trim()) || bank.hinted === bank.key) return '';
+  const o = asked ? (asked.bank ? asked : null) : bankOpen(star, bank, now) ? star : null;
+  const w = o && /^Загадка/.test(o.t) && /^\s*(\p{L}+)\s*(?:[(;:,—]|$)/u.exec(o.ans || '');
+  if (!w) return '';
+  const n = [...w[1]].length;
+  const b = n % 10 === 1 && n % 100 !== 11 ? 'буква' : n % 10 >= 2 && n % 10 <= 4 && (n % 100 < 12 || n % 100 > 14) ? 'буквы' : 'букв';
+  return n <= 3 ? `Подсказка: слово совсем короткое — в нём ${n} ${b}.` : `Подсказка: это слово на «${w[1][0].toUpperCase()}», и в нём ${n} ${b}.`;
+}
 export function riddleAgain(text, asked, star, bank, now = Date.now()) {
   if (!RIDDLE_AGAIN.test(text.trim())) return '';
   if (asked) return asked.bank ? asked.t : '';
   // талон ещё живой (как в starGate: попытки и 15 мин) — иначе звали бы отгадывать без звезды
-  const open = star.bank && !star.given && star.key === bank.key && bank.at > 0 && now - bank.at < RIDDLE.moreMs &&
-    star.tries < STAR.tries && now - star.since < STAR.quizMaxMs;
+  const open = bankOpen(star, bank, now);
   // голое «повтори» — только сразу после загадки (≤ 1 реплика с её произнесения): дальше это может быть про другое
   return open && ((bank.turns || 0) <= 1 || /загадк/i.test(text)) ? star.t : '';
 }
@@ -326,6 +341,13 @@ export const HOLIDAY = {
   ],
 };
 export const holidayLines = (kids, d = new Date()) => ((d.getMonth() === 11 && d.getDate() >= 20) || (d.getMonth() === 0 && d.getDate() <= 10) ? HOLIDAY[kids ? 'kids' : 'grown'] : null);
+// [праздник] 1–2 января — «С Новым годом!» один раз, в первой встрече этих дней. 1 января — праздник гражданский:
+// поздравление нейтральное, без ёлки, подарков и Деда Мороза (как и HOLIDAY)
+export const NEW_YEAR = {
+  kids: [['С Новым годом! Новый год — новые вопросы «почему». Начнём?', 'happy']],
+  grown: [['С Новым годом! Я тут, гриб тут, всё по-старому — в хорошем смысле.', 'happy']],
+};
+export const newYearLines = (kids, d = new Date()) => (d.getMonth() === 0 && d.getDate() <= 2 ? NEW_YEAR[kids ? 'kids' : 'grown'] : null);
 // приветствие детям — без «послеобеденной комы», кофе и метро: сразу зовёт играть и спрашивать
 export const KID_OPEN = [
   ['Привет! Я Клод. Хочешь, загадаю загадку или расскажу, как устроен мир?', 'happy'],
