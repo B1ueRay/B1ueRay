@@ -177,7 +177,7 @@ body.explaining #scene { bottom: auto; height: calc(100% - 82px - min(40vh, 340p
 .pinLine input { flex: 1; min-width: 0; font: inherit; font-size: 16px; padding: 9px 10px; border-radius: 10px; border: 2px solid var(--line); background: #fff; color: var(--ink); }
 .toast {
   position: fixed; left: 50%; top: calc(56px + env(safe-area-inset-top, 0px)); transform: translate(-50%,-20px);
-  max-width: calc(100vw - 40px); padding: 8px 12px; border-radius: 12px; background: rgba(42,23,18,.9); color: #fff3ea;
+  width: max-content; max-width: calc(100vw - 40px); padding: 8px 12px; border-radius: 12px; background: rgba(42,23,18,.9); color: #fff3ea;
   font-size: 13px; font-weight: 700; opacity: 0; transition: opacity .2s, transform .2s; pointer-events: none; text-align: center;
 }
 .toast.on { opacity: 1; transform: translate(-50%, 0); }

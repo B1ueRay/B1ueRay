@@ -3,7 +3,7 @@ import { BuddyScene } from './scene.js';
 import { Voice, Mic } from './voice.js';
 import { Sfx } from './sfx.js';
 import { KIDS_NOTICE, kidsInput, kidsMask, kidsShown, kidsSoften, kidsWhole } from './kids.mjs';
-import { IDEA, IDEA_SHRUG, IDEA_TASK, IDEA_NUDGE, KID_IDLE, KID_OPEN, KID_BACK, kidNight, kidNightPool, nextBreak, breakShown, ideaPool, starGate, starNote, starRefund, KID_POKES, KID_POKE3, RIDDLES, RIDDLE, RIDDLE_LEAD, RIDDLE_WAIT, riddleWant, riddleNote, bankNote, kidIdle, nightKind, RIDDLE_AGAIN, riddleAgain, riddleHint, STARS_ASK, starsLine, holidayLines, newYearLines } from './ideas.mjs';
+import { IDEA, IDEA_SHRUG, IDEA_TASK, IDEA_NUDGE, KID_IDLE, KID_OPEN, KID_BACK, kidNight, kidNightPool, nextBreak, breakShown, ideaPool, starGate, starNote, starRefund, KID_POKES, KID_POKE3, RIDDLES, RIDDLE, RIDDLE_LEAD, RIDDLE_WAIT, RIDDLE_OFFER, riddleWant, riddleNote, bankNote, kidIdle, nightKind, RIDDLE_AGAIN, riddleAgain, riddleHint, STARS_ASK, starsLine, holidayLines, newYearLines } from './ideas.mjs';
 import { moodOf } from './mood.mjs';
 import { Explainer } from './explainer.js';
 
@@ -694,6 +694,9 @@ voice.onIdle = () => {
 };
 
 const UNMUTED = ['О, меня снова слышно!', 'Звук вернулся — и я с ним.', 'Ау! Слышишь? Отлично.'];
+// at — окно «ещё!» (обновляется на ответах про загадку); asked — когда загадал (30 мин без затей-загадок); turns — реплик с её произнесения
+// offerAt — когда он сам сказал «хочешь загадку?» (say ставит и обнуляет: важно, чтобы это была его ПОСЛЕДНЯЯ реплика)
+const bank = { at: 0, key: 0, asked: 0, turns: 0, offerAt: 0 }; // выше say(): say() его трогает
 let ownSaidAt = 0; // когда он сам сказал что-то не по загадке (болтовня, тычок) — «не знаю» после этого может быть про то
 function say(text, emotion = 'happy', opts = {}) {
   if (!opts.noNote) ownSaidAt = Date.now();
@@ -701,6 +704,7 @@ function say(text, emotion = 'happy', opts = {}) {
   const w = cfg?.kidsMode && !opts.raw && kidsWhole(text);
   if (w) [text, emotion] = [w[0], emotion && w[1]];
   text = soft(text, !opts.raw);
+  bank.offerAt = cfg?.kidsMode && RIDDLE_OFFER.test(text) ? Date.now() : 0; // «хочешь загадку?» — «да» в ответ значит загадку; сказал другое — уже нет
   if (!opts.noNote) note(`ты сам сказал: «${text.slice(0, 120)}»`);
   if (emotion) {
     scene.setEmotion(emotion, 5);
@@ -1296,6 +1300,7 @@ let reply = null;
 
 function newReply() {
   shownGen += 1;
+  bank.offerAt = 0; // ответила модель — «да» дальше про её слова, а не про «хочешь загадку?»
   state.pendingHide = false; // прощание из прошлого ответа не должно сработать на новом
   lastVoiceEmo = '';
   reply = { id: ++reqId, raw: '', pos: 0, shown: '', sent: '', segs: [], emotion: 'neutral', gotText: false, done: false };
@@ -1376,7 +1381,7 @@ function send(text, withScreen = false) {
     cbWait.idea = true;
     return;
   }
-  if (cfg.has_apiKey && cfg.kidsMode && text && !withScreen && !kidNight() && !explainer.open && riddleWant(text, bank.at, Boolean(idea.asked?.bank) || (star.key === bank.key && !star.given))) {
+  if (cfg.has_apiKey && cfg.kidsMode && text && !withScreen && !kidNight() && !explainer.open && riddleWant(text, bank.at, Boolean(idea.asked?.bank) || (star.key === bank.key && !star.given), Date.now(), bank.offerAt)) {
     if (askRiddle(text)) return;
     const capped = dayStat('rstars') >= RIDDLE.dayStars;
     note(riddleNote(capped, dayStat('rstars'), capped && dayStat('rcap') > 0)); // потолок или всё отгадано — загадает модель, без талона
@@ -1448,8 +1453,6 @@ function kidsBlocked(text, b) {
 
 // [загадки] «загадай загадку» — из своего запаса: без запроса и без ожидания. Дальше — как затея-загадка:
 // ответ уйдёт модели с талоном, она и рассудит «верно → [star] / неверно → подсказка»
-// at — окно «ещё!» (обновляется на ответах про загадку); asked — когда загадал (30 мин без затей-загадок); turns — реплик с её произнесения
-const bank = { at: 0, key: 0, asked: 0, turns: 0 };
 // местный ответ — когда он на месте: спрятан или ещё вылезает — облачко без колобка висело бы в пустоте
 // shownGen — новое дело (ответ модели, загадка, прятки) отменяет отложенный местный ответ: «Повторяю!» не затрёт ответ про китов
 let shownGen = 0;
@@ -1538,6 +1541,7 @@ function askRiddle(text) {
   bank.at = Date.now();
   bank.asked = bank.at;
   bank.turns = 0;
+  bank.offerAt = 0; // загадка уже загадана: второе «да» — не новая (пока она ждёт, чтобы долетел)
   bank.key = idea.asked.at; // ключ талона этой загадки (starGate: offered.key || offered.at)
   // спрятан, спускается или его поймали на подглядывании — загадку скажем, когда долетит: appear() стёр бы облачко,
   // а «О, заметил!» перебил бы её
@@ -2338,7 +2342,7 @@ function giveStar() {
   } catch {
     /* без памяти — просто звезда */
   }
-  pop(`⭐ ${n}`, 'small');
+  pop(`⭐ ${n}`); // главная награда — большая жёлтая, как «БАМ!», а не мелкая белая, как «ой» на тычке
   piggyN = n;
   showPiggy(true);
   sfx.tink();

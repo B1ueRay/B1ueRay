@@ -3,7 +3,7 @@
 // аккаунта пользователя (capability `sample`), фото с камеры и память в `db`.
 // Собирается в один HTML скриптом scripts/build-mobile.js.
 
-/* global BuddyScene, Voice, Sfx, IDEA, IDEA_SHRUG, IDEA_TASK, IDEA_NUDGE, KID_IDLE, KID_OPEN, KID_BACK, kidNight, kidNightPool, nextBreak, breakShown, ideaPool, starGate, starNote, starRefund, KID_POKES, KID_POKE3, RIDDLES, RIDDLE, RIDDLE_LEAD, RIDDLE_WAIT, riddleWant, riddleNote, bankNote, kidIdle, nightKind, RIDDLE_AGAIN, riddleAgain, riddleHint, STARS_ASK, starsLine, holidayLines, newYearLines, KIDS_PROMPT, KIDS_NOTICE, kidsPrompt, kidsInput, kidsMask, kidsShown, kidsSoften, kidsWhole, Explainer, EXPLAINER_NAME, EXPLAINER_DESC, EXPLAINER_SCHEMA, EXPLAINER_PROMPT, explainerSpec, cartoonResult */
+/* global BuddyScene, Voice, Sfx, IDEA, IDEA_SHRUG, IDEA_TASK, IDEA_NUDGE, KID_IDLE, KID_OPEN, KID_BACK, kidNight, kidNightPool, nextBreak, breakShown, ideaPool, starGate, starNote, starRefund, KID_POKES, KID_POKE3, RIDDLES, RIDDLE, RIDDLE_LEAD, RIDDLE_WAIT, RIDDLE_OFFER, riddleWant, riddleNote, bankNote, kidIdle, nightKind, RIDDLE_AGAIN, riddleAgain, riddleHint, STARS_ASK, starsLine, holidayLines, newYearLines, KIDS_PROMPT, KIDS_NOTICE, kidsPrompt, kidsInput, kidsMask, kidsShown, kidsSoften, kidsWhole, Explainer, EXPLAINER_NAME, EXPLAINER_DESC, EXPLAINER_SCHEMA, EXPLAINER_PROMPT, explainerSpec, cartoonResult */
 const $ = (id) => document.getElementById(id);
 const els = {
   canvas: $('scene'), bubble: $('bubble'), bubbleText: $('bubbleText'), status: $('status'),
@@ -48,6 +48,7 @@ voice.babbler = (freq, dur, off, vol) => sfx.blipVoice(freq, dur, off, vol);
 voice.hush = () => sfx.hushVoice();
 sfx.setMuted(settings.muted);
 let unlocked = false; // звук на iOS — только после первого касания
+let mutedSay = null; // что он сказал беззвучно до первого касания — первый тап это договорит голосом
 const SOUND_HINT = '🔊 тапни меня — включу голос';
 function unlockAudio(e) {
   // WebKit считает жестом только touchend/click/клавишу — pointerdown от пальца звук не откроет
@@ -68,6 +69,10 @@ function unlockAudio(e) {
   }
   sfx.ready(); // будим AudioContext в том же жесте
   if (els.status.textContent === SOUND_HINT) setStatus('');
+  // «тапни меня — включу голос»: тапнул — реплика, что ещё на экране, звучит (приветствие или «Ой! Ты меня нашёл!»)
+  const m = mutedSay;
+  mutedSay = null;
+  if (m && !settings.muted && performance.now() - m.at < 15000 && els.bubble.classList.contains('on') && els.bubbleText.textContent === m.text) voice.say(m.text, { emotion: m.emotion, ...m.opts });
 }
 for (const ev of ['pointerdown', 'touchend', 'click', 'keydown']) document.addEventListener(ev, unlockAudio, { capture: true, passive: true });
 
@@ -278,6 +283,7 @@ function showBubble(text, { micro = false, sticky = false } = {}) {
   els.bubbleText.textContent = text;
   els.bubble.classList.toggle('micro', micro);
   els.bubble.classList.add('on');
+  noticeYield();
   els.bubbleText.scrollTop = els.bubbleText.scrollHeight;
   if (!sticky) bubbleTimer = setTimeout(hideBubble, Math.min(16000, 4000 + text.length * 70));
 }
@@ -295,6 +301,7 @@ function setStatus(t) {
 }
 let toastTimer = 0;
 function toast(t, ms = 4500) {
+  kidsNotice.on = false; // другой тост сменил плашку родителю — облачко его не прогоняет
   els.toast.textContent = t;
   els.toast.classList.add('on');
   clearTimeout(toastTimer);
@@ -435,6 +442,9 @@ voice.onSentenceStart = (item) => {
 };
 const SWEAR_OK = ' Мат разрешён пользователем — к месту, по-дружески, никогда не чтобы унизить.';
 const UNMUTED = ['О, меня снова слышно!', 'Звук вернулся — и я с ним.', 'Ау! Слышишь? Отлично.'];
+// at — окно «ещё!» (обновляется на ответах про загадку); asked — когда загадал (30 мин без затей-загадок); turns — реплик с её произнесения
+// offerAt — когда он сам сказал «хочешь загадку?» (say ставит и обнуляет: важно, чтобы это была его ПОСЛЕДНЯЯ реплика)
+const bank = { at: 0, key: 0, asked: 0, turns: 0, offerAt: 0 }; // выше say(): say() его трогает
 let ownSaidAt = 0; // когда он сам сказал что-то не по загадке (болтовня, тычок) — «не знаю» после этого может быть про то
 function say(text, emotion = 'happy', opts = {}) {
   if (!opts.noNote) ownSaidAt = Date.now();
@@ -442,6 +452,7 @@ function say(text, emotion = 'happy', opts = {}) {
   const w = settings.kids && !opts.raw && kidsWhole(text);
   if (w) [text, emotion] = [w[0], emotion && w[1]];
   text = soft(text, !opts.raw);
+  bank.offerAt = settings.kids && RIDDLE_OFFER.test(text) ? Date.now() : 0; // «хочешь загадку?» — «да» в ответ значит загадку; сказал другое — уже нет
   if (emotion) {
     scene.setEmotion(emotion, 5);
     emoFx(emotion);
@@ -450,7 +461,8 @@ function say(text, emotion = 'happy', opts = {}) {
   // свои реплики помним: Claude в контексте узнает, что колобок только что сам ляпнул
   if (!opts.micro && !opts.noNote && text.length < 140) note(`ты сам сказал: «${text}»`);
   if (!unlocked && !opts.forceVoice) {
-    // до первого касания iOS не даст звука — рот всё равно шевелится
+    // до первого касания iOS не даст звука — рот всё равно шевелится; первый тап это договорит (unlockAudio)
+    if (!opts.micro) mutedSay = { text, emotion, opts, at: performance.now() };
     voice.configure({ muted: true });
     const p = voice.say(text, { emotion, ...opts });
     voice.configure({ muted: settings.muted });
@@ -1554,7 +1566,7 @@ async function send(text, photo) {
     waitAnswer({ shrug: RIDDLE_WAIT, ms: RIDDLE.waitMs });
     return;
   }
-  if (settings.kids && text && !photo && !kidNight() && !explainer.open && riddleWant(text, bank.at, Boolean(idea.asked?.bank) || (star.key === bank.key && !star.given))) {
+  if (settings.kids && text && !photo && !kidNight() && !explainer.open && riddleWant(text, bank.at, Boolean(idea.asked?.bank) || (star.key === bank.key && !star.given), Date.now(), bank.offerAt)) {
     if (askRiddle(text)) return;
     const capped = dayStat('rstars') >= RIDDLE.dayStars;
     note(riddleNote(capped, dayStat('rstars'), capped && dayStat('rcap') > 0)); // потолок или всё отгадано — загадает модель, без талона
@@ -1567,6 +1579,7 @@ async function send(text, photo) {
   logChat('you', text || (photo ? '📷 фото' : ''));
   const r = { raw: '', pos: 0, seen: 0, shown: '', sent: '', emotion: 'neutral', done: false };
   reply = r;
+  bank.offerAt = 0; // отвечает модель — «да» дальше про её слова, а не про «хочешь загадку?»
   const notes = contextNotes();
   r.canStar = Boolean(text || photo) && starGate(star, idea.sent, settings.kids); // «сфоткай рисунок» — фото без слов тоже ответ
   r.starKey = star.key;
@@ -1700,8 +1713,6 @@ function kidsBlocked(text, b) {
 
 // [загадки] «загадай загадку» — из своего запаса: без запроса и без ожидания. Дальше — как затея-загадка:
 // ответ уйдёт модели с талоном, она и рассудит «верно → [star] / неверно → подсказка»
-// at — окно «ещё!» (обновляется на ответах про загадку); asked — когда загадал (30 мин без затей-загадок); turns — реплик с её произнесения
-const bank = { at: 0, key: 0, asked: 0, turns: 0 };
 // загадка из запаса ещё без ответа: время задания — с последнего повтора/подсказки, ключ талона — прежний (bank.key)
 function refreshAsked() {
   if (!idea.asked?.bank) return;
@@ -1749,6 +1760,7 @@ function askRiddle(text) {
   bank.at = Date.now();
   bank.asked = bank.at;
   bank.turns = 0;
+  bank.offerAt = 0;
   bank.key = idea.asked.at; // ключ талона этой загадки (starGate: offered.key || offered.at)
   const lead = pick(RIDDLE_LEAD);
   const body = t.replace(/^Загадка[:!]\s*(\S)/u, (_, c) => c.toUpperCase());
@@ -2135,7 +2147,7 @@ function giveStar() {
   } catch {
     /* без памяти — просто звезда */
   }
-  pop(`⭐ ${n}`, 'small');
+  pop(`⭐ ${n}`); // главная награда — большая жёлтая, как «БАМ!», а не мелкая белая, как «ой» на тычке
   showPiggy(true);
   sfx.tink();
   setTimeout(() => sfx.tink(), 140);
@@ -2236,7 +2248,21 @@ function kidsNotice() {
   if (!state.visible || state.seq || els.toast.classList.contains('on') || els.bubble.classList.contains('on')) return void setTimeout(kidsNotice, 2000);
   // и совет про ПИН — в той же плашке: один тост родителю, а не два подряд поверх приветствия
   toast(settings.kidsPin ? KIDS_NOTICE : `${KIDS_NOTICE} Задайте ПИН: меню «…» → «Детский режим», чтобы ребёнок не выключил его сам.`, 12000);
-  lsSet('buddy.kidsNotice', true);
+  kidsNotice.on = true;
+  clearTimeout(kidsNotice.t);
+  kidsNotice.t = setTimeout(() => {
+    kidsNotice.on = false;
+    lsSet('buddy.kidsNotice', true); // провисел все 12 с — родитель видел
+  }, 12000);
+}
+// облачко вышло поверх плашки родителю («чёлка» iPhone сдвигает плашку вниз) — плашка уступает и вернётся в тишине; уступила трижды — хватит
+function noticeYield() {
+  if (!kidsNotice.on || els.toast.getBoundingClientRect().bottom <= scene.headScreen().y - 8 - els.bubble.offsetHeight) return;
+  kidsNotice.on = false;
+  clearTimeout(kidsNotice.t);
+  els.toast.classList.remove('on');
+  if ((kidsNotice.n = (kidsNotice.n || 0) + 1) >= 3) lsSet('buddy.kidsNotice', true);
+  else setTimeout(kidsNotice, 2000);
 }
 
 // ---------------- ввод ----------------
@@ -2753,6 +2779,8 @@ function poke(wasSleeping = state.sleeping, part = 'face') {
   }
   if (state.busy || explainer.cartoon?.playing) return; // мультик и запись тычком не рвём
   const now = performance.now();
+  // «тапни меня — включу голос»: тапнул, пока приветствие висит неуслышанным, — пусть прозвучит оно, а не «хи-хи» (unlockAudio)
+  if (!unlocked && mutedSay && now - mutedSay.at < 15000 && els.bubble.classList.contains('on') && els.bubbleText.textContent === mutedSay.text) return scene.setEmotion('happy', 1.2);
   if (now < streak.truceUntil) {
     // перемирие после «ты победил»: пищит и сплющивается, раз шепнёт — и всё
     scene.setEmotion('smug', 1);
