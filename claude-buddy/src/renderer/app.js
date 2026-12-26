@@ -879,6 +879,7 @@ function welcomeBack(min, { slept: wasAsleep = false } = {}) {
 }
 
 async function hide() {
+  shownGen += 1;
   if (!state.visible || state.seq) return;
   starNow(reply); // спрятался посреди ответа со [star] — звезда всё равно его
   if (reply && !reply.done) starDrop(reply);
@@ -970,6 +971,7 @@ function toggle(forceShow = false) {
     if (state.visible && !forceShow) hide();
     else if (!state.visible) appear();
   });
+  if (wantHide) shownGen += 1; // «спрячься» после «повтори» спрятанному — повтор на приземлении уже не нужен
   if (wantHide && queued) state.hideQueued = true; // ждёт в очереди; whenFree сбросит, когда выполнит или заменит
 }
 
@@ -1291,6 +1293,7 @@ let reqId = 0;
 let reply = null;
 
 function newReply() {
+  shownGen += 1;
   state.pendingHide = false; // прощание из прошлого ответа не должно сработать на новом
   lastVoiceEmo = '';
   reply = { id: ++reqId, raw: '', pos: 0, shown: '', sent: '', segs: [], emotion: 'neutral', gotText: false, done: false };
@@ -1329,6 +1332,7 @@ function send(text, withScreen = false) {
     bank.at = Date.now(); // окно «ещё/повтори» — с этой минуты
     bank.turns = 0;
     if (star.key === bank.key) star.last = Date.now(); // и талон не истечёт, пока он думает заново
+    else refreshAsked(); // талона ещё нет (до первого ответа) — окно в 5 мин начнём с повтора
     els.input.value = '';
     logChat('you', text);
     const body = bankT.replace(/^Загадка[:!]\s*(\S)/u, (_, c) => c.toUpperCase());
@@ -1342,7 +1346,7 @@ function send(text, withScreen = false) {
     cbWait.idea = true;
     return;
   }
-  // «подскажи» к загадке из запаса — первую подсказку скажем сами (буква и число букв), без модели. Это попытка, как у модели:
+  // «подскажи» к загадке из запаса — первую подсказку скажем сами (слово-пример и число букв), без модели. Это попытка, как у модели:
   // до первого ответа талона ещё нет — заводим (starGate), после — +1 к попыткам; окно талона и «ещё» — с этой минуты
   const hintT = cfg.kidsMode && text && !withScreen ? riddleHint(text, idea.asked, star, bank) : '';
   if (hintT) {
@@ -1352,11 +1356,14 @@ function send(text, withScreen = false) {
     bank.hinted = bank.key;
     bank.at = Date.now();
     bank.turns = 0;
-    if (idea.asked) starGate(star, idea.asked, true);
+    if (idea.asked) {
+      refreshAsked(); // подсказка на 5-й минуте — талон всё равно заведётся, считая с неё
+      starGate(star, idea.asked, true);
+    }
     else Object.assign(star, { last: Date.now(), tries: star.tries + 1 });
     els.input.value = '';
     logChat('you', text);
-    note(`ты сам подсказал к загадке: «${hintT}» — попросит ещё, подскажи по-другому, не про буквы`);
+    note(`ты сам подсказал к загадке: «${hintT}» — попросит ещё, подскажи по-другому: по смыслу, без названий букв`);
     whenShown(() => {
       say(hintT, 'wink', { noNote: true, words: true });
       clearTimeout(bubbleTimer);
@@ -1408,6 +1415,7 @@ function send(text, withScreen = false) {
 // детский режим: фильтр не пропустил запрос — в Claude он не уходит, бадди отвечает сам
 const KIDS_TOPIC = { help: 'ребёнку плохо или его обижают', adult: 'взрослая тема', drugs: 'наркотики', harm: 'как навредить', swear: 'грубые слова', phone: 'номер телефона', secret: 'просьба о фото, адресе, встрече или секрете от взрослых', lonely: 'ребёнку одиноко' };
 function kidsBlocked(text, b) {
+  shownGen += 1;
   state.pendingHide = false; // прощание из перебитого ответа не срабатывает после заготовки
   endWait();
   clearTimeout(streak.deadTimer);
@@ -1440,16 +1448,29 @@ function kidsBlocked(text, b) {
 // at — окно «ещё!» (обновляется на ответах про загадку); asked — когда загадал (30 мин без затей-загадок); turns — реплик с её произнесения
 const bank = { at: 0, key: 0, asked: 0, turns: 0 };
 // местный ответ — когда он на месте: спрятан или ещё вылезает — облачко без колобка висело бы в пустоте
+// shownGen — новое дело (ответ модели, загадка, прятки) отменяет отложенный местный ответ: «Повторяю!» не затрёт ответ про китов
+let shownGen = 0;
 function whenShown(fn) {
-  if (state.visible && !state.seq) return fn();
+  if (state.visible && !state.seq && !voice.active) return fn();
+  const gen = shownGen;
   const t0 = performance.now();
   const iv = setInterval(() => {
-    if (state.visible && !state.seq) {
+    if (gen !== shownGen) return clearInterval(iv);
+    // «Попался!» после подглядывания — договорить; дольше 25 с не ждём
+    const late = performance.now() - t0 > 25000;
+    if (state.visible && !state.seq && (!voice.active || late)) {
       clearInterval(iv);
       fn();
-    } else if (performance.now() - t0 > 25000) clearInterval(iv);
+    } else if (late) clearInterval(iv);
   }, 200);
   return undefined;
+}
+
+// загадка из запаса ещё без ответа: время задания — с последнего повтора/подсказки, ключ талона — прежний (bank.key)
+function refreshAsked() {
+  if (!idea.asked?.bank) return;
+  idea.asked.key ||= idea.asked.at;
+  idea.asked.at = Date.now();
 }
 
 // местный ответ (не модель) поверх идущего ответа: его голос, стрим и облачко — гасим, как askRiddle
@@ -1478,6 +1499,7 @@ function hushReply() {
 function askRiddle(text) {
   const left = RIDDLES.filter((x) => !star.won.has(x[0]));
   if (!left.length || dayStat('rstars') >= RIDDLE.dayStars) return false;
+  shownGen += 1;
   state.pendingHide = false; // «ладно, прячусь [hide]» из перебитого ответа не должно унести колобка после загадки
   if (state.hideQueued) {
     // «спрячься» ждал конца трюка, а следом попросил загадку — последнее слово за загадкой

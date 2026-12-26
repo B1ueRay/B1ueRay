@@ -1520,6 +1520,7 @@ async function send(text, photo) {
     bank.at = Date.now(); // окно «ещё/повтори» — с этой минуты
     bank.turns = 0;
     if (star.key === bank.key) star.last = Date.now(); // и талон не истечёт, пока он думает заново
+    else refreshAsked(); // талона ещё нет (до первого ответа) — окно в 5 мин начнём с повтора
     logChat('you', text);
     say(`Повторяю! ${bankT.replace(/^Загадка[:!]\s*(\S)/u, (_, c) => c.toUpperCase())}`, 'happy', { noNote: true, words: true });
     clearTimeout(bubbleTimer);
@@ -1527,7 +1528,7 @@ async function send(text, photo) {
     waitAnswer({ shrug: RIDDLE_WAIT, ms: RIDDLE.waitMs });
     return;
   }
-  // «подскажи» к загадке из запаса — первую подсказку скажем сами (буква и число букв), без модели. Это попытка, как у модели:
+  // «подскажи» к загадке из запаса — первую подсказку скажем сами (слово-пример и число букв), без модели. Это попытка, как у модели:
   // до первого ответа талона ещё нет — заводим (starGate), после — +1 к попыткам; окно талона и «ещё» — с этой минуты
   const hintT = settings.kids && text && !photo ? riddleHint(text, idea.asked, star, bank) : '';
   if (hintT) {
@@ -1537,10 +1538,13 @@ async function send(text, photo) {
     bank.hinted = bank.key;
     bank.at = Date.now();
     bank.turns = 0;
-    if (idea.asked) starGate(star, idea.asked, true);
+    if (idea.asked) {
+      refreshAsked(); // подсказка на 5-й минуте — талон всё равно заведётся, считая с неё
+      starGate(star, idea.asked, true);
+    }
     else Object.assign(star, { last: Date.now(), tries: star.tries + 1 });
     logChat('you', text);
-    note(`ты сам подсказал к загадке: «${hintT}» — попросит ещё, подскажи по-другому, не про буквы`);
+    note(`ты сам подсказал к загадке: «${hintT}» — попросит ещё, подскажи по-другому: по смыслу, без названий букв`);
     say(hintT, 'wink', { noNote: true, words: true });
     clearTimeout(bubbleTimer);
     bubbleTimer = setTimeout(hideBubble, 15000);
@@ -1695,6 +1699,13 @@ function kidsBlocked(text, b) {
 // ответ уйдёт модели с талоном, она и рассудит «верно → [star] / неверно → подсказка»
 // at — окно «ещё!» (обновляется на ответах про загадку); asked — когда загадал (30 мин без затей-загадок); turns — реплик с её произнесения
 const bank = { at: 0, key: 0, asked: 0, turns: 0 };
+// загадка из запаса ещё без ответа: время задания — с последнего повтора/подсказки, ключ талона — прежний (bank.key)
+function refreshAsked() {
+  if (!idea.asked?.bank) return;
+  idea.asked.key ||= idea.asked.at;
+  idea.asked.at = Date.now();
+}
+
 // местный ответ (не модель) поверх идущего ответа: его голос, стрим и облачко — гасим, как askRiddle
 function hushReply() {
   if (reply && !reply.done) {
