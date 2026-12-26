@@ -435,7 +435,9 @@ voice.onSentenceStart = (item) => {
 };
 const SWEAR_OK = ' Мат разрешён пользователем — к месту, по-дружески, никогда не чтобы унизить.';
 const UNMUTED = ['О, меня снова слышно!', 'Звук вернулся — и я с ним.', 'Ау! Слышишь? Отлично.'];
+let ownSaidAt = 0; // когда он сам сказал что-то не по загадке (болтовня, тычок) — «не знаю» после этого может быть про то
 function say(text, emotion = 'happy', opts = {}) {
+  if (!opts.noNote) ownSaidAt = Date.now();
   // raw — текст не из заготовок (вопрос из памяти, ошибка): целиком не подменяем, только «блин» и маска
   const w = settings.kids && !opts.raw && kidsWhole(text);
   if (w) [text, emotion] = [w[0], emotion && w[1]];
@@ -1530,6 +1532,7 @@ async function send(text, photo) {
   }
   // «подскажи» к загадке из запаса — первую подсказку скажем сами (слово-пример и число букв), без модели. Это попытка, как у модели:
   // до первого ответа талона ещё нет — заводим (starGate), после — +1 к попыткам; окно талона и «ещё» — с этой минуты
+  if (idea.asked?.bank && ownSaidAt > idea.asked.at) bank.turns = Math.max(bank.turns, 2); // после загадки он спрашивал о своём
   const hintT = settings.kids && text && !photo ? riddleHint(text, idea.asked, star, bank) : '';
   if (hintT) {
     endWait();

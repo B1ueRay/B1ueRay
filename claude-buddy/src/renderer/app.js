@@ -694,7 +694,9 @@ voice.onIdle = () => {
 };
 
 const UNMUTED = ['О, меня снова слышно!', 'Звук вернулся — и я с ним.', 'Ау! Слышишь? Отлично.'];
+let ownSaidAt = 0; // когда он сам сказал что-то не по загадке (болтовня, тычок) — «не знаю» после этого может быть про то
 function say(text, emotion = 'happy', opts = {}) {
+  if (!opts.noNote) ownSaidAt = Date.now();
   // raw — текст не из заготовок (вопрос из памяти, ошибка): целиком не подменяем, только «блин» и маска
   const w = cfg?.kidsMode && !opts.raw && kidsWhole(text);
   if (w) [text, emotion] = [w[0], emotion && w[1]];
@@ -1348,23 +1350,24 @@ function send(text, withScreen = false) {
   }
   // «подскажи» к загадке из запаса — первую подсказку скажем сами (слово-пример и число букв), без модели. Это попытка, как у модели:
   // до первого ответа талона ещё нет — заводим (starGate), после — +1 к попыткам; окно талона и «ещё» — с этой минуты
+  if (idea.asked?.bank && ownSaidAt > idea.asked.at) bank.turns = Math.max(bank.turns, 2); // после загадки он спрашивал о своём
   const hintT = cfg.kidsMode && text && !withScreen ? riddleHint(text, idea.asked, star, bank) : '';
   if (hintT) {
     endWait();
     touch();
     hushReply();
-    bank.hinted = bank.key;
-    bank.at = Date.now();
-    bank.turns = 0;
-    if (idea.asked) {
-      refreshAsked(); // подсказка на 5-й минуте — талон всё равно заведётся, считая с неё
-      starGate(star, idea.asked, true);
-    }
-    else Object.assign(star, { last: Date.now(), tries: star.tries + 1 });
     els.input.value = '';
     logChat('you', text);
-    note(`ты сам подсказал к загадке: «${hintT}» — попросит ещё, подскажи по-другому: по смыслу, без названий букв`);
     whenShown(() => {
+      // попытка и «ты сам подсказал» — когда подсказка правда прозвучала (отложенную могли отменить «спрячься» или ответ)
+      bank.hinted = bank.key;
+      bank.at = Date.now();
+      bank.turns = 0;
+      if (idea.asked) {
+        refreshAsked(); // подсказка на 5-й минуте — талон всё равно заведётся, считая с неё
+        starGate(star, idea.asked, true);
+      } else Object.assign(star, { last: Date.now(), tries: star.tries + 1 });
+      note(`ты сам подсказал к загадке: «${hintT}» — попросит ещё, подскажи по-другому: по смыслу, без названий букв`);
       say(hintT, 'wink', { noNote: true, words: true });
       clearTimeout(bubbleTimer);
       bubbleTimer = setTimeout(hideBubble, 30000);
@@ -1553,7 +1556,21 @@ function askRiddle(text) {
   if (state.visible && !state.seq) speak();
   else {
     const t0 = performance.now();
+    const gen = shownGen;
+    const drop = () => {
+      if (!(idea.asked?.bank && idea.asked.t === t)) return;
+      idea.asked = null;
+      bank.at = 0;
+      endWait();
+      hintInput('');
+    };
     const iv = setInterval(() => {
+      // пока летел, случилось другое («мне одиноко», «спрячься», новый вопрос) — загадку молча снимаем
+      if (gen !== shownGen) {
+        clearInterval(iv);
+        drop();
+        return;
+      }
       // «Попался!» после подглядывания — договорить, потом загадка
       if (state.visible && !state.seq && !voice.active) {
         clearInterval(iv);
@@ -1561,13 +1578,7 @@ function askRiddle(text) {
       } else if (performance.now() - t0 > 25000) {
         clearInterval(iv);
         if (state.visible && !state.seq) speak();
-        else if (idea.asked?.bank && idea.asked.t === t) {
-          // так и не вылез — из темноты загадку не говорим: ждать ответа не на что
-          idea.asked = null;
-          bank.at = 0;
-          endWait();
-          hintInput('');
-        }
+        else drop(); // так и не вылез — из темноты загадку не говорим: ждать ответа не на что
       }
     }, 200);
   }

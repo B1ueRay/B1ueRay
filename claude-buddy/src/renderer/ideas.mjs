@@ -218,8 +218,10 @@ export const RIDDLE_HINT = /^(?:(?:а|ну|ой|хм|клод|колобок|я)
 export function riddleHint(text, asked, star, bank, now = Date.now()) {
   if (!RIDDLE_HINT.test(text.trim()) || bank.hinted === bank.key) return '';
   // голое «не знаю / трудно» — только сразу после загадки: дальше это скорее ответ на вопрос модели о другом
-  const bare = /^(?:(?:а|ну|ой|хм|клод|колобок|я)[\s,]+)?(?:не\s+знаю|трудно|сложно)/iu.test(text.trim());
-  const o = asked ? (asked.bank ? asked : null) : bankOpen(star, bank, now) && (!bare || (bank.turns || 0) <= 1) ? star : null;
+  // «не знаю, подскажи» — уже не голое: просит подсказку прямо
+  const bare = /^(?:(?:а|ну|ой|хм|клод|колобок|я)[\s,]+)?(?:не\s+знаю|трудно|сложно)/iu.test(text.trim()) && !/подска/iu.test(text);
+  const fresh = !bare || (bank.turns || 0) <= 1;
+  const o = asked ? (asked.bank && fresh ? asked : null) : bankOpen(star, bank, now) && fresh ? star : null;
   const w = o && /^Загадка/.test(o.t) && /^\s*(\p{L}+)\s*(?:[(;:,—]|$)/u.exec(o.ans || '');
   if (!w) return '';
   const n = [...w[1]].length;
