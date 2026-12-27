@@ -116,6 +116,13 @@ const TOOLS = [
 // Модели, у которых есть серверный refusal-fallback (fallbacks: "default").
 const FALLBACK_MODELS = new Set(['claude-opus-5-5', 'claude-sonnet-5-5', 'claude-fable-5-2', 'claude-fable-5-1', 'claude-opus-5']);
 const MAX_HISTORY = 40;
+// [цена] пауза дольше часа — кэш промпта уже протух (самый долгий TTL — час), и следующий ход всё равно перепишет
+// ВСЮ историю по цене записи (хвост от 10 сообщений — часовой, ×2). Старый разговор колобку почти не нужен: заметка скажет,
+// сколько прошло, долгая память — в system. Оставляем последние обмены (от COLD_KEEP сообщений, по границе реплики)
+const COLD_MS = 65 * 60000;
+const COLD_KEEP = 6;
+// обычная реплика пользователя (не tool_result) — по ней режем историю, не разрывая пары tool_use / tool_result
+const plainUser = (m) => m.role === 'user' && (typeof m.content === 'string' || (Array.isArray(m.content) && !m.content.some((b) => b.type === 'tool_result')));
 // "Тихие" инструменты: если ответ уже содержит реплику, второй запрос к API ради них не делаем.
 // Объяснялка — не тихая: после неё нужен второй круг, где он рассказывает по шагам (шаги листаются в такт фразам),
 // а если окошки выключены — объясняет словами.
@@ -282,6 +289,16 @@ class Brain {
     return this.memoryText;
   }
 
+  trimCold() {
+    if (this.lastGapMs < COLD_MS || this.messages.length <= COLD_KEEP) return;
+    let cut = this.messages.length - COLD_KEEP;
+    while (cut > 0 && !plainUser(this.messages[cut])) cut -= 1;
+    if (cut <= 0) return;
+    this.messages = this.messages.slice(cut);
+    this.memoryText = null; // префикс всё равно пишется заново — заодно свежие уроки и давность записей
+    this.stripThinking(); // как в trimHistory: оставшиеся thinking-блоки родились при другом префиксе
+  }
+
   trimHistory() {
     if (this.messages.length <= MAX_HISTORY) return;
     // Режем только с начала и только по границе "обычного" сообщения пользователя (не tool_result).
@@ -327,6 +344,7 @@ class Brain {
       return;
     }
 
+    this.trimCold();
     this.trimHistory();
     // скриншот остаётся в истории и на следующих ходах — «видел экран» считаем, пока картинка в контексте
     // (уже после обрезки: срезанный снимок урокам не мешает). Свой снимок через look_at_screen лежит внутри tool_result

@@ -124,6 +124,10 @@ function publicView(cfg) {
   view.ttsReady = tts.ready(cfg); // renderer знает только «нейроголос есть / нет»
   // до 06.01.2027 — предупредить заранее: этот голос OpenAI скоро выключат
   view.ttsSunset = view.ttsReady && !tts.retired(cfg) && tts.retired(cfg, tts.OPENAI_TTS_GONE);
+  // с 06.01.2027 этот голос OpenAI выключен: renderer сразу говорит системным (а не ловит отказ первой фразой каждого запуска),
+  // мультик пишет со шкатулкой, и один раз объясняет, почему голос стал другим
+  view.ttsGone = view.ttsReady && tts.retired(cfg);
+  if (view.ttsGone) view.ttsReady = false;
   // чей ключ — как решит merge (старый конфиг без ttsKeyFor: по виду ключа), чтобы окно настроек писало то же, что сделает main
   view.ttsKeyFor = cfg.ttsApiKey ? cfg.ttsKeyFor || tts.keyOwner(cfg.ttsApiKey, cfg.ttsProvider) : '';
   // подпись настроек голоса (хэш, ключа в ней нет): renderer сбрасывает «нейроголос сломан», только если она поменялась

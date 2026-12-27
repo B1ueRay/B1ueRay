@@ -50,7 +50,7 @@ voice.onNeuralFail = (code) => {
   toast(why ? `Нейроголос: ${why} — говорю системным голосом. Загляни в настройки голоса.` : 'Нейроголос не отвечает — пока говорю системным.', 6000);
 };
 voice.onPoorVoice = () => {
-  if (cfg.ttsReady) return;
+  if (cfg.ttsReady || cfg.ttsGone) return; // выключенный голос OpenAI объясняет свой тост (ttsSunsetNotice)
   try {
     if (localStorage.getItem('buddy.poorVoiceHint')) return;
     localStorage.setItem('buddy.poorVoiceHint', '1');
@@ -250,10 +250,12 @@ function cleanSpeech(text) {
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 // хоткей по-человечески: CommandOrControl+Alt+Shift+L → Ctrl+Alt+Shift+L
 const hk = (k) => (k || '').replace(/CommandOrControl|CmdOrCtrl/g, 'Ctrl');
-// "мешок" без повторов: фраза не вернётся, пока не прозвучат остальные, и не пойдёт дважды подряд
+// "мешок" без повторов: фраза не вернётся, пока не прозвучат остальные, и не пойдёт дважды подряд.
+// [49] Короткие списки (BACK_LUNCH, WIGGLE_AGAIN, факты про космос) — тоже через мешок и журнал: раньше список
+// короче трёх брался наугад и не помечался сказанным — «обед» звучал одной и той же фразой через день
 const bags = new WeakMap();
 const pickRaw = (arr, quietMs = 0) => {
-  if (arr.length < 3) return arr[Math.floor(Math.random() * arr.length)];
+  if (!arr?.length) return null; // всё отфильтровали — сказать нечего (раньше тут был undefined)
   let bag = bags.get(arr);
   if (!bag || !bag.queue.length) {
     const queue = [...arr].sort(() => Math.random() - 0.5);
@@ -273,7 +275,8 @@ const pickRaw = (arr, quietMs = 0) => {
   let i = ok.length ? ok[Math.floor(Math.random() * two)] : -1;
   if (i < 0) {
     if (quietMs) return null;
-    i = 0;
+    // всё звучало недавно — берём то, что звучало давнее всего (как на телефоне), а не первое в мешке
+    i = bag.queue.reduce((best, x, j) => (at(x) < at(bag.queue[best]) ? j : best), 0);
   }
   bag.last = bag.queue.splice(i, 1)[0];
   markSaid(keyOf(bag.last));
@@ -805,7 +808,7 @@ function greet(awayMs = Infinity) {
 function newYear(days = 0) {
   const ny = newYearLines(cfg.kidsMode);
   if (!ny || (cfg.kidsMode && kidNight()) || !fresh(ny[0][0], 5 * 24 * 3600000)) return false;
-  markSaid(ny[0][0]); // pick из массива короче 3 сам не помечает
+  markSaid(ny[0][0]); // свежесть проверяли по первой строке — её и помечаем (pick пометит то, что скажет)
   if (days >= 2) note(`не виделись ${plural(days, 'день', 'дня', 'дней')}`);
   say(...pick(ny));
   setTimeout(() => scene.waveHello(2.5), 2200);
@@ -849,7 +852,7 @@ const BACK_SHORT = [
   ['Ты вернулся — значит, всё снова на своих местах.', 'love'],
   ['С возвращением! Я почти не скучал. Ладно, скучал.', 'love'],
   ['Ага, ты тут! А я как раз размялся. Мысленно.', 'happy'],
-  ['О, вернулся! Ничего не горело — я проверял.', 'happy'],
+  ['О, вернулся! Ничего не горело — я бы заметил, я тут сижу.', 'happy'],
   ['Ты вернулся! Отчёт: тишина, порядок, один зевок.', 'happy'],
   ['Пока тебя не было, я охранял курсор. Он никуда не ушёл.', 'smug'],
   ['Снова в деле? Отлично, я тоже. В смысле, сижу.', 'happy'],
@@ -868,8 +871,16 @@ const BACK_LONG = [
 const BACK_LUNCH = [
   ['Ну как, пообедал? Я вот кристаллик погрыз. Шучу, он невкусный.', 'happy'],
   ['С возвращением с обеда! Теперь главное — не уснуть. Мне тоже.', 'sleepy'],
+  ['О, с обеда! Надеюсь, был суп, а не «перекусил на бегу».', 'happy'],
+  ['Пообедал? Теперь самое сложное — убедить мозг, что обед закончился.', 'sleepy'],
+  ['С возвращением! А я тут пообедал солнечным светом. Сытно и совсем без крошек.', 'wink'],
+  ['Обед засчитан. Следующая остановка — чай часа в три.', 'smug'],
 ];
-const BACK_NIGHT = [['Ты чего вернулся в такое время? Иди спать, ёпт. Ладно, посижу с тобой.', 'sleepy']];
+const BACK_NIGHT = [
+  ['Ты чего вернулся в такое время? Иди спать, ёпт. Ладно, посижу с тобой.', 'sleepy'],
+  ['Ночная смена? Ладно, я с тобой. Но кофе не предлагаю — ночью только чай.', 'sleepy'],
+  ['Ого, вернулся посреди ночи. Я сделаю вид, что не спал. Ты тоже.', 'wink'],
+];
 function welcomeBack(min, { slept: wasAsleep = false } = {}) {
   if (!state.visible || state.seq || voice.active || (reply && !reply.done)) return false;
   const h = new Date().getHours();
@@ -1049,6 +1060,9 @@ const WAKE_BACK = [
   ['А? Что? Я тут! Просто глаза отдыхали.', 'surprised'],
   ['Ох, задремал. Ты где пропадал?', 'sleepy'],
   ['Пришёл! А я уж думал, ты меня бросил.', 'love'],
+  ['Ой, ты тут! А я, кажется, на секундочку моргнул. Минут на десять.', 'embarrassed'],
+  ['Проснулся! Мне снилось, что я квадратный. Жуть.', 'scared'],
+  ['О, привет! Я не спал, я экономил батарейку.', 'wink'],
 ];
 const WAKE_POKE = [
   ['М-м… ещё пять минуточек…', 'sleepy'],
@@ -1354,13 +1368,7 @@ function newReply() {
 
 // [факт] свежий (за 2 ч не звучал) проверенный факт из болтовни; нет — null, и «да» уйдёт модели
 function pickFact(space) {
-  const all = kidFacts(space);
-  if (all.length >= 3) return pick(all, 2 * 3600000);
-  const ok = all.filter(([t]) => fresh(t, 2 * 3600000)); // «про космос»: pickRaw на коротком списке — наугад и без памяти
-  if (!ok.length) return null;
-  const [t, e] = ok[Math.floor(Math.random() * ok.length)];
-  markSaid(t);
-  return [soft(t), e];
+  return pick(kidFacts(space), 2 * 3600000); // [49] и на двух фактах «про космос» мешок помнит, что сказал
 }
 
 function send(text, withScreen = false) {
@@ -1401,6 +1409,7 @@ function send(text, withScreen = false) {
     const body = bankT.replace(/^Загадка[:!]\s*(\S)/u, (_, c) => c.toUpperCase());
     const emo = RIDDLES.find((x) => x[0] === bankT)?.[1] || 'thinking';
     whenShown(() => {
+      if (idea.asked?.bank) idea.asked.saidAt = Date.now(); // повтор — как заново загадал: его тычок до этого уже не «вопрос после загадки»
       say(`Повторяю! ${body}`, 'happy', { noNote: true, words: true, parts: [{ text: 'Повторяю!', emotion: 'happy' }, { text: body, emotion: emo }] });
       clearTimeout(bubbleTimer);
       bubbleTimer = setTimeout(hideBubble, 30000);
@@ -1418,7 +1427,7 @@ function send(text, withScreen = false) {
     logChat('you', text);
     return;
   }
-  if (idea.asked?.bank && ownSaidAt > (idea.asked.saidAt || idea.asked.at)) bank.turns = Math.max(bank.turns, 2); // после загадки он спрашивал о своём
+  if (idea.asked?.bank && ownSaidAt > Math.max(idea.asked.saidAt || 0, idea.asked.at)) bank.turns = Math.max(bank.turns, 2); // после загадки он спрашивал о своём
   const hintT = cfg.kidsMode && text && !withScreen ? riddleHint(text, idea.asked, star, bank) : '';
   if (hintT) {
     endWait();
@@ -1440,6 +1449,7 @@ function send(text, withScreen = false) {
         starGate(star, idea.asked, true);
       } else Object.assign(star, { last: Date.now(), tries: star.tries + 1 });
       note(`ты сам подсказал к загадке: «${hintT}» — попросит ещё, подскажи по-другому: по смыслу, без названий букв`);
+      if (idea.asked?.bank) idea.asked.saidAt = Date.now();
       say(hintT, 'wink', { noNote: true, words: true });
       clearTimeout(bubbleTimer);
       bubbleTimer = setTimeout(hideBubble, 30000);
@@ -2555,18 +2565,25 @@ function kidsNotice() {
   }
 }
 setTimeout(kidsNotice, 3000);
-// [голос] до 06.01.2027: нейроголос OpenAI скоро выключат — один раз заранее подсказать, куда переключиться
+// [голос] до 06.01.2027: нейроголос OpenAI скоро выключат — один раз заранее подсказать, куда переключиться.
+// После — уже выключен (ttsGone: main не считает его готовым, говорим системным) — один раз сказать, почему голос другой
 function ttsSunsetNotice() {
-  if (!cfg.ttsSunset) return;
+  if (!cfg.ttsSunset && !cfg.ttsGone) return;
+  const key = cfg.ttsGone ? 'buddy.ttsGone' : 'buddy.ttsSunset';
   try {
-    if (localStorage.getItem('buddy.ttsSunset')) return;
+    if (localStorage.getItem(key)) return;
   } catch {
     /* без памяти — подскажем */
   }
   if (!state.visible || state.seq || els.toast.classList.contains('on')) return void setTimeout(ttsSunsetNotice, 5000);
-  toast('С 6 января OpenAI выключает этот нейроголос. Чтобы голос остался живым: Настройки → Голос → Нейроголос → Яндекс или ElevenLabs.', 12000);
+  toast(
+    cfg.ttsGone
+      ? 'OpenAI выключил этот нейроголос 6 января — пока говорю системным. Вернуть живой голос: Настройки → Голос → Нейроголос → Яндекс или ElevenLabs.'
+      : 'С 6 января OpenAI выключает этот нейроголос. Чтобы голос остался живым: Настройки → Голос → Нейроголос → Яндекс или ElevenLabs.',
+    12000,
+  );
   try {
-    localStorage.setItem('buddy.ttsSunset', '1');
+    localStorage.setItem(key, '1');
   } catch {
     /* не запомнили — покажем ещё раз */
   }
@@ -2588,12 +2605,12 @@ const POKES = [
   ['О, внимание! Обожаю внимание.', 'love'],
   ['Бип-буп. Робот активирован. Ну чего, кожаный?', 'wink'],
   ['Клик засчитан. На сотом — ничего не будет.', 'smug'],
-  ['Тык принят. Обработка займёт… всё, обработал.', 'smug'],
+  ['Тык получен, тык обработан. Сервис «колобок» к вашим услугам.', 'smug'],
   ['Ой! Предупреждать надо. Хотя бы «тук-тук».', 'surprised'],
   ['Это было «привет» или «проснись»? Я на всякий случай сразу оба.', 'wink'],
   ['Хи! Я щекотливый. Это не баг, это фича.', 'laugh'],
   ['Нажал на колобка — получил колобка. Всё работает.', 'happy'],
-  ['Эй, я не кнопка лифта! Хотя тоже приезжаю.', 'laugh'],
+  ['Я тебе не лифт! Хотя тоже приезжаю, когда зовут.', 'laugh'],
 ];
 const POKE_AT = {
   crown: [
@@ -2790,17 +2807,26 @@ const TAP_AT = {
     ['Яблок нет. И не будет. Это декоративное дерево, кожаный.', 'smug'],
     ['Эй, это моё дерево! Я с ним по вечерам разговариваю.', 'angry'],
     ['Тише, там птичка живёт. Воображаемая.', 'love'],
+    ['Щекотно дереву! Оно, между прочим, тоже живое. Почти.', 'laugh'],
+    ['Не тряси — листики осыплются, а новые растут целую вечность.', 'scared'],
+    ['Это дерево желаний. Загадай что-нибудь. Только не яблоко.', 'wink'],
   ],
   mug: [
     ['Кружку не трогай! Там последний кофе. Ну, был.', 'sad'],
     ['Это моя кружка! Видишь надпись? Нет? Потому что её нет. Но кружка моя.', 'smug'],
     ['Хочешь кофе? Я бы налил, но у меня лапки.', 'embarrassed'],
+    ['Аккуратно, кружка любимая! Других у меня нет.', 'scared'],
+    ['Дзынь! Пустая кружка звенит громче всех.', 'laugh'],
+    ['В кружке какао. Воображаемое. Зато всегда горячее.', 'love'],
   ],
   island: [
     ['Эй, не раскачивай остров! Я тут вообще-то сижу.', 'scared'],
     ['Тук-тук. Кто там? Земля. Смешно же, ну.', 'laugh'],
     ['Землетрясение! А, это ты. Фух.', 'surprised'],
     ['Осторожно, остров летает на честном слове.', 'thinking'],
+    ['Остров качается — значит, мы летим. Держись крепче!', 'happy'],
+    ['Тише-тише, остров не любит щекотку. Я тоже.', 'embarrassed'],
+    ['Бум! Остров на месте, гриб на месте, я на месте. Проверка пройдена.', 'smug'],
   ],
 };
 const islandTap = { at: -1e9 };
@@ -3114,8 +3140,11 @@ const STRETCH_LINES = [
   ['Ты уже полтора часа без перерыва. Встань, потянись — я покажу как!', 'thinking'],
   ['Слушай, спина не казённая. Давай вместе потянемся, а?', 'love'],
   ['Полтора часа в экран! Я колобок, и то у меня всё затекло.', 'sleepy'],
+  ['Полтора часа без перерыва — это рекорд. Отметим? Встань и потянись!', 'happy'],
+  ['Предлагаю перерыв: две минуты потягушек — и голова снова варит.', 'thinking'],
+  ['Ты сидишь уже полтора часа. Я сижу всегда, но я колобок. А тебе — размяться!', 'love'],
 ];
-const TYPING_LINES = ['тыц-тыц-тыц…', 'ух, строчит…', 'пальцы не дымятся?', 'клац-клац-клац…'];
+const TYPING_LINES = ['тыц-тыц-тыц…', 'ух, строчит…', 'пальцы не дымятся?', 'клац-клац-клац…', 'клавиатура в огне…', 'тыдыщ-тыдыщ…', 'пишет, пишет, пишет…', 'буквы кончатся — скажи.'];
 api.onPresence?.(({ idle }) => {
   const now = Date.now();
   if (idle >= 300) {
