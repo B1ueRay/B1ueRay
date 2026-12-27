@@ -3,7 +3,7 @@ import { BuddyScene } from './scene.js';
 import { Voice, Mic } from './voice.js';
 import { Sfx } from './sfx.js';
 import { KIDS_NOTICE, kidsInput, kidsMask, kidsShown, kidsSoften, kidsWhole } from './kids.mjs';
-import { IDEA, IDEA_SHRUG, IDEA_TASK, IDEA_NUDGE, KID_IDLE, KID_OPEN, KID_BACK, kidNight, kidNightPool, nextBreak, breakShown, ideaPool, starGate, starNote, starRefund, KID_POKES, KID_POKE3, RIDDLES, RIDDLE, RIDDLE_LEAD, RIDDLE_WAIT, RIDDLE_OFFER, riddleWant, riddleNote, bankNote, kidIdle, nightKind, RIDDLE_AGAIN, riddleAgain, riddleHint, STARS_ASK, starsLine, holidayLines, newYearLines } from './ideas.mjs';
+import { IDEA, IDEA_SHRUG, IDEA_TASK, IDEA_NUDGE, KID_IDLE, KID_OPEN, KID_BACK, kidNight, kidNightPool, nextBreak, breakShown, ideaPool, starGate, starNote, starRefund, KID_POKES, KID_POKE3, RIDDLES, RIDDLE, RIDDLE_LEAD, RIDDLE_WAIT, RIDDLE_OFFER, FACT_OFFER, factWant, kidFacts, riddleWant, riddleNote, bankNote, kidIdle, nightKind, RIDDLE_AGAIN, riddleAgain, riddleHint, STARS_ASK, starsLine, holidayLines, newYearLines, RIDDLE_HINT } from './ideas.mjs';
 import { moodOf } from './mood.mjs';
 import { Explainer } from './explainer.js';
 
@@ -696,7 +696,8 @@ voice.onIdle = () => {
 const UNMUTED = ['О, меня снова слышно!', 'Звук вернулся — и я с ним.', 'Ау! Слышишь? Отлично.'];
 // at — окно «ещё!» (обновляется на ответах про загадку); asked — когда загадал (30 мин без затей-загадок); turns — реплик с её произнесения
 // offerAt — когда он сам сказал «хочешь загадку?» (say ставит и обнуляет: важно, чтобы это была его ПОСЛЕДНЯЯ реплика)
-const bank = { at: 0, key: 0, asked: 0, turns: 0, offerAt: 0 }; // выше say(): say() его трогает
+// factAt — то же для «хочешь, расскажу удивительное?» (factSpace — «…про космос?»)
+const bank = { at: 0, key: 0, asked: 0, turns: 0, offerAt: 0, factAt: 0, factSpace: false }; // выше say(): say() его трогает
 let ownSaidAt = 0; // когда он сам сказал что-то не по загадке (болтовня, тычок) — «не знаю» после этого может быть про то
 function say(text, emotion = 'happy', opts = {}) {
   if (!opts.noNote) ownSaidAt = Date.now();
@@ -705,6 +706,9 @@ function say(text, emotion = 'happy', opts = {}) {
   if (w) [text, emotion] = [w[0], emotion && w[1]];
   text = soft(text, !opts.raw);
   bank.offerAt = cfg?.kidsMode && RIDDLE_OFFER.test(text) ? Date.now() : 0; // «хочешь загадку?» — «да» в ответ значит загадку; сказал другое — уже нет
+  const fo = cfg?.kidsMode && text.match(FACT_OFFER); // «хочешь, расскажу удивительное?» — «да» в ответ значит факт; сказал другое — уже нет
+  bank.factAt = fo ? Date.now() : 0;
+  bank.factSpace = Boolean(fo?.[1]);
   if (!opts.noNote) note(`ты сам сказал: «${text.slice(0, 120)}»`);
   if (emotion) {
     scene.setEmotion(emotion, 5);
@@ -845,12 +849,21 @@ const BACK_SHORT = [
   ['Ты вернулся — значит, всё снова на своих местах.', 'love'],
   ['С возвращением! Я почти не скучал. Ладно, скучал.', 'love'],
   ['Ага, ты тут! А я как раз размялся. Мысленно.', 'happy'],
+  ['О, вернулся! Ничего не горело — я проверял.', 'happy'],
+  ['Ты вернулся! Отчёт: тишина, порядок, один зевок.', 'happy'],
+  ['Пока тебя не было, я охранял курсор. Он никуда не ушёл.', 'smug'],
+  ['Снова в деле? Отлично, я тоже. В смысле, сижу.', 'happy'],
+  ['Вернулся! Экран без тебя скучал. Я — самую малость.', 'love'],
+  ['А, это ты. А я уж думал, курьер.', 'laugh'],
 ];
 const BACK_COUNT = ['С возвращением! Уже {backs} за день уходишь — ты прям бумеранг.', 'laugh'];
 const BACK_LONG = [
   ['Ну наконец-то! Я уж хотел объявление вешать: «Пропал кожаный».', 'embarrassed'],
   ['Ты где шлялся, блин? Я тут чуть мхом не порос.', 'angry'],
   ['Вернулся! А я уж думал, ты меня на калькулятор променял.', 'love'],
+  ['О, вернулся! Я за это время успел подумать обо всём. Два раза.', 'thinking'],
+  ['С возвращением! Ничего важного не случилось — я проверял каждые пять минут.', 'happy'],
+  ['Долго тебя не было! Ну ладно, главное — вернулся. Как там снаружи?', 'love'],
 ];
 const BACK_LUNCH = [
   ['Ну как, пообедал? Я вот кристаллик погрыз. Шучу, он невкусный.', 'happy'],
@@ -1190,6 +1203,12 @@ const FREE_WILL = {
     'Круг почёта! Аплодисменты можно.',
     'Кто первый до облака? А, я один. Тогда я!',
     'Небольшой облёт острова. Всё спокойно, гриб на месте.',
+    'Полёт нормальный! Ну, для колобка.',
+    'Короткий рейс: остров — облако — остров. Без багажа.',
+    'Иду на второй круг. Первый был тренировочный.',
+    'Высота — три колобка. Личный рекорд!',
+    'Экипаж: я. Пассажиры: тоже я. Все на месте.',
+    'Проверяю, не уплыл ли остров. Не уплыл, молодец.',
   ]],
   dance: ['happy', [
     'Ла-ла-ла, никто не смотрит — танцую!',
@@ -1207,6 +1226,12 @@ const FREE_WILL = {
     'Гриб — лучшая сцена в мире. Мягкая и в горошек.',
     'Два шага влево, два вправо — и я уже чемпион.',
     'Долго сидишь — потанцуй. Это закон колобков.',
+    'Шаг вперёд, шаг назад — уже хореография.',
+    'Это современный танец. Если непонятно — значит, получилось.',
+    'Пляшу под внутренний плейлист. Сегодня там бодрое.',
+    'Танцпол — один гриб, публика — ты. Аншлаг!',
+    'Ритм ловлю, ритм ловлю… поймал!',
+    'Без танцев я быстро становлюсь квадратным. А мне нельзя.',
   ]],
   backflip: ['smug', [
     'Смотри, что умею!',
@@ -1224,6 +1249,12 @@ const FREE_WILL = {
     'Приземлился точно на гриб. Гриб, спасибо, что не уехал.',
     'Хоп! Корона на месте? На месте.',
     'Внимание, трюк! Я круглый, мне можно.',
+    'Сальто! Страховка — гриб, он мягкий.',
+    'Сделал сальто. Отменить нельзя, только повторить.',
+    'Хоп! Физику не обманешь, но удивить можно.',
+    'Оборот назад! Смотрю на вещи с другой стороны.',
+    'Приземлился! Судьи совещаются. Судьи — это гриб.',
+    'Сальто! Голова кругом. У меня, правда, всё — голова.',
   ]],
   stretch: ['sleepy', [
     'Ааах… засиделся я тут.',
@@ -1240,6 +1271,12 @@ const FREE_WILL = {
     'Размялся — и снова как новенький.',
     'Минутку, распрямляюсь. Был колобок — станет… тоже колобок.',
     'Потянулся к облаку — облако потянулось ко мне. Ничья.',
+    'Растягиваюсь медленно, как утро выходного дня.',
+    'Перезагрузка через потягушки. Работает не хуже, чем выключить и включить.',
+    'Тянусь вверх, тянусь вбок… всё, теперь я овальный.',
+    'Потянулся — и на секунду стал длиннее. Потом передумал.',
+    'Разминка: тянемся вверх, будто там что-то интересное.',
+    'Колобок, растянутый на полтора колобка. Красиво же.',
   ]],
 };
 // своё для времени суток — добавляется к общим репликам трюка
@@ -1260,6 +1297,10 @@ const FW_PLAN = {
   evening: ['stretch', 'stretch', 'dance', 'backflip'],
 };
 const FW_PACE = { night: 2, morning: 1.3, noon: 1, afternoon: 0.8, late: 1.3, evening: 1.6 };
+// [свежесть] взрослому за день — не больше TALK_CAP реплик от скуки и к трюкам. Кто весь день у экрана и не печатает, слышал бы
+// их под сотню в день, и к третьему дню почти всё уже звучало (sim48: 86 % повторов). Дальше трюки молча, болтовня — завтра. Детям — как было
+const TALK_CAP = 30;
+const talkLeft = () => cfg.kidsMode || dayStat('talk') < TALK_CAP;
 const fwLines = new Map(); // одни и те же массивы — чтобы у мешка была память
 function freeWillLines(name, part) {
   const k = `${name}:${part}`;
@@ -1278,8 +1319,11 @@ setInterval(() => {
   state.nextFreeWill = now + (2 + Math.random() * 4) * 60000 * FW_PACE[part];
   const name = pick(FW_PLAN[part]);
   // реплика — не к каждому трюку, и не та, что была за последние 2 часа: молча тоже смешно
-  const line = Math.random() < (cfg.kidsMode ? 0.6 : 0.45) && pick(freeWillLines(name, part), 2 * 3600000); // взрослому чаще молча: 23 реплики трюков за день — много
-  if (line) say(fill(line), FREE_WILL[name][0]);
+  const line = talkLeft() && Math.random() < (cfg.kidsMode ? 0.6 : 0.45) && pick(freeWillLines(name, part), 2 * 3600000); // взрослому чаще молча: 23 реплики трюков за день — много
+  if (line) {
+    if (!cfg.kidsMode) dayStat('talk', 1);
+    say(fill(line), FREE_WILL[name][0]);
+  }
   (async () => {
     await doTrick(name);
     // изредка комбо: прилетел — и сразу сальто
@@ -1301,10 +1345,22 @@ let reply = null;
 function newReply() {
   shownGen += 1;
   bank.offerAt = 0; // ответила модель — «да» дальше про её слова, а не про «хочешь загадку?»
+  bank.factAt = 0;
   state.pendingHide = false; // прощание из прошлого ответа не должно сработать на новом
   lastVoiceEmo = '';
   reply = { id: ++reqId, raw: '', pos: 0, shown: '', sent: '', segs: [], emotion: 'neutral', gotText: false, done: false };
   return reply;
+}
+
+// [факт] свежий (за 2 ч не звучал) проверенный факт из болтовни; нет — null, и «да» уйдёт модели
+function pickFact(space) {
+  const all = kidFacts(space);
+  if (all.length >= 3) return pick(all, 2 * 3600000);
+  const ok = all.filter(([t]) => fresh(t, 2 * 3600000)); // «про космос»: pickRaw на коротком списке — наугад и без памяти
+  if (!ok.length) return null;
+  const [t, e] = ok[Math.floor(Math.random() * ok.length)];
+  markSaid(t);
+  return [soft(t), e];
 }
 
 function send(text, withScreen = false) {
@@ -1355,7 +1411,14 @@ function send(text, withScreen = false) {
   }
   // «подскажи» к загадке из запаса — первую подсказку скажем сами (слово-пример и число букв), без модели. Это попытка, как у модели:
   // до первого ответа талона ещё нет — заводим (starGate), после — +1 к попыткам; окно талона и «ещё» — с этой минуты
-  if (idea.asked?.bank && ownSaidAt > idea.asked.at) bank.turns = Math.max(bank.turns, 2); // после загадки он спрашивал о своём
+  // подсказка ждёт, пока он вылезет: её отменили (shownGen) или так и не вылез — больше не ждёт
+  if (bank.hintPending && (bank.hintGen !== shownGen || Date.now() - bank.hintT > 26000)) bank.hintPending = 0;
+  if (cfg.kidsMode && text && bank.hintPending === bank.key && RIDDLE_HINT.test(text.trim())) {
+    els.input.value = ''; // «подскажи!» второй раз, пока первая летит, — она и прозвучит
+    logChat('you', text);
+    return;
+  }
+  if (idea.asked?.bank && ownSaidAt > (idea.asked.saidAt || idea.asked.at)) bank.turns = Math.max(bank.turns, 2); // после загадки он спрашивал о своём
   const hintT = cfg.kidsMode && text && !withScreen ? riddleHint(text, idea.asked, star, bank) : '';
   if (hintT) {
     endWait();
@@ -1363,7 +1426,11 @@ function send(text, withScreen = false) {
     hushReply();
     els.input.value = '';
     logChat('you', text);
+    Object.assign(bank, { hintPending: bank.key, hintGen: shownGen, hintT: Date.now() }); // второе «подскажи», пока эта летит, — не вторая такая же
+    const pendKey = bank.key;
     whenShown(() => {
+      if (bank.hintPending === pendKey) bank.hintPending = 0;
+      if (bank.hinted === bank.key) return;
       // попытка и «ты сам подсказал» — когда подсказка правда прозвучала (отложенную могли отменить «спрячься» или ответ)
       bank.hinted = bank.key;
       bank.at = Date.now();
@@ -1379,6 +1446,19 @@ function send(text, withScreen = false) {
     });
     waitAnswer({ shrug: RIDDLE_WAIT, ms: RIDDLE.waitMs });
     cbWait.idea = true;
+    return;
+  }
+  // [факт] «да» на его же «хочешь, расскажу удивительное?» — проверенный факт из болтовни, без модели (0 ₽, 0 мс).
+  // Свежего (за 2 ч не звучал) нет, ночь, открыто окошко — «да» уходит модели, как раньше
+  const fact = cfg.kidsMode && text && !withScreen && !kidNight() && !explainer.open && factWant(text, bank.factAt) && pickFact(bank.factSpace);
+  if (fact) {
+    endWait();
+    touch();
+    hushReply();
+    bank.factAt = 0;
+    els.input.value = '';
+    logChat('you', text);
+    whenShown(() => say(fact[0], fact[1], { words: true }));
     return;
   }
   if (cfg.has_apiKey && cfg.kidsMode && text && !withScreen && !kidNight() && !explainer.open && riddleWant(text, bank.at, Boolean(idea.asked?.bank) || (star.key === bank.key && !star.given), Date.now(), bank.offerAt)) {
@@ -1550,6 +1630,7 @@ function askRiddle(text) {
   const line = `${lead} ${body}`;
   const speak = () => {
     if (!(idea.asked?.bank && idea.asked.t === t)) return;
+    idea.asked.saidAt = Date.now(); // «Попался!» или «привет» до загадки — не «его вопрос после неё»
     logChat('buddy', t); // в историю — когда сказал, а не когда собирался
     hintInput(hint);
     // голосом — двумя фразами: зачин весело, загадка своей интонацией (одной фразой «Ура, загадки!» звучало задумчиво)
@@ -2089,6 +2170,16 @@ const IDLE_LINES = [
   ['Кружка на моём острове всегда полная. Магия или лень — не знаю.', 'thinking'],
   ['Тихо так. Слышно, как гриб растёт. Шучу, он уже вырос.', 'happy'],
   ['Давай глубокий вдох. Я тоже сделаю. Мне, правда, нечем, но за компанию.', 'love'],
+  ['Курсор моргает — значит, ждёт. Совсем как я.', 'wink'],
+  ['Мысль дня: «потом» — это не время суток.', 'smug'],
+  ['Если работа не идёт — попей чаю. Работа не пойдёт, зато будет чай.', 'laugh'],
+  ['Я не подглядываю в экран. Я просто очень внимательно сижу рядом.', 'embarrassed'],
+  ['Напоминалка без повода: опусти плечи. Да, вот так. Спасибо.', 'love'],
+  ['На моём острове ноль непрочитанных писем. Не хвастаюсь. Хотя хвастаюсь.', 'smug'],
+  ['План: сделать самое мелкое дело из списка. Оно мелкое, оно не будет сопротивляться.', 'wink'],
+  ['Я мог бы сказать что-то умное. Но ты занят, а умное подождёт.', 'happy'],
+  ['Если что-то горит — скажи. Если не горит — тоже скажи, я порадуюсь.', 'love'],
+  ['Вкладок у тебя, наверное, больше, чем у меня мыслей. У меня их две, и обе про гриб.', 'laugh'],
 ];
 const DAY_LINES = {
   night: [
@@ -2096,6 +2187,8 @@ const DAY_LINES = {
     ['{time}. Это уже не вечер, это почти утро. Просто говорю.', 'sleepy'],
     ['Ночью код пишется легко. А утром читается с ужасом.', 'smug'],
     ['Тихо так… Только ты, я и вентилятор.', 'love'],
+    ['Ночью все решения кажутся гениальными. Утром — некоторые.', 'smug'],
+    ['Если это «последняя задача на сегодня», то она последняя уже третий раз.', 'wink'],
   ],
   morning: [
     ['Утро{name}. Я проснулся, но мозг ещё грузится. Сорок процентов.', 'sleepy'],
@@ -2105,6 +2198,8 @@ const DAY_LINES = {
     ['Ты уже работаешь, а я ещё зеваю. Кто из нас тут бот?', 'smug'],
     ['Утро — время великих планов. Обед — время великих компромиссов.', 'wink'],
     ['{time}, а я уже на посту. Гриб ещё спит, я за двоих.', 'happy'],
+    ['Утро — лучшее время, чтобы сделать вид, что всё под контролем.', 'wink'],
+    ['Первым делом — самое противное. Вторым — кофе. Или наоборот, я не начальник.', 'laugh'],
   ],
   noon: [
     ['Уже {time}… Ты обедать собираешься? Спрашиваю за себя. Хотя я не ем.', 'thinking'],
@@ -2113,6 +2208,8 @@ const DAY_LINES = {
     ['До обеда держимся. Я в тебя верю. Гриб — не очень.', 'happy'],
     ['Полдень. Солнце в зените, продуктивность — где-то рядом.', 'smug'],
     ['Иди обедать, я посторожу экран. Честно-честно, ничего не нажму.', 'wink'],
+    ['Полдень. Половина дня позади, половина — героически впереди.', 'happy'],
+    ['Перед обедом все мысли — про еду. Даже мои, а я ем только впечатления.', 'thinking'],
   ],
   afternoon: [
     ['Послеобеденная кома, фаза первая: смотрим в экран и делаем вид, что думаем.', 'sleepy'],
@@ -2121,6 +2218,8 @@ const DAY_LINES = {
     ['Пообедал — и сразу в бой? Уважаю. Я бы лёг.', 'smug'],
     ['После обеда буквы на экране слегка плывут. У тебя тоже или это я?', 'sleepy'],
     ['Коварный час: до вечера далеко, а обед уже был.', 'thinking'],
+    ['После обеда «быстро гляну почту» длится минут сорок. Я засекал.', 'smug'],
+    ['Мозг после обеда в режиме энергосбережения. Это не лень, это экология.', 'sleepy'],
   ],
   late: [
     ['Финишная прямая! Главное — ничего нового не начинать. Особенно рефакторинг.', 'wink'],
@@ -2129,12 +2228,16 @@ const DAY_LINES = {
     ['К вечеру я как пельмень: мягкий и немного помятый.', 'sleepy'],
     ['Ещё чуть-чуть — и можно честно сказать «доделаю завтра».', 'smug'],
     ['Вечер близко. Сохрани всё, что дорого. Ctrl+S — лучший друг.', 'wink'],
+    ['Конец дня близко. Запиши, на чём остановился, — завтра спасибо скажешь.', 'wink'],
+    ['Под вечер любая задача кажется больше, чем она есть. Это не она выросла, это ты устал.', 'thinking'],
   ],
   evening: [
     ['Вечереет. Если работаешь — ты красавчик. Если залипаешь — тоже.', 'smug'],
     ['Уже {time}. Нормальные люди сериал смотрят, а мы тут… ну, тоже нормальные.', 'wink'],
     ['Вечер, тишина, только мы и баги. Романтика, блин.', 'love'],
     ['Может, закругляемся? Завтра ты всё равно это перепишешь.', 'sleepy'],
+    ['Вечер. Рабочие вкладки можно закрыть. Нет, не «одну последнюю».', 'smug'],
+    ['Если ты ещё работаешь — ты молодец. Если уже нет — тоже молодец. Я сегодня щедрый.', 'love'],
   ],
 };
 // [13] со счётчиками дня — только когда есть что посчитать
@@ -2174,9 +2277,11 @@ setInterval(() => {
   state.nextChat = now + (2 + Math.random() * 3) * 60000;
   // [затеи] вместо части болтовни — маленькое дело для тебя (детям чаще, взрослым изредка)
   if (((cfg.kidsMode && !idea.offered) || Math.random() < (cfg.kidsMode ? IDEA.kidsChance : IDEA.grownChance)) && offerIdea(now)) return;
-  if (Math.random() > 0.35) return;
+  if (Math.random() > 0.35 || !talkLeft()) return;
   const line = timeLine();
-  if (line) say(...line);
+  if (!line) return;
+  if (!cfg.kidsMode) dayStat('talk', 1);
+  say(...line);
 }, 15000);
 // [14] вопрос «на потом» из памяти: сам вспомнил, что ты рассказывал («ну что, собеседование прошло?»).
 // Текст написала модель ещё тогда, в remember; сейчас — заготовка, без запроса к API. Main отдаёт один вопрос и сразу
@@ -2483,6 +2588,12 @@ const POKES = [
   ['О, внимание! Обожаю внимание.', 'love'],
   ['Бип-буп. Робот активирован. Ну чего, кожаный?', 'wink'],
   ['Клик засчитан. На сотом — ничего не будет.', 'smug'],
+  ['Тык принят. Обработка займёт… всё, обработал.', 'smug'],
+  ['Ой! Предупреждать надо. Хотя бы «тук-тук».', 'surprised'],
+  ['Это было «привет» или «проснись»? Я на всякий случай сразу оба.', 'wink'],
+  ['Хи! Я щекотливый. Это не баг, это фича.', 'laugh'],
+  ['Нажал на колобка — получил колобка. Всё работает.', 'happy'],
+  ['Эй, я не кнопка лифта! Хотя тоже приезжаю.', 'laugh'],
 ];
 const POKE_AT = {
   crown: [

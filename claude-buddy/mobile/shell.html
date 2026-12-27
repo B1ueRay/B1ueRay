@@ -40,6 +40,7 @@ body {
   --tail: 50%;
   position: fixed; left: 0; bottom: 0;
   max-width: min(340px, calc(100vw - 24px)); min-width: 54px;
+  box-sizing: border-box; /* 340 — вместе с рамкой и полями: иначе коробка 363 px на 375-м экране и правый край в упор */
   padding: 11px 15px 12px;
   background: var(--paper); color: var(--ink);
   border: 2.5px solid var(--line); border-radius: 20px;
