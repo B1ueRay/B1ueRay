@@ -30,10 +30,16 @@ const C = {
 const R = 0.6; // радиус тела
 const BODY_Y = 0.64; // центр тела над точкой опоры
 const TAU = Math.PI * 2;
+const MOUTH_N = 16; // точек на губе
+const TONGUE_N = 24; // точек по краю языка (как у ShapeGeometry эллипса с 12 сегментами)
 
 // ---------- утилиты ----------
 const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
 const lerp = (a, b, k) => a + (b - a) * k;
+const smooth = (a, b, x) => {
+  const k = clamp((x - a) / (b - a), 0, 1);
+  return k * k * (3 - 2 * k);
+};
 const damp = (a, b, lambda, dt) => lerp(a, b, 1 - Math.exp(-lambda * dt));
 const ease = {
   outBack: (k) => 1 + 2.70158 * (k - 1) ** 3 + 1.70158 * (k - 1) ** 2,
@@ -194,10 +200,15 @@ export class BuddyScene {
     this.baseEmotion = 'neutral';
     this.activity = { listening: false, thinking: false, speaking: false, looking: false, sleeping: false };
     this.lip = { open: 0, round: 0 };
+    this.talk = 0; // [50] 0..1: «говорит» плавно (voice.speaking между фразами на миг падает в false)
+    this.listenK = 0; // [50] 0..1: «слушает» плавно
     this.micLevel = 0;
     this.nodT = -10; // кивок: «угу» во время диктовки, «принял» при отправке
     this.gaze = { x: 0, y: 0 }; // -1..1
     this.gazeTarget = { x: 0, y: 0 };
+    this.eyeGaze = { x: 0, y: 0 }; // [50] зрачки — быстрее головы
+    this.gazeTo = { x: 0, y: 0 };
+    this.blinkAgain = false;
     this.cursor = null;
     this.cursorMovedAt = -10;
     this.screenDir = -1;
@@ -208,6 +219,12 @@ export class BuddyScene {
     this.idleAct = null;
     this.nextIdleAct = 6;
     this.idleBag = [];
+    // [50] вздох на долгой тишине: с какого момента тихо, через сколько вздохнуть, ход вздоха и его вдох/выдох 0..1
+    this.quietAt = 0;
+    this.sighGap = 70 + Math.random() * 50;
+    this.sighT = -1;
+    this.sighIn = 0;
+    this.sighOut = 0;
     this.steamT = 0;
     this.glance = null;
     this.dragV = 0; // скорость перетаскивания островка (px/мс), тело кренится против движения
@@ -624,34 +641,54 @@ export class BuddyScene {
   }
 
   makeMouth() {
-    this.mouthMesh = new THREE.Mesh(new THREE.BufferGeometry(), new THREE.MeshBasicMaterial({ color: C.mouth, side: THREE.DoubleSide }));
-    this.tongueMesh = new THREE.Mesh(new THREE.BufferGeometry(), new THREE.MeshBasicMaterial({ color: C.tongue, side: THREE.DoubleSide }));
-    this.mouthLine = new THREE.Mesh(new THREE.BufferGeometry(), new THREE.MeshBasicMaterial({ color: C.outline, side: THREE.DoubleSide }));
+    // [50] рот, его обводка и язык — постоянные буферы: точки переписываются на месте, топология одна и та же.
+    // Раньше КАЖДАЯ смена рта (в речи — каждый кадр) строила три ShapeGeometry с триангуляцией и выкидывала
+    // старые: ~75 КБ мусора и 9 новых GL-буферов за кадр — больше половины всех аллокаций, пока он говорит
+    const strip = () => {
+      // рот — полоса между верхней и нижней губой: точки 2i (верх) и 2i+1 (низ), концы губ совпадают
+      const g = new THREE.BufferGeometry();
+      g.setAttribute('position', new THREE.BufferAttribute(new Float32Array((MOUTH_N + 1) * 2 * 3), 3).setUsage(THREE.DynamicDrawUsage));
+      const idx = [];
+      for (let i = 0; i < MOUTH_N; i += 1) idx.push(2 * i, 2 * i + 1, 2 * i + 2, 2 * i + 2, 2 * i + 1, 2 * i + 3);
+      g.setIndex(idx);
+      return g;
+    };
+    const fan = () => {
+      // язык — эллипс веером из центра; приподнят над ртом с запасом (0.011): плоские треугольники хорды проседают
+      // под сферу, и при 0.008 тёмная заливка рта резала язык «осколками» (видно в HEAD на радости/смехе)
+      const g = new THREE.BufferGeometry();
+      g.setAttribute('position', new THREE.BufferAttribute(new Float32Array((TONGUE_N + 1) * 3), 3).setUsage(THREE.DynamicDrawUsage));
+      const idx = [];
+      for (let j = 1; j <= TONGUE_N; j += 1) idx.push(0, j, (j % TONGUE_N) + 1);
+      g.setIndex(idx);
+      return g;
+    };
+    this.mouthMesh = new THREE.Mesh(strip(), new THREE.MeshBasicMaterial({ color: C.mouth, side: THREE.DoubleSide }));
+    this.tongueMesh = new THREE.Mesh(fan(), new THREE.MeshBasicMaterial({ color: C.tongue, side: THREE.DoubleSide }));
+    this.mouthLine = new THREE.Mesh(strip(), new THREE.MeshBasicMaterial({ color: C.outline, side: THREE.DoubleSide }));
+    // границы рта меняются на лету — не отсекаем его по устаревшей сфере (он всегда на лице, рядом с глазами)
+    for (const m of [this.mouthLine, this.mouthMesh, this.tongueMesh]) m.frustumCulled = false;
     this.faceGroup.add(this.mouthLine, this.mouthMesh, this.tongueMesh);
     this.mouthPitch = -0.13;
+    this.mouthD0 = surfDir(0, this.mouthPitch).multiplyScalar(R);
+    this.mouthUp = new THREE.Vector3(0, Math.cos(this.mouthPitch), -Math.sin(this.mouthPitch));
+    this.mouthV = new THREE.Vector3();
   }
 
-  // 2D-форма -> точки на поверхности шара (рот "обтягивает" тело, а не висит плоской наклейкой)
-  wrapShape(shape, lift, segments = 16) {
-    const geo = new THREE.ShapeGeometry(shape, segments);
-    const pos = geo.attributes.position;
-    const d0 = surfDir(0, this.mouthPitch);
-    const up = new THREE.Vector3(0, Math.cos(this.mouthPitch), -Math.sin(this.mouthPitch));
-    const right = new THREE.Vector3(1, 0, 0);
-    const v = new THREE.Vector3();
-    for (let i = 0; i < pos.count; i += 1) {
-      v.copy(d0).multiplyScalar(R).addScaledVector(right, pos.getX(i)).addScaledVector(up, pos.getY(i));
-      v.normalize().multiplyScalar(R + lift);
-      pos.setXYZ(i, v.x, v.y, v.z);
-    }
-    pos.needsUpdate = true;
-    return geo;
+  // 2D-точка рта -> на поверхность шара (рот "обтягивает" тело, а не висит плоской наклейкой), прямо в буфер
+  wrapAt(arr, j, x, y, lift) {
+    const v = this.mouthV.copy(this.mouthD0);
+    v.x += x; // «вправо» по лицу — это ось x
+    v.addScaledVector(this.mouthUp, y).normalize().multiplyScalar(R + lift);
+    arr[j * 3] = v.x;
+    arr[j * 3 + 1] = v.y;
+    arr[j * 3 + 2] = v.z;
   }
 
   // tilt: один уголок вверх, другой вниз (кривая ухмылка); wave: рот-волнушка, ph — её фаза
   updateMouth(open, smile, width, offsetX, tilt = 0, wave = 0, ph = 0) {
     if (wave < 0.02) ph = 0;
-    // ключ с шагом 0.01 (≈0.2 css px) — хвосты затухания эмоций не пересобирают рот сотни раз в минуту
+    // ключ с шагом 0.01 (≈0.2 css px) — хвосты затухания эмоций не переписывают рот сотни раз в минуту
     const key = `${open.toFixed(2)}|${smile.toFixed(2)}|${width.toFixed(2)}|${offsetX.toFixed(3)}|${tilt.toFixed(2)}|${wave.toFixed(2)}|${ph.toFixed(2)}`;
     if (key === this.mouthKey) return;
     this.mouthKey = key;
@@ -662,38 +699,37 @@ export class BuddyScene {
     let lower = -open * 0.2 - Math.max(0, smile) * 0.07 + Math.min(0, smile) * 0.02;
     lower = Math.min(lower, upper - 0.036);
     const ox = offsetX;
-    const N = 16;
-    const mk = (k) => {
-      // та же квадратичная кривая, что раньше (y = cy + (1-u²)(c-cy)/2), плюс наклон и волна
-      const extra = (u) => tilt * u * 0.032 + wave * 0.013 * Math.sin(u * Math.PI * 2.5 + ph) * (1 - 0.4 * u * u);
-      const s = new THREE.Shape();
-      for (let i = 0; i <= N; i += 1) {
-        const u = -1 + (2 * i) / N;
-        const y = cy + (1 - u * u) * (upper - cy) * 0.5 + extra(u);
-        if (i === 0) s.moveTo(ox + u * w * k, y * k);
-        else s.lineTo(ox + u * w * k, y * k);
+    // та же квадратичная кривая, что раньше (y = cy + (1-u²)(c-cy)/2), плюс наклон и волна; губы делят концы
+    const fill = (mesh, k, lift) => {
+      const pos = mesh.geometry.attributes.position;
+      for (let i = 0; i <= MOUTH_N; i += 1) {
+        const u = -1 + (2 * i) / MOUTH_N;
+        const x = ox + u * w * k;
+        const e = tilt * u * 0.032 + wave * 0.013 * Math.sin(u * Math.PI * 2.5 + ph) * (1 - 0.4 * u * u);
+        const b = (1 - u * u) * 0.5;
+        this.wrapAt(pos.array, 2 * i, x, (cy + b * (upper - cy) + e) * k, lift);
+        this.wrapAt(pos.array, 2 * i + 1, x, (cy + b * (lower - cy) + e) * k, lift);
       }
-      for (let i = N - 1; i > 0; i -= 1) {
-        const u = -1 + (2 * i) / N;
-        s.lineTo(ox + u * w * k, (cy + (1 - u * u) * (lower - cy) * 0.5 + extra(u)) * k);
-      }
-      return s;
+      pos.needsUpdate = true;
     };
-    const old = [this.mouthMesh.geometry, this.tongueMesh.geometry, this.mouthLine.geometry];
-    this.mouthLine.geometry = this.wrapShape(mk(1.12), 0.003);
-    this.mouthMesh.geometry = this.wrapShape(mk(1), 0.006);
+    fill(this.mouthLine, 1.12, 0.003);
+    fill(this.mouthMesh, 1, 0.006);
     // язык не поспевает за кривым/волнистым ртом — при сильном наклоне или волне прячем его
     if (open > 0.18 && wave < 0.5 && Math.abs(tilt) < 0.5) {
       const lowMid = (cy + lower) / 2 + wave * 0.013 * Math.sin(ph); // та же волна, что у губ в центре
       const ry = Math.min(0.05, open * 0.07);
-      const t = new THREE.Shape();
-      t.absellipse(ox, lowMid + ry * 0.75, w * 0.5, ry, 0, TAU, false, 0);
-      this.tongueMesh.geometry = this.wrapShape(t, 0.008, 12);
+      const ty = lowMid + ry * 0.75;
+      const pos = this.tongueMesh.geometry.attributes.position;
+      this.wrapAt(pos.array, 0, ox, ty, 0.011);
+      for (let j = 0; j < TONGUE_N; j += 1) {
+        const a = (j / TONGUE_N) * TAU;
+        this.wrapAt(pos.array, j + 1, ox + w * 0.5 * Math.cos(a), ty + ry * Math.sin(a), 0.011);
+      }
+      pos.needsUpdate = true;
       this.tongueMesh.visible = true;
     } else {
       this.tongueMesh.visible = false;
     }
-    old.forEach((g) => g.dispose());
   }
 
   buildThread() {
@@ -1060,7 +1096,7 @@ export class BuddyScene {
 
   async dance(sec = 4) {
     if (!this.canTrick) return;
-    this.trick = { name: 'dance' };
+    this.trick = { name: 'dance', t0: this.time, sec };
     await this.wait(sec);
     this.trick = null;
     this.buddy.position.copy(this.seat);
@@ -1129,7 +1165,9 @@ export class BuddyScene {
   // само что-то быстро движется — нужен полный кадр
   get lively() {
     const t = this.time;
-    return Boolean(this.anims.length || this.trick || this.mode !== 'sitting' || t < this.dizzyUntil || t - this.crownT < 0.8 || this.treeShakeT < 1.6 || this.wave > 0 || t - this.pokeT < 1.2 || t - this.nodT < 0.6 || (this.squashT ?? 9) < 0.9 || this.dropT < 1.2 || Math.abs(this.dragLean) > 0.01 || this.face.shake > 0.1 || this.face.bounce > 0.1);
+    return Boolean(this.anims.length || this.trick || this.mode !== 'sitting' || t < this.dizzyUntil || t - this.crownT < 0.8 || this.treeShakeT < 1.6 || this.wave > 0 || t - this.pokeT < 1.2 || t - this.nodT < 0.6 || (this.squashT ?? 9) < 0.9 || this.dropT < 1.2 || Math.abs(this.dragLean) > 0.01 || this.face.shake > 0.1 || this.face.bounce > 0.1 ||
+      // [50] моргание и рывок глаз — самые заметные мелочи в простое: на 30 к/с моргание было 5 кадров, рисуем их на 60
+      this.blinkT >= 0 || Math.abs(this.eyeGaze.x - this.gazeTo.x) + Math.abs(this.eyeGaze.y - this.gazeTo.y) > 0.08);
   }
 
   frame(dtIn) {
@@ -1231,6 +1269,17 @@ export class BuddyScene {
       target.browA = -0.12;
       target.smile = 0.1;
     }
+    if (this.sighIn > 0.01 || this.sighOut > 0.01) {
+      // [50] вздох: на вдохе брови вверх и глаза шире, на выдохе веки и брови «эх», губы трубочкой
+      const i = this.sighIn;
+      const o = this.sighOut;
+      target.browY += 0.03 * i - 0.01 * o;
+      target.browA += 0.3 * o;
+      target.eye = target.eye * (1 - 0.45 * o) + 0.08 * i;
+      target.open = Math.max(target.open, 0.16 * o);
+      target.round = Math.max(target.round, o);
+      target.smile *= 1 - 0.7 * o;
+    }
     const ag = this.afterglow;
     if (ag && name === this.baseEmotion && !a.sleeping) {
       const g = 0.45 * (1 - (this.time - ag.t0) / 3.5);
@@ -1305,12 +1354,20 @@ export class BuddyScene {
       this.glance = { x: (Math.random() - 0.5) * 1.6, y: (Math.random() - 0.3) * 0.8, until: t + 0.8 + Math.random() * 1.2 };
       this.nextGlance = t + 3 + Math.random() * 6;
     }
+    gy -= 0.3 * this.sighOut; // [50] выдыхая, опускает глаза
     if (a.sleeping || this.dead) {
       gx = 0;
       gy = -0.3;
     }
+    // [50] резко перевёл взгляд (глянул в сторону, на кружку, на мышь) — часто с морганием, как люди
+    if (Math.abs(gx - this.gazeTo.x) + Math.abs(gy - this.gazeTo.y) > 0.9 && this.blinkT < 0 && !a.sleeping && Math.random() < 0.4) this.blinkT = 0;
+    this.gazeTo.x = gx;
+    this.gazeTo.y = gy;
     this.gaze.x = damp(this.gaze.x, gx, 9, dt);
     this.gaze.y = damp(this.gaze.y, gy, 9, dt);
+    // глаза ведут, голова догоняет: зрачки прыгают за ~0.1 с (саккада), лицо поворачивается за медленным gaze
+    this.eyeGaze.x = damp(this.eyeGaze.x, gx, 24, dt);
+    this.eyeGaze.y = damp(this.eyeGaze.y, gy, 24, dt);
   }
 
   updateIdleAct(t) {
@@ -1320,7 +1377,16 @@ export class BuddyScene {
     const free = this.mode === 'sitting' && !this.trick && !a.listening && !a.thinking && !a.speaking && !a.busy && !a.looking && !a.sleeping && !a.hopeful && !this.dead && !held;
     if (this.idleAct && (t > this.idleAct.until || !free)) this.idleAct = null;
     if (!free) this.nextIdleAct = Math.max(this.nextIdleAct, t + 4);
-    if (!free || this.idleAct || t < this.nextIdleAct) return;
+    // [50] полторы-две минуты никто не говорит и не слушает — набрал воздуха, «э-эх…», осел. Потом снова не раньше чем через 2–4 мин
+    if (!free) this.quietAt = t;
+    else if (this.sighT < 0 && !this.idleAct && t - this.quietAt > this.sighGap) {
+      this.sighT = 0;
+      this.quietAt = t;
+      this.sighGap = 100 + Math.random() * 120;
+      this.nextIdleAct = Math.max(this.nextIdleAct, t + 5);
+      this.onIdleAct?.('sigh');
+    }
+    if (!free || this.idleAct || t < this.nextIdleAct || this.sighT >= 0) return;
     if (!this.idleBag.length) this.idleBag = ['mug', 'crystal', 'tree', 'user', 'fidget', 'hum'].sort(() => Math.random() - 0.5);
     const name = this.idleBag.shift();
     // точка, куда смотреть: у дерева — крона, а не корни
@@ -1338,20 +1404,48 @@ export class BuddyScene {
   updateBuddy(dt, t) {
     const a = this.activity;
     this.updateIdleAct(t);
+    // [50] вздох: вдох 0–0.9 с (грудь вверх, брови вверх), выдох 0.9–2.8 с (осел вперёд, веки вниз, губы «о»)
+    let sIn = 0;
+    let sOut = 0;
+    if (this.sighT >= 0) {
+      this.sighT += dt;
+      const s = this.sighT;
+      sIn = smooth(0, 0.9, s) * (1 - smooth(0.9, 1.5, s));
+      sOut = smooth(0.9, 1.5, s) * (1 - smooth(2, 2.8, s));
+      if (s > 2.8 || this.mode !== 'sitting' || this.trick || this.dead || a.speaking || a.listening || a.sleeping) this.sighT = -1; // перебили — тает плавно
+    }
+    this.sighIn = damp(this.sighIn, sIn, 10, dt);
+    this.sighOut = damp(this.sighOut, sOut, 10, dt);
     const f = this.computeFace(dt);
     this.updateGaze(dt, t);
+    // [50] речь и микрофон включаются плавно: раньше рот за кадр прыгал из позы эмоции в «говорю» (смех: 0.62 → 0.16)
+    // и обратно на КАЖДОЙ паузе между фразами, а брови и зрачки — на каждом нажатии микрофона
+    this.talk = damp(this.talk, a.speaking ? 1 : 0, a.speaking ? 14 : 4, dt);
+    this.listenK = damp(this.listenK, a.listening ? 1 : 0, 8, dt);
 
     // моргание
     if (t > this.nextBlink && this.blinkT < 0) {
       this.blinkT = 0;
       this.nextBlink = t + 1.8 + Math.random() * 4 + (Math.random() < 0.2 ? -1.4 : 0);
+      this.blinkAgain = Math.random() < 0.14; // [50] иногда — двойное «хлоп-хлоп»
     }
     let blink = 0;
     if (this.blinkT >= 0) {
+      const len = f.eye < 0.6 ? 0.28 : 0.16; // [50] сонный и хитрый моргают медленно, тяжёлыми веками
       this.blinkT += dt;
-      blink = Math.sin(clamp(this.blinkT / 0.16, 0, 1) * Math.PI);
-      if (this.blinkT > 0.16) this.blinkT = -1;
+      blink = Math.sin(clamp(this.blinkT / len, 0, 1) * Math.PI);
+      if (this.blinkT > len) {
+        this.blinkT = -1;
+        if (this.blinkAgain) {
+          this.blinkAgain = false;
+          this.nextBlink = t + 0.09;
+        }
+      }
     }
+    // [50] зрачки чуть впереди головы: на рывке взгляда забегают дальше, пока лицо не довернулось
+    const ex = clamp(this.eyeGaze.x + (this.eyeGaze.x - this.gaze.x) * 0.8, -1.3, 1.3);
+    const ey = clamp(this.eyeGaze.y + (this.eyeGaze.y - this.gaze.y) * 0.8, -1.3, 1.3);
+    const lidDown = 1 - 0.3 * clamp(-this.eyeGaze.y, 0, 1); // смотрит вниз — верхнее веко опускается следом
 
     // лицо поворачивается за взглядом
     const lookYaw = this.gaze.x * 0.42;
@@ -1366,7 +1460,7 @@ export class BuddyScene {
       e.inner.scale.setScalar(damp(e.inner.scale.x, wide, 14, dt));
       let open = clamp(f.eye, 0, 1);
       if (f.shape === 'wink' && e.side === 1) open = 0;
-      open = open * (1 - blink);
+      open = open * lidDown * (1 - blink);
       const lidTarget = lerp(Math.PI / 2, -Math.PI / 2, open);
       e.lidAngle = lidTarget; // моргание уже сглажено синусом
       e.lid.rotation.x = e.lidAngle;
@@ -1383,23 +1477,23 @@ export class BuddyScene {
       // при головокружении зрачки крутятся в разные стороны
       const dzz = t < this.dizzyUntil ? 1 : 0;
       const sp = t * 13 * e.side;
-      e.pupilG.position.set(this.gaze.x * 0.038 + shake + dzz * Math.cos(sp) * 0.024, this.gaze.y * 0.045 + dzz * Math.sin(sp) * 0.028, 0);
-      const ps = f.pupil * (a.listening ? 1.1 : 1);
+      e.pupilG.position.set(ex * 0.038 + shake + dzz * Math.cos(sp) * 0.024, ey * 0.045 + dzz * Math.sin(sp) * 0.028, 0);
+      const ps = f.pupil * (1 + 0.1 * this.listenK);
       e.pupilG.scale.set(ps, ps, 1); // по z не масштабируем, иначе зрачок тонет в белке
     });
 
     // брови
     this.brows.forEach((b) => {
       const inner = -b.side; // направление к переносице
-      b.holder.position.y = f.browY + (b.side === 1 ? f.browAsym : 0) + (a.listening ? 0.02 : 0);
+      b.holder.position.y = f.browY + (b.side === 1 ? f.browAsym : 0) + 0.02 * this.listenK;
       b.holder.rotation.z = f.browA * inner * 0.9 + Math.sin(t * 3 + b.side) * 0.01;
     });
 
     // рот: эмоция + липсинк
     const lipOpen = this.lip.open;
-    const speakingOpen = a.speaking ? lipOpen : 0;
+    const speakingOpen = lipOpen * this.talk;
     // пока говорит, эмоция лишь приоткрывает рот — иначе у радости губы не смыкаются на м/б/п
-    const baseOpen = a.speaking ? f.open * 0.25 : f.open;
+    const baseOpen = f.open * (1 - 0.75 * this.talk);
     const open = clamp(Math.max(baseOpen, speakingOpen * 0.75 + baseOpen * 0.4), 0, 1);
     const width = f.width * (1 - this.lip.round * 0.35 * speakingOpen) * (1 - f.round * 0.15);
     const smile = f.smile * (1 - speakingOpen * 0.35);
@@ -1416,7 +1510,7 @@ export class BuddyScene {
     });
 
     // корона-искорка: пружинит, реагирует на голос и микрофон
-    const energy = a.speaking ? lipOpen : 0;
+    const energy = lipOpen * this.talk;
     this.rays.forEach((p, i) => {
       const u = p.userData;
       const wob = Math.sin(t * 2.2 + u.phase) * 0.05 + (f.bounce ? Math.sin(t * 18 + i) * 0.08 : 0);
@@ -1452,11 +1546,13 @@ export class BuddyScene {
       sy += b;
       sx -= b * 0.5;
     }
-    if (a.speaking) sy += energy * 0.03;
+    sy += energy * 0.03;
     // грусть: осели, раздались вширь и медленно вздыхаем; радость: мелко пружиним
     const sigh = pose.slump * (0.5 + 0.5 * Math.sin(t * 1.1)) * 0.02;
     sy += -0.05 * pose.slump - sigh + hopK * 0.025;
     sx += 0.03 * pose.slump + sigh * 0.5 - hopK * 0.012 - pose.sway * 0.02;
+    sy += 0.07 * this.sighIn - 0.04 * this.sighOut; // [50] вздох: грудь вверх — и осел
+    sx += -0.025 * this.sighIn + 0.025 * this.sighOut;
     this.squash.scale.set(sx, sy, sx);
 
     let leanX = 0;
@@ -1511,6 +1607,7 @@ export class BuddyScene {
       leanX = 0.1;
       turnY = 0;
     }
+    leanX += -0.07 * this.sighIn + 0.1 * this.sighOut; // откинулся на вдохе, ссутулился на выдохе
     this.squash.rotation.y = flying ? this.flySpin : 0;
     this.squash.rotation.x = trick === 'flip' ? this.flipAngle || 0 : 0;
     this.tilt.rotation.x = damp(this.tilt.rotation.x, leanX, 6, dt);
@@ -1550,6 +1647,7 @@ export class BuddyScene {
       } else if (f.droop > 0.5) {
         z = s * 0.15;
       }
+      z += s * (0.14 * this.sighIn - 0.06 * this.sighOut); // плечи вверх — и опустил
       if (this.dead) {
         z = s * 1.5;
         x = 0;
@@ -1591,7 +1689,10 @@ export class BuddyScene {
 
     // на грибе чуть подпрыгиваем, когда смеёмся
     if (this.mode === 'sitting' && trick === 'dance') {
-      this.buddy.position.y = this.seat.y + 0.08 + Math.abs(Math.sin(t * 8)) * 0.14;
+      // [50] в пляс и из пляса — за четверть секунды: раньше на старте и в конце он прыгал на 9–24 px за один кадр
+      const tr = this.trick;
+      const env = tr.t0 === undefined ? 1 : smooth(0, 0.25, Math.min(t - tr.t0, tr.t0 + tr.sec - t));
+      this.buddy.position.y = this.seat.y + (0.08 + Math.abs(Math.sin(t * 8)) * 0.14) * env;
     } else if (seated && this.mode === 'sitting' && trick !== 'flip') {
       this.buddy.position.y = this.seat.y + (f.bounce > 0.1 ? Math.abs(Math.sin(t * 14)) * 0.05 * f.bounce : 0) + hopK * 0.03;
     }
