@@ -1378,7 +1378,9 @@ export class BuddyScene {
     if (this.idleAct && (t > this.idleAct.until || !free)) this.idleAct = null;
     if (!free) this.nextIdleAct = Math.max(this.nextIdleAct, t + 4);
     // [50] полторы-две минуты никто не говорит и не слушает — набрал воздуха, «э-эх…», осел. Потом снова не раньше чем через 2–4 мин
-    if (!free) this.quietAt = t;
+    this.idleFree = free;
+    // окошко объяснялки открыто (читает, мультик на паузе) — это не «тишина»: не вздыхаем (бытовые мелочи можно)
+    if (!free || a.reading || t < this.dizzyUntil) this.quietAt = t;
     else if (this.sighT < 0 && !this.idleAct && t - this.quietAt > this.sighGap) {
       this.sighT = 0;
       this.quietAt = t;
@@ -1412,7 +1414,8 @@ export class BuddyScene {
       const s = this.sighT;
       sIn = smooth(0, 0.9, s) * (1 - smooth(0.9, 1.5, s));
       sOut = smooth(0.9, 1.5, s) * (1 - smooth(2, 2.8, s));
-      if (s > 2.8 || this.mode !== 'sitting' || this.trick || this.dead || a.speaking || a.listening || a.sleeping) this.sighT = -1; // перебили — тает плавно
+      // перебили чем угодно (написали — «думает», открыли чат, «посмотри на экран», потрясли) — тает плавно
+      if (s > 2.8 || !this.idleFree || a.reading || t < this.dizzyUntil) this.sighT = -1;
     }
     this.sighIn = damp(this.sighIn, sIn, 10, dt);
     this.sighOut = damp(this.sighOut, sOut, 10, dt);
@@ -1424,18 +1427,21 @@ export class BuddyScene {
     this.listenK = damp(this.listenK, a.listening ? 1 : 0, 8, dt);
 
     // моргание
-    if (t > this.nextBlink && this.blinkT < 0) {
+    if (t > this.nextBlink && this.blinkT < 0 && !a.sleeping) { // во сне глаза закрыты — невидимое моргание гнало кадр до 60
       this.blinkT = 0;
       this.nextBlink = t + 1.8 + Math.random() * 4 + (Math.random() < 0.2 ? -1.4 : 0);
       this.blinkAgain = Math.random() < 0.14; // [50] иногда — двойное «хлоп-хлоп»
     }
     let blink = 0;
     if (this.blinkT >= 0) {
-      const len = f.eye < 0.6 ? 0.28 : 0.16; // [50] сонный и хитрый моргают медленно, тяжёлыми веками
+      // [50] сонный и хитрый моргают медленно, тяжёлыми веками; длину берём на старте — иначе смена эмоции посреди моргания щёлкала веком
+      this.blinkLen ||= f.eye < 0.6 ? 0.28 : 0.16;
+      const len = this.blinkLen;
       this.blinkT += dt;
       blink = Math.sin(clamp(this.blinkT / len, 0, 1) * Math.PI);
       if (this.blinkT > len) {
         this.blinkT = -1;
+        this.blinkLen = 0; // следующее моргание (откуда бы ни началось) возьмёт свою длину
         if (this.blinkAgain) {
           this.blinkAgain = false;
           this.nextBlink = t + 0.09;

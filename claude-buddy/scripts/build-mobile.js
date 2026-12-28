@@ -42,6 +42,7 @@ const js = [
   asModule(read('src/renderer/sfx.js'), ['Sfx']),
   asModule(read('src/renderer/mood.mjs'), ['moodOf']),
   asModule(read('src/renderer/ideas.mjs'), exportsOf(read('src/renderer/ideas.mjs'))),
+  asModule(read('src/renderer/remind.mjs'), exportsOf(read('src/renderer/remind.mjs'))),
   asModule(read('src/renderer/kids.mjs'), ['KIDS_PROMPT', 'KIDS_NOTICE', 'kidsPrompt', 'kidsInput', 'kidsMask', 'kidsShown', 'kidsSoften', 'kidsWhole']),
   asModule(read('src/renderer/explainer-spec.mjs'), ['EXPLAINER_NAME', 'EXPLAINER_DESC', 'EXPLAINER_SCHEMA', 'EXPLAINER_PROMPT', 'explainerSpec', 'cartoonResult']),
   asModule(read('src/renderer/explainer.js'), ['Explainer']),

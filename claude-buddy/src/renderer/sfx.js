@@ -75,6 +75,50 @@ export class Sfx {
     this.tone('triangle', [[0, f], [0.15, f * 0.99]], 0.18, 0.14);
   }
 
+  // [напоминания] колокольчик: тон + «металлический» обертон ×2.76, быстрая атака, долгий хвост
+  bell(f, at = 0, dur = 0.9, peak = 0.26) {
+    if (!this.ready()) return;
+    const t0 = this.ctx.currentTime + at;
+    for (const [mul, k, len] of [[1, 1, 1], [2.76, 0.22, 0.45]]) {
+      const osc = this.ctx.createOscillator();
+      const g = this.ctx.createGain();
+      osc.type = 'sine';
+      osc.frequency.setValueAtTime(f * mul, t0);
+      g.gain.setValueAtTime(0.0001, t0);
+      g.gain.exponentialRampToValueAtTime(peak * k, t0 + 0.008);
+      g.gain.exponentialRampToValueAtTime(0.0001, t0 + dur * len);
+      osc.connect(g).connect(this.master);
+      osc.start(t0);
+      osc.stop(t0 + dur * len + 0.03);
+    }
+  }
+
+  // напоминание — три ноты вверх
+  chime() {
+    this.bell(784, 0, 0.7);
+    this.bell(988, 0.14, 0.7);
+    this.bell(1318.5, 0.28, 1.2, 0.3);
+  }
+
+  // таймер — короткое «динь-динь»
+  ding() {
+    this.bell(1318.5, 0, 0.8, 0.3);
+    this.bell(1760, 0.17, 1, 0.26);
+  }
+
+  // ребёнку ночью — один тихий звоночек
+  softBell() {
+    this.bell(880, 0, 1.2, 0.07);
+  }
+
+  // будильник — трижды «дзынь-дзынь»
+  alarmBell() {
+    for (let i = 0; i < 3; i += 1) {
+      this.bell(1568, i * 0.42, 0.32, 0.26);
+      this.bell(1318.5, i * 0.42 + 0.14, 0.32, 0.26);
+    }
+  }
+
   // короткий шумовой "выдох" (пф, ах) — тот же кольцевой буфер, что и у джетпака
   breath(freq, q, dur, peak) {
     if (!this.ready()) return;

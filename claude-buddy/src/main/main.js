@@ -533,16 +533,18 @@ function snapTo(display) {
   win.setBounds({ ...nb, x });
 }
 
+// Windows подписывает уведомления по AppUserModelID — тот же, что build.appId в package.json
+if (process.platform === 'win32') app.setAppUserModelId('local.claude.buddy');
 app.whenReady().then(() => {
   if (!gotLock) return;
   cfg = config.load();
   brain = new Brain(() => cfg);
 
-  // Микрофон — только для нашего окна, остальное запрещаем.
-  session.defaultSession.setPermissionRequestHandler((_wc, permission, cb) => {
-    cb(permission === 'media' || permission === 'speaker-selection');
-  });
-  session.defaultSession.setPermissionCheckHandler((_wc, permission) => permission === 'media' || permission === 'speaker-selection');
+  // Микрофон и уведомления (напоминание, когда экран заблокирован или тебя нет у компа) — только для нашего окна, остальное запрещаем.
+  // Без 'notifications' в check-обработчике Notification.permission в окне — 'denied', и уведомление молча не покажется
+  const allowed = (p) => p === 'media' || p === 'speaker-selection' || p === 'notifications';
+  session.defaultSession.setPermissionRequestHandler((_wc, permission, cb) => cb(allowed(permission)));
+  session.defaultSession.setPermissionCheckHandler((_wc, permission) => allowed(permission));
 
   setupIpc();
   createOverlay();

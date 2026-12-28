@@ -6,6 +6,8 @@ import { KIDS_NOTICE, kidsInput, kidsMask, kidsShown, kidsSoften, kidsWhole } fr
 import { IDEA, IDEA_SHRUG, IDEA_TASK, IDEA_NUDGE, KID_IDLE, KID_OPEN, KID_BACK, kidNight, kidNightPool, nextBreak, breakShown, ideaPool, starGate, starNote, starRefund, KID_POKES, KID_POKE3, RIDDLES, RIDDLE, RIDDLE_LEAD, RIDDLE_WAIT, RIDDLE_OFFER, FACT_OFFER, factWant, kidFacts, riddleWant, riddleNote, bankNote, kidIdle, nightKind, RIDDLE_AGAIN, riddleAgain, riddleHint, STARS_ASK, starsLine, holidayLines, newYearLines, RIDDLE_HINT } from './ideas.mjs';
 import { moodOf } from './mood.mjs';
 import { Explainer } from './explainer.js';
+import { makeQuality } from './quality.mjs';
+import { REMIND, Reminders, remindParse, confirmLine, errLine, dupLine, listLine, cancelLine, fireLine, remindNote, setNote, focusOn } from './remind.mjs';
 
 const api = window.buddy || (await import('./mock-bridge.js')).createMock();
 const $ = (id) => document.getElementById(id);
@@ -430,6 +432,7 @@ const dayPart = (h = new Date().getHours()) =>
 
 // журнал того, что происходило между репликами — уходит в Claude как контекст
 const events = [];
+const reminders = new Reminders(localStorage); // [напоминания] выше contextNotes: она перечисляет, что стоит
 // [14] вопрос из памяти: since — с какого момента считать 10 минут, asked — заданный вопрос ждёт ответа
 const cb = { since: Date.now(), busy: false, asked: null, nextTry: 0, wipe: 0 };
 let pokesSinceChat = 0;
@@ -454,6 +457,9 @@ function contextNotes() {
   // [затеи] своя затея — так же отдельно от журнала
   const offered = idea.asked && Date.now() - idea.asked.at < IDEA.holdMs ? idea.asked : null;
   if (offered) parts.push(offered.bank ? bankNote(offered) : `${Math.max(1, Math.round((Date.now() - offered.at) / 60000))} мин назад ты сам предложил затею: «${offered.t}» — если ответ про неё, подхвати и продолжи`);
+  // [напоминания] что стоит — ставит приложение, но модель должна знать: не путаться и не обещать своё «напомню»
+  const rn = remindNote(reminders.list());
+  if (rn) parts.push(rn);
   parts.push(...events);
   // забираем журнал, но если запрос не дойдёт (нет сети, нет ключа) — вернём его обратно
   const consumed = { events: events.splice(0), pokes: pokesSinceChat, asked, offered, wipe: cb.wipe };
@@ -1010,7 +1016,7 @@ function schedulePeek() {
 }
 
 async function peek() {
-  if (state.visible || state.seq || !cfg.peekWhileHidden) return;
+  if (state.visible || state.seq || !cfg.peekWhileHidden || focusOn(reminders.items)) return;
   scene.revive();
   state.seq = true;
   let clicked = false;
@@ -1323,7 +1329,7 @@ function freeWillLines(name, part) {
 }
 state.nextFreeWill = performance.now() + 90000;
 setInterval(() => {
-  if (state.away || !cfg.freeWill || !state.visible || state.seq || state.sleeping || state.chatOpen) return;
+  if (state.away || !cfg.freeWill || !state.visible || state.seq || state.sleeping || state.chatOpen || focusOn(reminders.items)) return; // идёт помидор — сидит тихо
   if (cbWait.on || explainer.open) return; // ждёт ответа на свой вопрос / ты смотришь сценку — не кривляемся
   if (voice.active || scene.activity.thinking || scene.activity.listening || mic.recording) return;
   const now = performance.now();
@@ -1377,6 +1383,7 @@ function send(text, withScreen = false) {
   hintInput(''); // ответил (голосом, кликом, словами) — подсказка затеи больше не нужна
   const blocked = cfg.kidsMode && text ? kidsInput(text) : null;
   if (blocked) return kidsBlocked(text, blocked);
+  if (text && !withScreen && remindLocal(text)) return; // [напоминания] «напомни через 20 минут…», «таймер», «помидор» — сами, без модели
   // «ещё!», пока он хвалит за отгадку: звезда за ту загадку — уже его, и «ещё» — про новую (повторный starNow ниже — пустой)
   starNow(reply);
   if (cfg.kidsMode && text && !withScreen && STARS_ASK.test(text.trim())) {
@@ -2275,7 +2282,7 @@ function timeLine() {
 }
 state.nextChat = performance.now() + 150000;
 setInterval(() => {
-  if (state.away || !state.visible || state.seq || state.sleeping || state.chatOpen || voice.active || mic.recording) return;
+  if (state.away || !state.visible || state.seq || state.sleeping || state.chatOpen || voice.active || mic.recording || focusOn(reminders.items)) return;
   if (scene.activity.thinking || scene.activity.listening || cbWait.on || explainer.open) return;
   const now = performance.now();
   // детям первая затея — через минуту и после 35 с тишины (не 2,5 мин и 2 мин), один раз: не вышло (ночь) — обычный ритм
@@ -2299,7 +2306,7 @@ setInterval(() => {
 const CB_LEADS = ['', '', 'О, вспомнил! ', 'Так, стоп. ', 'Я тут сидел, думал… '];
 const CB_EMOS = ['happy', 'love', 'thinking', 'wink'];
 function callbackReady() {
-  if (state.away || !state.visible || state.seq || state.sleeping || state.chatOpen || state.welcomePending) return false;
+  if (state.away || !state.visible || state.seq || state.sleeping || state.chatOpen || state.welcomePending || focusOn(reminders.items)) return false;
   if (voice.active || mic.recording || (reply && !reply.done) || scene.activity.thinking || scene.activity.listening) return false;
   if (cbWait.on || explainer.open) return false; // ждёт ответ на затею/загадку или открыто окошко — не перебиваем
   const h = new Date().getHours();
@@ -3106,7 +3113,7 @@ api.onPower?.(({ away }) => {
       // вернулся после ночи или 4+ часов — это начало рабочего дня, а не очередная отлучка
       if (min >= 240 || (awayFrom && new Date(awayFrom).toDateString() !== new Date().toDateString())) startWorkday(true);
       else if (min >= 2) dayStat('backs', 1);
-      if (min >= 2 && state.visible) {
+      if (min >= 2 && state.visible && !reminders.due().length) { // [напоминания] накопились, пока экран был заблокирован, — встретит ими
         // свой таймер, а не whenFree: тот на один слот и затёр бы «спрячься» с хоткея.
         // Пока встреча ждёт, общее «проснулся от мыши» молчит — иначе ситуативная фраза не прозвучит.
         state.welcomePending = true;
@@ -3353,6 +3360,30 @@ function positionBubble() {
 // Окно прозрачное, во всю высоту экрана и живёт целый день — рисуем не чаще, чем нужно:
 // спрятан и ничего не анимируется — не рисуем вовсе; дремлет — 20 к/с; сидит в простое — 30;
 // трюк, речь, тычок, перетаскивание, мышь у окна — полная частота (но не больше ~75 на 144 Гц).
+// [perf] адаптивное качество (quality.mjs; механизм — с телефона): оверлей во всю высоту экрана на DPR 2 с MSAA —
+// на 4K-ноутбуке со встройкой первым проседает он. Судим только «живые» кадры на полной частоте — два кадра подряд
+// с потолком 60; простой 30 к/с, сон, перетаскивание, запись мультика, заблокированный экран и паузы > 120 мс — не в счёт.
+// MSAA (antialias) задаётся при создании контекста и на лету не меняется — двигаем только pixelRatio.
+let qDpr = window.devicePixelRatio || 1;
+const quality = makeQuality(qDpr);
+let qPrevFps = 0;
+function setQuality(pr) {
+  scene.renderer.setPixelRatio(pr);
+  explainer.maxPr = pr; // окошко возьмёт потолок на ближайшем resize()
+  explainer.w = 0;
+}
+function qualityTick(gap, fps) {
+  const judge = fps === 60 && qPrevFps === 60 && gap > 0 && gap < 120 && !down && !state.sleeping && !state.away && !explainer.rec;
+  qPrevFps = fps;
+  // окно на экране с другим DPR — ступеньки заново, от его максимума
+  if ((window.devicePixelRatio || 1) !== qDpr) {
+    qDpr = window.devicePixelRatio || 1;
+    return setQuality(quality.reset(qDpr));
+  }
+  if (!judge) return;
+  const pr = quality.tick(gap, performance.now());
+  if (pr) setQuality(pr);
+}
 let lastDrawAt = 0;
 let parked = 0;
 let idleDrawn = false;
@@ -3363,13 +3394,15 @@ function frameBudget() {
   if (scene.lively || voice.active || down || cursorNear) return 60;
   return state.sleeping ? 20 : 30;
 }
-function drawFrame(now) {
+function drawFrame(now, fps = 0) {
   // dt по настоящему времени: анимации-обещания идут с той же скоростью при любой частоте
   const dt = lastDrawAt ? Math.min(0.1, (now - lastDrawAt) / 1000) : 1 / 60;
+  // [perf] качество — до рендера: новый pixelRatio меняет размер холста и очищает его; рисуем сразу, в этом же кадре, — без пустого
+  qualityTick(lastDrawAt ? now - lastDrawAt : 0, fps);
   lastDrawAt = now;
   const lip = voice.update(dt);
   scene.setLip(lip.open, lip.round);
-  scene.setActivity({ speaking: voice.speaking, busy: voice.active || Boolean(reply && !reply.done) || state.chatOpen });
+  scene.setActivity({ speaking: voice.speaking, busy: voice.active || Boolean(reply && !reply.done) || state.chatOpen, reading: explainer.open });
   scene.frame(dt);
   positionBubble();
 }
@@ -3386,7 +3419,7 @@ function loop(now) {
     return;
   }
   idleDrawn = false;
-  if (now - lastDrawAt >= 800 / fps) drawFrame(now);
+  if (now - lastDrawAt >= 800 / fps) drawFrame(now, fps);
   requestAnimationFrame(loop);
 }
 // любая новая анимация (появление, подглядывание) будит цикл сразу, не ждём таймера
@@ -3401,5 +3434,114 @@ requestAnimationFrame(loop);
 // поехали: спуск на ниточке, "ку-ку", БАМ
 setTimeout(() => appear({ kuku: true }), 600);
 
+// ---------------- напоминания и таймеры (remind.mjs) ----------------
+// «Напомни через 20 минут выпить воды», «в 15:30 позвонить маме», «таймер на 25 минут», «помидор», «отмени», «какие?» —
+// разбираем сами, подтверждаем сразу и без модели (0 ₽, 0 мс). Модель только подсказывает эту фразу и знает, что стоит
+// (contextNotes). В срок он вылезает, если спрятан, просыпается, звенит и говорит; ответ модели и голос ждут до 30 с.
+// Экран заблокирован — системное уведомление сразу (ляжет в центр уведомлений), голосом — когда вернёшься.
+// Сработали, пока бадди был выключен, — один раз после запуска: «пока меня не было, было: …»
+const rem = { firing: false, waitFrom: 0, missed: new Set(reminders.items.filter((x) => x.at < Date.now() - REMIND.lateMs).map((x) => x.id)) };
+function remindLocal(text) {
+  const p = remindParse(text, { active: reminders.items, kids: cfg.kidsMode });
+  if (!p) return false;
+  endWait();
+  touch();
+  hushReply(); // спрятан — вылезет; ответ модели, если шёл, — гасим, как у местных ответов про загадки
+  els.input.value = '';
+  logChat('you', text);
+  const kids = cfg.kidsMode;
+  let line;
+  if (p.act === 'list') line = listLine(reminders.list());
+  else if (p.act === 'ask') line = errLine('ask', { kids });
+  else if (p.act === 'cancel') {
+    const r = reminders.pick(p);
+    if (r.gone?.length) {
+      reminders.remove(r.gone.map((x) => x.id));
+      note(`приложение отменило: ${cancelLine(r)[0].replace(/^Отменил\S*:?\s*/, '')}`);
+    }
+    line = cancelLine(r);
+  } else {
+    const r = reminders.add(p, Date.now(), { kids, night: kidNight });
+    if (r.err === 'dup') line = dupLine(r.item);
+    else if (r.err) line = errLine(r.err, { kids });
+    else {
+      line = confirmLine(r.item, Date.now(), { kids });
+      note(setNote(r.item));
+    }
+  }
+  logChat('buddy', line[0]);
+  whenShown(() => say(line[0], line[1], { noNote: true, words: true, raw: true }));
+  return true;
+}
+// системное уведомление: в Electron Notification из окна работает, если main разрешил 'notifications' (setPermissionCheckHandler)
+function osNotify(body) {
+  try {
+    if (window.Notification?.permission !== 'granted') return false;
+    const n = new Notification('Claude Buddy', { body, silent: true }); // звук — свой, колокольчик
+    n.onclick = () => toggle(true);
+    return true;
+  } catch {
+    return false;
+  }
+}
+function remindTick() {
+  if (rem.firing) return;
+  const now = Date.now();
+  const due = reminders.due(now);
+  if (!due.length) return void (rem.waitFrom = 0);
+  const missed = due.filter((x) => rem.missed.has(x.id));
+  const items = missed.length ? missed : due;
+  if (state.away) {
+    // экран заблокирован: говорить в пустую комнату не будем — уведомление сейчас, голосом после разблокировки
+    let told = false;
+    for (const x of items.filter((y) => !y.told)) {
+      x.told = now;
+      told = true;
+      osNotify(fireLine([x], x.at, { kids: cfg.kidsMode })[0]);
+    }
+    if (told) reminders.save();
+    return;
+  }
+  if (state.seq) return;
+  if (!state.visible || state.hiding) return ensureShown();
+  rem.waitFrom ||= now;
+  const busy = voice.active || mic.recording || Boolean(reply && !reply.done) || state.welcomePending;
+  if (busy && now - rem.waitFrom < REMIND.waitMs) return;
+  rem.waitFrom = 0;
+  remindFire(items, now, missed.length > 0);
+}
+function remindFire(items, now, missed) {
+  rem.firing = true;
+  reminders.remove(items.map((x) => x.id));
+  for (const x of items) rem.missed.delete(x.id);
+  const away = !missed && items.some((x) => x.told);
+  const quiet = cfg.kidsMode && kidNight(); // ребёнку ночью — тихо, сонно, без трюков
+  const [text, emo, sound] = fireLine(items, now, { kids: cfg.kidsMode, quiet, missed, away, why: 'комп, видно, спал' });
+  // помидор кончился — сразу пять минут перерыва (если не проспали весь перерыв)
+  const pomo = items.find((x) => x.type === 'pomo');
+  if (pomo && !missed && now - pomo.at < REMIND.breakMs) reminders.add({ type: 'break', at: now + REMIND.breakMs, dur: REMIND.breakMs }, now);
+  hushReply();
+  if (state.sleeping) wake();
+  note(`приложение само сказало напоминание: «${text.slice(0, 140)}»`);
+  logChat('buddy', `⏰ ${text}`);
+  // ты не у экрана (минуту без мыши и клавиатуры) — ещё и системное уведомление: оно дождётся в центре уведомлений
+  if (!away && !missed && performance.now() - state.userSeenAt > 60000) osNotify(text);
+  if (!quiet) pop(sound === 'ding' ? 'динь!' : '⏰', 'small');
+  setTimeout(() => sfx[sound]?.(), quiet ? 0 : 150);
+  setTimeout(() => {
+    rem.firing = false;
+    say(text, emo, { words: true, raw: true, noNote: true });
+    clearTimeout(bubbleTimer);
+    bubbleTimer = setTimeout(hideBubble, 45000); // напоминание висит, пока не прочтёшь, а не 5 секунд
+    if (quiet || missed || away) return;
+    if (pomo) doTrick('stretch');
+    else if (items[0].type !== 'break') doTrick('wave');
+  }, 650);
+}
+setInterval(remindTick, 1000);
+window.addEventListener('storage', (e) => e.key === REMIND.key && reminders.load()); // поправили в другом окне
+
 // для отладки и превью
 window.__buddy = { scene, voice, say, send, hide, appear, peek, toggle, state, doTrick, wiggle: onWiggle, cb, explainer, showExplainer, idea, offerIdea };
+window.__buddy.quality = quality;
+Object.assign(window.__buddy, { reminders, remindTick });

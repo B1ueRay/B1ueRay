@@ -3,7 +3,7 @@
 // аккаунта пользователя (capability `sample`), фото с камеры и память в `db`.
 // Собирается в один HTML скриптом scripts/build-mobile.js.
 
-/* global BuddyScene, Voice, Sfx, IDEA, IDEA_SHRUG, IDEA_TASK, IDEA_NUDGE, KID_IDLE, KID_OPEN, KID_BACK, kidNight, kidNightPool, nextBreak, breakShown, ideaPool, starGate, starNote, starRefund, KID_POKES, KID_POKE3, RIDDLES, RIDDLE, RIDDLE_LEAD, RIDDLE_WAIT, RIDDLE_OFFER, FACT_OFFER, factWant, kidFacts, riddleWant, riddleNote, bankNote, kidIdle, nightKind, RIDDLE_AGAIN, riddleAgain, riddleHint, STARS_ASK, starsLine, holidayLines, newYearLines, KIDS_PROMPT, KIDS_NOTICE, kidsPrompt, kidsInput, kidsMask, kidsShown, kidsSoften, kidsWhole, Explainer, EXPLAINER_NAME, EXPLAINER_DESC, EXPLAINER_SCHEMA, EXPLAINER_PROMPT, explainerSpec, cartoonResult */
+/* global BuddyScene, Voice, Sfx, IDEA, IDEA_SHRUG, IDEA_TASK, IDEA_NUDGE, KID_IDLE, KID_OPEN, KID_BACK, kidNight, kidNightPool, nextBreak, breakShown, ideaPool, starGate, starNote, starRefund, KID_POKES, KID_POKE3, RIDDLES, RIDDLE, RIDDLE_LEAD, RIDDLE_WAIT, RIDDLE_OFFER, FACT_OFFER, factWant, kidFacts, riddleWant, riddleNote, bankNote, kidIdle, nightKind, RIDDLE_AGAIN, riddleAgain, riddleHint, STARS_ASK, starsLine, holidayLines, newYearLines, KIDS_PROMPT, KIDS_NOTICE, kidsPrompt, kidsInput, kidsMask, kidsShown, kidsSoften, kidsWhole, Explainer, EXPLAINER_NAME, EXPLAINER_DESC, EXPLAINER_SCHEMA, EXPLAINER_PROMPT, explainerSpec, cartoonResult, REMIND, Reminders, remindParse, confirmLine, errLine, dupLine, listLine, cancelLine, fireLine, remindNote, setNote, focusOn */
 const $ = (id) => document.getElementById(id);
 const els = {
   canvas: $('scene'), bubble: $('bubble'), bubbleText: $('bubbleText'), status: $('status'),
@@ -614,7 +614,7 @@ setInterval(() => {
     zAt = now;
     zzz();
   }
-  if (state.sleeping || voice.active || state.busy || !calm()) return;
+  if (state.sleeping || voice.active || state.busy || !calm() || focusOn(reminders.items)) return; // идёт помидор — сидит тихо
   // самодеятельность
   if (idle > 45000 && now > nextFree) return freeWill(now);
   // [15] болтовня от скуки: телефон лежит открытым, ты молчишь — без запроса к Claude, только заготовки
@@ -1061,6 +1061,12 @@ document.addEventListener('visibilitychange', () => {
     nextChat = Math.max(nextChat, now + 40000 + Math.random() * 30000);
     refreshMemory(); // пока лежал в фоне, память могли поправить с другого устройства (или он задал вопрос там)
   }
+  // [напоминания] пока лежал в фоне, подошёл срок (таймеры JS в фоне спят) — встречаем им, а не «о, ты вернулся»
+  if (reminders.due().length) {
+    state.lastTouch = performance.now();
+    setTimeout(remindTick, 700);
+    return;
+  }
   if (min < 0.5 || !state.visible || state.seq || state.busy || voice.active) {
     state.lastTouch = performance.now(); // пока был свёрнут, «скука» не копилась — не засыпаем в момент возвращения
     return;
@@ -1289,7 +1295,7 @@ const RULES = `Ты — Claude, но сейчас живёшь в телефон
 - Отвечай на языке пользователя (по умолчанию русский), на «ты». Весёлый, ироничный, тёплый. Мат разрешён пользователем — к месту, по-дружески, никогда не чтобы унизить.
 - Не однообразь: не начинай каждый ответ с «Ого», не заканчивай каждый вопросом. Числа — словами попроще, смех — словами («ха!»), без ремарок в звёздочках.
 - Честно: не выдумывай факты; не знаешь — скажи, с шуткой.
-- Напоминать по времени и ставить таймеры не умеешь: не обещай «напомню» — предложи будильник или напоминание в телефоне.
+- Напоминания и таймеры ставит само приложение по фразе вроде «напомни через 20 минут выпить воды», «напомни в 15:30 позвонить маме», «таймер на 25 минут», «помидор» — и само подтверждает. Сам ты напомнить не можешь: не обещай «напомню»; просят иначе — подскажи такую фразу. Честно: свёрнутым или на погасшем экране приложение спит и напомнит, только когда его откроют, — важное (лекарство, будильник) пусть ставит и в телефоне.
 
 Эмоции: начинай каждый ответ с тега и меняй его по ходу: [neutral] [happy] [laugh] [surprised] [sad] [angry] [thinking] [love] [smug] [sleepy] [scared] [embarrassed] [wink]. Теги не произносятся.
 Действия (выполняются сразу): [jetpack] [backflip] [dance] [stretch] [wave] — когда просят или к месту, не чаще одного за ответ и не в каждом ответе.
@@ -1330,6 +1336,7 @@ const strayTag = (tag) => {
   return parts.length <= 3 && parts.every((x) => STAGE_WORDS.has(x) || EMOTION_RE.test(x) || x in EMOTION_ALIAS || ACTION_RE.test(x));
 };
 
+const reminders = new Reminders(localStorage); // [напоминания] выше contextNotes: она перечисляет, что стоит
 function contextNotes() {
   const parts = [new Date().toLocaleString('ru-RU', { weekday: 'short', hour: '2-digit', minute: '2-digit' })];
   if (lastMsgAt) {
@@ -1344,6 +1351,9 @@ function contextNotes() {
   // [затеи] так же держим до удачного ответа
   idea.sent = idea.asked && Date.now() - idea.asked.at < IDEA.holdMs ? idea.asked : null;
   if (idea.sent) parts.push(idea.sent.bank ? bankNote(idea.sent) : `${Math.max(1, Math.round((Date.now() - idea.sent.at) / 60000))} мин назад ты сам предложил затею: «${idea.sent.t}» — если ответ про неё, подхвати и продолжи`);
+  // [напоминания] что стоит — ставит приложение, но модель должна знать: не путаться и не обещать своё «напомню»
+  const rn = remindNote(reminders.list());
+  if (rn) parts.push(rn);
   parts.push(...state.events);
   state.events = [];
   state.pokes = 0;
@@ -1584,6 +1594,7 @@ async function send(text, photo) {
   if (!text && !photo) return;
   const blocked = settings.kids && text ? kidsInput(text) : null;
   if (blocked) return kidsBlocked(text, blocked);
+  if (text && !photo && remindLocal(text)) return; // [напоминания] сами, без модели — работает и без доступа к Claude
   // «ещё!», пока он хвалит за отгадку: звезда за ту загадку — уже его, и «ещё» — про новую (повторный starNow ниже — пустой)
   starNow(reply);
   endWait();
@@ -1721,7 +1732,7 @@ async function send(text, photo) {
     const wantsExpl = canTools && settings.explainers && (explainer.open || Boolean(photo) || EXPLAIN_RE.test(text || '') || Boolean(idea.sent?.show));
     const base = wantsExpl ? `${RULES}\n\n${EXPLAINER_PROMPT}` : RULES;
     // детям строка «мат разрешён» спорила с детскими правилами — убираем её, а не надеемся, что победит KIDS_PROMPT
-    const rules = settings.kids ? `${base.replace(SWEAR_OK, '')}\n\n${kidsPrompt()}` : base; // [номера] по локали телефона
+    const rules = settings.kids ? `${base.replace(SWEAR_OK, '').replace(', «помидор» — и', ' — и')}\n\n${kidsPrompt()}` : base; // детям помидор выключен // [номера] по локали телефона
     const { text: full } = await sample([{ role: 'user', content: `${rules}\n\n${memoryBlock()}` }, ...trimTurns(turns)], {
       cache: false,
       signal: myCtl.signal,
@@ -3171,15 +3182,15 @@ function loop(now) {
     lastT = now;
     const lip = voice.update(dt);
     scene.setLip(lip.open, lip.round);
-    scene.setActivity({ speaking: voice.speaking, busy: voice.active || state.busy });
+    scene.setActivity({ speaking: voice.speaking, busy: voice.active || state.busy, reading: explainer.open });
     // отпустил — островок плавно возвращается; от dt, а не «за кадр» — при 30/60/120 к/с и пропусках кадров
     // скорость одна и та же (0.94 и 0.2 за кадр при 60 к/с)
     spinTarget *= down ? 1 : Math.exp(-dt * 3.7);
     spin += (spinTarget - spin) * (1 - Math.exp(-dt * 13.4));
     scene.stage.rotation.y = spin;
+    quality.tick(gap, lively); // [perf] до рендера: смена pixelRatio очищает холст — рисуем сразу, без пустого кадра
     scene.frame(dt);
     positionBubble();
-    quality.tick(gap, lively);
     meterTick(now, gap, performance.now() - t0, lively);
   }
   requestAnimationFrame(loop);
@@ -3214,5 +3225,84 @@ requestAnimationFrame(loop);
   else renderMemList();
 })();
 
+// ---------------- напоминания и таймеры (remind.mjs, общий с компом) ----------------
+// «Напомни через 20 минут выпить воды», «таймер на 25 минут», «помидор», «отмени», «какие?» — сами, сразу, без модели.
+// Честно про телефон: во вкладке в фоне и на погасшем экране таймеры JS спят, push у страницы нет — напоминание
+// сработает, когда вернёшься («опоздал на 7 минут — телефон меня усыпил…»); об этом скажем при первой постановке.
+const rem = { firing: false, waitFrom: 0, tipped: false, missed: new Set(reminders.items.filter((x) => x.at < Date.now() - REMIND.lateMs).map((x) => x.id)) };
+function remindLocal(text) {
+  const p = remindParse(text, { active: reminders.items, kids: settings.kids });
+  if (!p) return false;
+  endWait();
+  touch();
+  unlockAudio(); // тап «отправить» — жест: звук напоминания потом сможет прозвучать
+  hushReply();
+  logChat('you', text);
+  const kids = settings.kids;
+  let line;
+  if (p.act === 'list') line = listLine(reminders.list());
+  else if (p.act === 'ask') line = errLine('ask', { kids });
+  else if (p.act === 'cancel') {
+    const r = reminders.pick(p);
+    if (r.gone?.length) {
+      reminders.remove(r.gone.map((x) => x.id));
+      note(`приложение отменило: ${cancelLine(r)[0].replace(/^Отменил\S*:?\s*/, '')}`);
+    }
+    line = cancelLine(r);
+  } else {
+    const r = reminders.add(p, Date.now(), { kids, night: kidNight });
+    if (r.err === 'dup') line = dupLine(r.item);
+    else if (r.err) line = errLine(r.err, { kids });
+    else {
+      line = confirmLine(r.item, Date.now(), { kids, phoneTip: !rem.tipped || r.item.type === 'alarm' });
+      rem.tipped = true;
+      note(setNote(r.item));
+    }
+  }
+  logChat('buddy', line[0]);
+  say(line[0], line[1], { noNote: true, words: true, raw: true });
+  return true;
+}
+function remindTick() {
+  if (rem.firing || document.hidden) return;
+  const now = Date.now();
+  const due = reminders.due(now);
+  if (!due.length) return void (rem.waitFrom = 0);
+  if (!state.visible || state.seq) return;
+  const missed = due.filter((x) => rem.missed.has(x.id));
+  const items = missed.length ? missed : due;
+  rem.waitFrom ||= now;
+  if ((voice.active || state.busy) && now - rem.waitFrom < REMIND.waitMs) return;
+  rem.waitFrom = 0;
+  remindFire(items, now, missed.length > 0);
+}
+function remindFire(items, now, missed) {
+  rem.firing = true;
+  reminders.remove(items.map((x) => x.id));
+  for (const x of items) rem.missed.delete(x.id);
+  const quiet = settings.kids && kidNight();
+  const [text, emo, sound] = fireLine(items, now, { kids: settings.kids, quiet, missed, why: 'телефон меня усыпил' });
+  const pomo = items.find((x) => x.type === 'pomo');
+  if (pomo && !missed && now - pomo.at < REMIND.breakMs) reminders.add({ type: 'break', at: now + REMIND.breakMs, dur: REMIND.breakMs }, now);
+  hushReply();
+  if (state.sleeping) wake();
+  note(`приложение само сказало напоминание: «${text.slice(0, 140)}»`);
+  logChat('buddy', `⏰ ${text}`);
+  if (!quiet) pop(sound === 'ding' ? 'динь!' : '⏰', 'small');
+  setTimeout(() => sfx[sound]?.(), quiet ? 0 : 150);
+  setTimeout(() => {
+    rem.firing = false;
+    say(text, emo, { words: true, raw: true, noNote: true });
+    clearTimeout(bubbleTimer);
+    bubbleTimer = setTimeout(hideBubble, 45000);
+    if (quiet || missed || now - items[0].at > REMIND.lateMs) return;
+    if (pomo) doTrick('stretch');
+    else if (items[0].type !== 'break') doTrick('wave');
+  }, 650);
+}
+setInterval(remindTick, 1000);
+window.addEventListener('storage', (e) => e.key === REMIND.key && reminders.load());
+
 showPiggy();
 window.__buddy = { scene, voice, say, send, doTrick, state, cb, fps, quality, idea, offerIdea };
+Object.assign(window.__buddy, { reminders, remindTick });
