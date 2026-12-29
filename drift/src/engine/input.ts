@@ -12,6 +12,8 @@ export class Input {
   private keys = new Set<string>();
   private prevEdge = new Map<Action, boolean>();
   private edges = new Set<Action>();
+  /** клавиши, нажатые с прошлого опроса: короткое нажатие между кадрами не теряется (на слабом железе кадр > нажатия) */
+  private tapped = new Set<string>();
   private steerSmooth = 0;
   lastDevice: GlyphSet = "kb";
   padName = "";
@@ -30,6 +32,7 @@ export class Input {
         return;
       }
       this.keys.add(e.code);
+      if (!e.repeat) this.tapped.add(e.code);
       this.lastDevice = "kb";
       if (["Space", "ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight"].includes(e.code) && (e.target as HTMLElement)?.tagName !== "INPUT") e.preventDefault();
     });
@@ -114,9 +117,11 @@ export class Input {
     this.edges.clear();
     for (const a of EDGE_ACTIONS) {
       const down = this.value(a, gp, b, 0.5) > 0.5;
-      if (down && !this.prevEdge.get(a)) this.edges.add(a);
+      const tap = b.keys[a].some((k) => this.tapped.has(k));
+      if ((down && !this.prevEdge.get(a)) || (tap && !down)) this.edges.add(a);
       this.prevEdge.set(a, down);
     }
+    this.tapped.clear();
     const right = this.value("steerRight", gp, b, dz);
     const left = this.value("steerLeft", gp, b, dz);
     let raw = right - left;
