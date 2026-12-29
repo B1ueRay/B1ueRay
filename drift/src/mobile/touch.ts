@@ -4,11 +4,14 @@ import type { Action, Settings } from "../core/settings";
 
 /**
  * Сенсорное управление поверх обычного Input: клавиатура и геймпад тоже работают.
- * Левая половина экрана — руль (тянешь палец вбок от точки касания),
- * справа — педали газа/тормоза (аналоговые: чем выше палец на кнопке, тем сильнее)
+ * Руль — три режима:
+ *  - «drag»: тянешь палец вбок от точки касания (быстрый и точный);
+ *  - «wheel»: руль на экране, крутишь его пальцем как настоящий; отпустил — он сам возвращается;
+ *  - «tilt»: наклон телефона (только где браузер даёт датчик движения).
+ * Справа педали газа/тормоза (аналоговые: чем выше палец на кнопке, тем сильнее)
  * и ручник, на который большой палец можно «съехать» с газа, не отрывая его.
  */
-export type SteerMode = "drag" | "tilt";
+export type SteerMode = "drag" | "wheel" | "tilt";
 
 type Zone = "steer" | "gas" | "brake" | "hand";
 
@@ -18,19 +21,36 @@ interface Touch {
   y0: number;
   x: number;
   y: number;
+  /** режим руля: угол пальца вокруг центра на прошлом событии (рад) */
+  a?: number;
+}
+
+/** Нормализация разницы углов в −π..π (для «раскрутки» руля через 180°). */
+export function wrapAngle(d: number): number {
+  while (d > Math.PI) d -= 2 * Math.PI;
+  while (d < -Math.PI) d += 2 * Math.PI;
+  return d;
 }
 
 export class TouchInput extends Input {
   private touches = new Map<number, Touch>();
   private edgesT = new Set<Action>();
   private queued = new Set<Action>();
-  private tiltSteer = 0;
   steerMode: SteerMode = "drag";
-  /** Сколько пикселей пальца = полный руль. */
-  steerRange = 110;
+  /** drag: сколько пикселей пальца = полный руль. */
+  steerRange = 70;
+  /** wheel: на сколько градусов повернуть экранный руль до полного лока колёс. */
+  wheelLockDeg = 180;
+  /** tilt: наклон телефона в градусах до полного лока. */
+  tiltRangeDeg = 22;
+  private wheelAngle = 0; // рад, + вправо
+  private tiltRaw = 0;
+  private tiltZero = 0;
+  private tiltSeen = 0;
   private lastGas = 0;
   private steerKnob: HTMLElement;
   private steerBase: HTMLElement;
+  private wheelEl: HTMLElement;
   private pads: Record<"gas" | "brake" | "hand", HTMLElement>;
   touchUsed = false;
   steerOut = 0;
@@ -39,6 +59,7 @@ export class TouchInput extends Input {
     super(settings);
     this.steerBase = root.querySelector("#steerBase")!;
     this.steerKnob = root.querySelector("#steerKnob")!;
+    this.wheelEl = root.querySelector("#wheel")!;
     this.pads = { gas: root.querySelector("#gas")!, brake: root.querySelector("#brake")!, hand: root.querySelector("#hand")! };
     const layer = root.querySelector<HTMLElement>("#touch")!;
     layer.addEventListener("pointerdown", (e) => this.down(e), { passive: false });
@@ -47,11 +68,29 @@ export class TouchInput extends Input {
     window.addEventListener("pointercancel", (e) => this.up(e));
     window.addEventListener("blur", () => this.touches.clear());
     window.addEventListener("deviceorientation", (e) => {
+      if (e.beta === null && e.gamma === null) return; // браузер шлёт пустые события, если датчик закрыт
       // ландшафт: руль = крен телефона (beta), знак зависит от ориентации экрана
       const ang = (screen.orientation?.angle ?? (window as unknown as { orientation?: number }).orientation ?? 0) as number;
-      const roll = ang === 90 ? (e.beta ?? 0) : ang === 270 || ang === -90 ? -(e.beta ?? 0) : (e.gamma ?? 0);
-      this.tiltSteer = Math.max(-1, Math.min(1, roll / 28));
+      this.tiltRaw = ang === 90 ? (e.beta ?? 0) : ang === 270 || ang === -90 ? -(e.beta ?? 0) : (e.gamma ?? 0);
+      if (!this.tiltSeen) this.tiltZero = this.tiltRaw;
+      this.tiltSeen = performance.now();
     });
+  }
+
+  /** Датчик наклона реально присылает данные (а не заблокирован окном/браузером). */
+  get tiltAlive(): boolean {
+    return this.tiltSeen > 0 && performance.now() - this.tiltSeen < 1500;
+  }
+
+  /** Текущее положение телефона — новый «ноль» руля. */
+  calibrateTilt(): void {
+    this.tiltZero = this.tiltRaw;
+  }
+
+  setMode(m: SteerMode): void {
+    this.steerMode = m;
+    this.wheelEl.classList.toggle("hidden", m !== "wheel");
+    this.wheelAngle = 0;
   }
 
   /** Кнопки интерфейса (сброс, камера) — как нажатия клавиш. */
@@ -72,18 +111,29 @@ export class TouchInput extends Input {
     return this.padAt(x, y) ?? (x < window.innerWidth * 0.5 ? "steer" : "gas");
   }
 
+  private wheelCenter(): { x: number; y: number } {
+    const r = this.wheelEl.getBoundingClientRect();
+    return { x: r.left + r.width / 2, y: r.top + r.height / 2 };
+  }
+
   private down(e: PointerEvent): void {
     if ((e.target as HTMLElement).closest("button, .panel")) return;
     e.preventDefault();
     this.touchUsed = true;
-    const zone = this.zoneAt(e.clientX, e.clientY);
-    // второй палец на руле не перехватывает первый
-    if (zone === "steer" && [...this.touches.values()].some((t) => t.zone === "steer")) return;
-    this.touches.set(e.pointerId, { zone, x0: e.clientX, y0: e.clientY, x: e.clientX, y: e.clientY });
-    if (zone === "steer") {
+    let zone = this.zoneAt(e.clientX, e.clientY);
+    // второй палец на руле не перехватывает первый; в режиме наклона левая сторона ничего не делает
+    if (zone === "steer" && ([...this.touches.values()].some((t) => t.zone === "steer") || this.steerMode === "tilt")) return;
+    const t: Touch = { zone, x0: e.clientX, y0: e.clientY, x: e.clientX, y: e.clientY };
+    if (zone === "steer" && this.steerMode === "wheel") {
+      const c = this.wheelCenter();
+      t.a = Math.atan2(e.clientY - c.y, e.clientX - c.x);
+      this.wheelEl.classList.add("on");
+    } else if (zone === "steer") {
       this.steerBase.style.transform = `translate(${e.clientX}px, ${e.clientY}px)`;
       this.steerBase.classList.add("on");
     }
+    this.touches.set(e.pointerId, t);
+    zone = t.zone;
   }
 
   private move(e: PointerEvent): void {
@@ -92,6 +142,15 @@ export class TouchInput extends Input {
     e.preventDefault();
     t.x = e.clientX;
     t.y = e.clientY;
+    if (t.zone === "steer" && this.steerMode === "wheel" && t.a !== undefined) {
+      const c = this.wheelCenter();
+      // у самого центра угол пальца скачет — там руль не крутим
+      if (Math.hypot(t.x - c.x, t.y - c.y) < 18) return;
+      const a = Math.atan2(t.y - c.y, t.x - c.x);
+      const lock = (this.wheelLockDeg * Math.PI) / 180;
+      this.wheelAngle = Math.max(-lock, Math.min(lock, this.wheelAngle + wrapAngle(a - t.a)));
+      t.a = a;
+    }
     // палец педалей может переезжать между газом, тормозом и ручником
     if (t.zone !== "steer") t.zone = this.padAt(e.clientX, e.clientY) ?? t.zone;
   }
@@ -100,7 +159,10 @@ export class TouchInput extends Input {
     const t = this.touches.get(e.pointerId);
     if (!t) return;
     this.touches.delete(e.pointerId);
-    if (t.zone === "steer") this.steerBase.classList.remove("on");
+    if (t.zone === "steer") {
+      this.steerBase.classList.remove("on");
+      this.wheelEl.classList.remove("on");
+    }
   }
 
   /** Аналоговая педаль: низ кнопки 35%, верх 100%. */
@@ -119,12 +181,16 @@ export class TouchInput extends Input {
     let brake = 0;
     let hand = 0;
     let steering = false;
+    let wheelHeld = false;
     for (const t of this.touches.values()) {
       if (t.zone === "steer") {
         steering = true;
-        steer = Math.max(-1, Math.min(1, (t.x - t.x0) / this.steerRange));
-        const kx = steer * this.steerRange;
-        this.steerKnob.style.transform = `translate(${t.x0 + kx}px, ${t.y0}px)`;
+        if (this.steerMode === "wheel") wheelHeld = true;
+        else {
+          // линейно и без задержки: палец = колёса
+          steer = Math.max(-1, Math.min(1, (t.x - t.x0) / this.steerRange));
+          this.steerKnob.style.transform = `translate(${t.x0 + steer * this.steerRange}px, ${t.y0}px)`;
+        }
       } else if (t.zone === "gas") gas = Math.max(gas, this.pedal("gas", t.y));
       else if (t.zone === "brake") brake = Math.max(brake, this.pedal("brake", t.y));
       else hand = 1;
@@ -133,12 +199,17 @@ export class TouchInput extends Input {
     if (hand && !gas) gas = this.lastGas * 0.9;
     if (gas && !hand) this.lastGas = gas;
     if (!gas && !hand) this.lastGas = 0;
-    if (this.steerMode === "tilt") {
-      steer = this.tiltSteer;
+    if (this.steerMode === "wheel") {
+      // отпущенный руль сам возвращается в ноль, как от кастора (≈0.15 с)
+      if (!wheelHeld) this.wheelAngle *= Math.exp(-dt * 14);
+      const lock = (this.wheelLockDeg * Math.PI) / 180;
+      steer = this.wheelAngle / lock;
+      steering = wheelHeld || Math.abs(this.wheelAngle) > 0.01;
+      this.wheelEl.style.setProperty("--rot", `${(this.wheelAngle * 180) / Math.PI}deg`);
+    } else if (this.steerMode === "tilt" && this.tiltAlive) {
+      steer = Math.max(-1, Math.min(1, (this.tiltRaw - this.tiltZero) / this.tiltRangeDeg));
       steering = true;
     }
-    // небольшая нелинейность: точность в центре, полный лок на краю
-    steer = Math.sign(steer) * Math.pow(Math.abs(steer), 1.25);
     for (const z of ["gas", "brake", "hand"] as const) this.pads[z].classList.toggle("on", z === "gas" ? gas > 0 : z === "brake" ? brake > 0 : hand > 0);
     const out: DriveInput = {
       steer: steering ? steer : base.steer,

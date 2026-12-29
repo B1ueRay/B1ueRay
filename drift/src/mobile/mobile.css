@@ -331,3 +331,24 @@ button:active {
   background: var(--pink);
   border-color: var(--pink);
 }
+
+/* ---------- экранный руль ---------- */
+#wheel {
+  position: fixed;
+  left: calc(5vmin + env(safe-area-inset-left));
+  bottom: calc(5vmin + env(safe-area-inset-bottom));
+  width: max(44vmin, 150px);
+  height: max(44vmin, 150px);
+  pointer-events: none;
+  opacity: 0.8;
+  transform: rotate(var(--rot, 0deg));
+  filter: drop-shadow(0 4px 10px rgba(0, 0, 0, 0.5));
+}
+#wheel.on {
+  opacity: 1;
+}
+#wheel svg {
+  width: 100%;
+  height: 100%;
+  display: block;
+}

@@ -102,12 +102,12 @@ class TestDrive {
   private scaleT = 0;
   private running = false;
   private lastMsg = 0;
+  private tiltChecked = false;
 
   constructor() {
     this.settings = this.makeSettings();
     this.renderer = new Renderer($("game"), () => this.settings);
     this.input = new TouchInput(() => this.settings, document.body);
-    this.input.steerMode = this.prefs.steer;
     this.applyPrefs();
     this.bindUi();
     this.start();
@@ -135,8 +135,14 @@ class TestDrive {
 
   applyPrefs(): void {
     this.settings = this.makeSettings();
-    this.input.steerMode = this.prefs.steer;
-    this.input.steerRange = Math.round(Math.min(window.innerWidth, window.innerHeight) * 0.28 / this.prefs.sens);
+    const p = this.prefs;
+    if (p.steer === "tilt" && !this.input.tiltAlive && this.tiltChecked) p.steer = "wheel";
+    this.input.setMode(p.steer);
+    // палец: полный лок за ~17% короткой стороны экрана (≈65 px на телефоне)
+    this.input.steerRange = Math.round((Math.min(window.innerWidth, window.innerHeight) * 0.17) / p.sens);
+    this.input.wheelLockDeg = 180 / p.sens;
+    this.input.tiltRangeDeg = 22 / p.sens;
+    $("hint").textContent = p.steer === "wheel" ? "крути руль пальцем, отпусти — вернётся" : p.steer === "tilt" ? "наклоняй телефон как руль" : "← руль: тяни пальцем вбок →";
     this.renderer.resize();
     this.scale = 1;
     $("shift").classList.toggle("hidden", !this.prefs.manual);
@@ -285,12 +291,18 @@ class TestDrive {
       pr.map = v;
       restart();
     }, "Повторное нажатие на «Случайная» — новый сид.");
-    group("Руль", [{ v: "drag" as SteerMode, label: "Палец" }, { v: "tilt" as SteerMode, label: "Наклон" }], pr.steer, (v) => {
+    group("Руль", [{ v: "drag" as SteerMode, label: "Палец вбок" }, { v: "wheel" as SteerMode, label: "Руль на экране" }, { v: "tilt" as SteerMode, label: "Наклон" }], pr.steer, (v) => {
+      if (v === "tilt") return this.enableTilt();
       pr.steer = v;
-      const D = DeviceOrientationEvent as unknown as { requestPermission?: () => Promise<string> };
-      if (v === "tilt" && D.requestPermission) D.requestPermission().catch(() => undefined);
       this.applyPrefs();
-    }, "Наклон работает, если браузер даёт доступ к датчику движения.");
+    }, "Палец вбок — самый быстрый. Руль на экране крутишь пальцем, отпустил — вернётся сам. Наклон — только если браузер даёт датчик (в окне Claude он закрыт).");
+    if (pr.steer === "tilt") {
+      const b = document.createElement("button");
+      b.textContent = "Ноль наклона = как держу сейчас";
+      b.style.marginTop = "6px";
+      b.addEventListener("click", () => this.input.calibrateTilt());
+      p.append(b);
+    }
     group("Чувствительность руля", [0.7, 0.85, 1, 1.2, 1.4].map((v) => ({ v, label: `×${v}` })), pr.sens, (v) => { pr.sens = v; this.applyPrefs(); });
     group("Помощь контррулём", [{ v: 0, label: "Выкл (симулятор)" }, { v: 0.35, label: "Чуть-чуть" }, { v: 0.6, label: "Сильная" }], pr.assist, (v) => { pr.assist = v; this.applyPrefs(); });
     group("Коробка", [{ v: false, label: "Автомат" }, { v: true, label: "Ручная ▲▼" }], pr.manual, (v) => { pr.manual = v; this.applyPrefs(); });
@@ -307,6 +319,27 @@ class TestDrive {
     close.style.width = "100%";
     close.addEventListener("click", () => this.togglePanel());
     p.append(close);
+  }
+
+  /** Наклон: на iOS нужен запрос разрешения из нажатия; если данных нет — честно говорим и включаем экранный руль. */
+  private enableTilt(): void {
+    const D = (window as unknown as { DeviceOrientationEvent?: { requestPermission?: () => Promise<string> } }).DeviceOrientationEvent;
+    const ask = D?.requestPermission ? D.requestPermission().catch(() => "denied") : Promise.resolve("granted");
+    void ask.then((res) => {
+      setTimeout(() => {
+        this.tiltChecked = true;
+        if (res === "granted" && this.input.tiltAlive) {
+          this.prefs.steer = "tilt";
+          this.input.calibrateTilt();
+          this.flash("Наклон включён. Ноль — как держишь сейчас");
+        } else {
+          this.prefs.steer = "wheel";
+          this.flash("Датчик наклона закрыт этим окном/браузером — включил руль на экране");
+        }
+        this.applyPrefs();
+        if (!$("panel").classList.contains("hidden")) this.renderPanel();
+      }, 900);
+    });
   }
 
   private flash(text: string): void {
