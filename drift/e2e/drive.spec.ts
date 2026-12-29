@@ -103,9 +103,15 @@ test.describe("тест-драйв: тач-управление", () => {
     expect(Math.abs((await td(page)).steerOut), "руль вернулся в ноль после отпускания").toBeLessThan(0.05);
   });
 
-  test("наклон: событие deviceorientation рулит, а перетаскивание пальцем в режиме «Наклон» — нет", async ({ page }) => {
+  test("наклон: событие deviceorientation рулит, а палец перехватывает руль, пока держишь", async ({ page }) => {
     await bootDrive(page);
     await start(page);
+    // живой датчик, как на телефоне: события идут постоянно (без них игра честно откатывается на палец)
+    await page.evaluate(() => {
+      const w = window as unknown as { __tilt: number };
+      w.__tilt = 0;
+      setInterval(() => window.dispatchEvent(new DeviceOrientationEvent("deviceorientation", { alpha: 0, beta: w.__tilt, gamma: w.__tilt })), 50);
+    });
     await openPanel(page);
     await opt(page, "Руль", "Наклон").tap();
     await expect(opt(page, "Руль", "Наклон")).toHaveClass(/sel/);
@@ -113,8 +119,8 @@ test.describe("тест-драйв: тач-управление", () => {
     expect((await td(page)).steerMode).toBe("tilt");
 
     const tilt = (deg: number) => page.evaluate((d) => {
-      // крен телефона: для ландшафта код берёт beta, для портрета — gamma; задаём оба
-      window.dispatchEvent(new DeviceOrientationEvent("deviceorientation", { alpha: 0, beta: d, gamma: d }));
+      // крен телефона: для ландшафта код берёт beta, для портрета — gamma; генератор шлёт оба
+      (window as unknown as { __tilt: number }).__tilt = d;
     }, deg);
     await tilt(14); // 14° из 28° полного хода → 0.5^1.25 ≈ 0.42
     const right = await pollUntil(page, () => td(page).then((x) => x.steerOut), (v) => v > 0.3, 10_000);
@@ -123,16 +129,20 @@ test.describe("тест-драйв: тач-управление", () => {
     const left = await pollUntil(page, () => td(page).then((x) => x.steerOut), (v) => v < -0.9, 10_000);
     expect(left).toBeLessThan(-0.9);
 
-    // ровно держим телефон и тянем пальцем по левой половине — руль не должен двигаться
+    // ровно держим телефон и тянем пальцем по левой половине — палец перехватывает руль (решение по ручному QA:
+    // иначе в окне без датчика машина неуправляема), после отпускания снова рулит наклон
     await tilt(0);
     await pollUntil(page, () => td(page).then((x) => Math.abs(x.steerOut)), (v) => v < 0.02, 10_000);
     const f = new Fingers(await page.context().newCDPSession(page));
     const vp = page.viewportSize()!;
     await f.down(2, Math.round(vp.width * 0.2), Math.round(vp.height * 0.6));
     await f.move(2, Math.round(vp.width * 0.2) + 200, Math.round(vp.height * 0.6));
-    await page.waitForTimeout(500);
-    expect(Math.abs((await td(page)).steerOut), "в режиме наклона палец не рулит").toBeLessThan(0.02);
+    const over = await pollUntil(page, () => td(page).then((x) => x.steerOut), (v) => v > 0.5, 5_000);
+    expect(over, "палец перехватывает руль в режиме наклона").toBeGreaterThan(0.5);
     await f.upAll();
+    await tilt(-28);
+    const back = await pollUntil(page, () => td(page).then((x) => x.steerOut), (v) => v < -0.9, 10_000);
+    expect(back, "после отпускания снова рулит наклон").toBeLessThan(-0.9);
   });
 
   // BUG-13 (high, жалоба игрока «наклон не работает, появляется то же управление»): в режиме «Наклон»
@@ -140,18 +150,16 @@ test.describe("тест-драйв: тач-управление", () => {
   // ручку по пальцу до того, как steer перезаписывается наклоном). Игрок видит «тот же экранный руль».
   // Плюс если датчик не отдаёт событий (страница по http:// с телефона — не secure context; отказ в
   // разрешении на iOS; ПК), tiltSteer навсегда 0 и машина просто не рулит — без сообщения и без отката на «Палец».
-  test.skip("в режиме «Наклон» экранный руль не появляется — BUG-13", async ({ page }) => {
+  // BUG-13 исправлен иначе, чем предлагал тест: по итогам ручного QA палец в режиме «Наклон» ПЕРЕХВАТЫВАЕТ руль
+  // (иначе без датчика машина неуправляема) — это проверяет тест «палец перехватывает руль» выше.
+  test("в режиме «Наклон» без пальца экранный руль не показан — BUG-13", async ({ page }) => {
     await bootDrive(page, { steer: "tilt" });
     await start(page);
-    const f = new Fingers(await page.context().newCDPSession(page));
-    const vp = page.viewportSize()!;
-    await f.down(2, Math.round(vp.width * 0.2), Math.round(vp.height * 0.6));
-    await f.move(2, Math.round(vp.width * 0.2) + 150, Math.round(vp.height * 0.6));
     await expect(page.locator("#steerBase")).not.toHaveClass(/\bon\b/);
-    await f.upAll();
+    await expect(page.locator("#wheel")).not.toHaveClass(/\bon\b/);
   });
 
-  test.skip("наклон без датчика: через 2 с подсказка и/или откат на руль пальцем — BUG-13", async ({ page }) => {
+  test("наклон без датчика: через 2 с подсказка и/или откат на руль пальцем — BUG-13", async ({ page }) => {
     await bootDrive(page, { steer: "tilt" });
     await start(page);
     await page.waitForTimeout(2500); // событий deviceorientation нет вообще
@@ -211,7 +219,7 @@ test.describe("тест-драйв: панель настроек", () => {
     await opt(page, "Помощь контррулём", /Выкл/).tap();
     await opt(page, "Трафик", "14").tap();
     await expect.poll(() => page.evaluate(() => ((window as unknown as { td: { prefs: { traffic: number } } }).td.prefs.traffic))).toBe(14);
-    for (const g of ["Средняя", "Низкая"]) {
+    for (const g of ["Средняя", "Телефон", /Авто/]) {
       await opt(page, "Графика", g).tap();
       await expect(opt(page, "Графика", g)).toHaveClass(/sel/);
     }

@@ -1,5 +1,6 @@
 import type { CarSpec } from "../data/cars";
 import type { Build, Tune, Compound } from "../data/parts";
+import { atelier, kitMassKg } from "../data/parts";
 import { SURFACE_GRIP, type Weather } from "../data/world";
 
 export interface VehicleParams {
@@ -62,6 +63,8 @@ export interface VehicleParams {
   ambientC: number;
   /** Инерция мотора (коленвал + маховик + корзина), кг·м². */
   engineInertia: number;
+  /** доля прижима на переднюю ось */
+  aeroFront: number;
   /** Диф: преднатяг (Н·м) + коэффициенты рамп на газу / на сбросе. */
   diffPreload: number;
   diffKPower: number;
@@ -217,7 +220,7 @@ export function lockDegrees(car: CarSpec, b: Build): number {
 }
 
 export function deriveParams(car: CarSpec, b: Build, t: Tune, weather: Weather): VehicleParams {
-  const mass = car.massKg * massMultiplier(b);
+  const mass = car.massKg * massMultiplier(b) + kitMassKg(b);
   const L = car.wheelbase;
   const wf = car.weightFront;
   const a = L * (1 - wf);
@@ -307,8 +310,12 @@ export function deriveParams(car: CarSpec, b: Build, t: Tune, weather: Weather):
   const spoolRpm = b.turbo === 2 ? 4800 : b.turbo === 1 ? 3500 : 3200;
   const turboBoost = turbo ? 0.25 + b.turbo * 0.08 : 0;
 
-  const downforce = { none: 0.05, duck: 0.35, gt: 1.1 }[b.wing];
-  const drag = 0.42 + (b.wing === "gt" ? 0.08 : 0) + (b.widebody ? 0.03 : 0);
+  const wingDf = { none: 0.05, duck: 0.35, gt: 1.1 }[b.wing];
+  const kitDf = atelier(b.bumperF).downF;
+  const downforce = wingDf + kitDf;
+  // сплиттер давит перед, крыло — в основном зад
+  const aeroFront = (wingDf * 0.3 + kitDf) / downforce;
+  const drag = 0.42 + (b.wing === "gt" ? 0.08 : 0) + (b.widebody ? 0.03 : 0) + atelier(b.bumperF).dragF;
 
   return {
     mass, inertia: mass * (a * a + bb * bb) * 0.55, wheelbase: L, a, b: bb, track, cgHeight,
@@ -318,7 +325,7 @@ export function deriveParams(car: CarSpec, b: Build, t: Tune, weather: Weather):
     maxLock: lock * DEG, diffLock, diffCoast, clutchCap,
     hydro: b.handbrake === "hydro", handbrakeLock: b.handbrake === "hydro" ? 1 : 0.65,
     brakeForce: mass * 9.81 * 1.05, brakeBias: t.brakeBias,
-    downforce, drag,
+    downforce, drag, aeroFront,
     turboBoost, turboLag, spoolRpm,
     popcorn: b.exhaust === "popcorn",
     pops: { stock: 0, sport: 0.05, straight: 0.3, popcorn: 1 }[b.exhaust],

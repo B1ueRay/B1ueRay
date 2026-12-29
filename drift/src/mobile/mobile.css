@@ -54,10 +54,10 @@ button:active {
   position: fixed;
   left: calc(10px + env(safe-area-inset-left));
   top: calc(8px + env(safe-area-inset-top));
-  pointer-events: auto;
   font-variant-numeric: tabular-nums;
   text-shadow: 0 1px 3px #000;
   z-index: 3;
+  pointer-events: none;
 }
 #hudT .big {
   display: inline-flex;
@@ -351,4 +351,33 @@ button:active {
   width: 100%;
   height: 100%;
   display: block;
+}
+
+/* ---------- портрет: просим повернуть ---------- */
+#rotate {
+  display: none;
+}
+@media (orientation: portrait) and (pointer: coarse) {
+  #rotate:not(.dismissed) {
+    position: fixed;
+    inset: 0;
+    z-index: 20;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 16px;
+    padding: 24px;
+    text-align: center;
+    font-size: 17px;
+    background: rgba(11, 12, 16, 0.92);
+  }
+}
+
+#panel button.wide {
+  display: block;
+  width: 100%;
+  margin: 10px 0 4px;
+  padding: 12px;
+  font-size: 16px;
 }

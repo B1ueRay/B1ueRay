@@ -1,4 +1,5 @@
 import type { CarSpec } from "../../data/cars";
+import type { Build } from "../../data/parts";
 import type { LensKit } from "./textures";
 
 /**
@@ -168,7 +169,46 @@ function modernize(s: StyleDef): StyleDef {
   };
 }
 
-export function styleFor(spec: CarSpec): StyleDef {
+export function styleFor(spec: CarSpec, build?: Build): StyleDef {
+  const s = baseStyle(spec);
+  return build ? withBuildLook(s, spec, build) : s;
+}
+
+const HEAD_FACELIFT: Record<StyleDef["head"], StyleDef["head"]> = { popup: "rect", rect: "twin", wide: "twin", twin: "oval", oval: "swept", swept: "slit", slit: "swept" };
+const TAIL_FACELIFT: Record<StyleDef["tail"], StyleDef["tail"]> = { block: "strip", strip: "wrap", wrap: "quad", quad: "blade", blade: "strip" };
+const GRILLE_FACELIFT: Record<StyleDef["grille"], StyleDef["grille"]> = { chrome: "slats", slats: "mesh", kidney: "kidney", mesh: "intake", intake: "mesh" };
+
+/** Обвес ателье и версия «морды» меняют силуэт и оптику поверх базового дизайна модели. */
+function withBuildLook(base: StyleDef, spec: CarSpec, b: Build): StyleDef {
+  let s = base;
+  // ---- версия кузова: рестайл сдвигает оптику на «поколение» вперёд, экспорт — рынок другой страны
+  if (b.face === 1) s = { ...s, head: HEAD_FACELIFT[s.head], tail: TAIL_FACELIFT[s.tail], grille: GRILLE_FACELIFT[s.grille] };
+  else if (b.face === 2) {
+    s = spec.year < 1992
+      ? { ...s, head: "twin", tail: "wrap", grille: "chrome", bumper: s.bumper === "body" ? "body" : "chrome" } // US-спек: квадратные «запаянные» фары и хром
+      : { ...s, head: s.head === "oval" ? "swept" : "oval", tail: s.tail === "quad" ? "wrap" : "quad", grille: s.grille === "kidney" ? "kidney" : "chrome" };
+  }
+  // ---- силуэт бампера: подбородок ниже, морда острее (днище в метрах, станции 0..3)
+  const chinF = { stock: 0, kaze: 0.06, nord: 0.035, oni: 0.12, ural: -0.02, west: 0.075 }[b.bumperF];
+  const chinR = { stock: 0, kaze: 0.05, nord: 0.03, oni: 0.06, ural: -0.02, west: 0.06 }[b.bumperR];
+  if (chinF || chinR) {
+    const minY = 0.09;
+    s = {
+      ...s,
+      bottom: s.bottom.map(([st, y]) => {
+        if (st <= 0.45) return [st, Math.max(minY, y - chinF * (1 - st / 0.45))] as [number, number];
+        if (st >= 2.55) return [st, Math.max(minY, y - chinR * ((st - 2.55) / 0.45))] as [number, number];
+        return [st, y] as [number, number];
+      }),
+    };
+  }
+  if (b.bumperF === "kaze" || b.bumperF === "west") s = { ...s, noseR: s.noseR * 0.75, planF: Math.min(0.98, s.planF + 0.04) };
+  if (b.bumperF === "oni") s = { ...s, noseR: s.noseR * 0.6, planF: Math.min(0.99, s.planF + 0.08) };
+  if (b.bumperR === "west" || b.bumperR === "kaze") s = { ...s, tailR: s.tailR * 0.8 };
+  return s;
+}
+
+function baseStyle(spec: CarSpec): StyleDef {
   const st = spec.body.style;
   let s: StyleDef;
   switch (st) {

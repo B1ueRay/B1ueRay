@@ -550,7 +550,7 @@ export function proBuild(spec: CarSpec): Build {
   return {
     engine: 2, turbo: spec.turbo ? 1 : 0, ecu: 1, intake: 1, intercooler: spec.turbo ? 1 : 0, exhaust: "popcorn",
     diff: "twoWay", clutch: "sport", handbrake: "hydro", angleKit: "street", suspension: "pro", widebody: 1,
-    wing: "duck", weight: 1, wheels: "xwide", tireF: "sport", tireR: "drift",
+    wing: "duck", bumperF: "kaze", bumperR: "kaze", skirts: "kaze", face: 0, weight: 1, wheels: "xwide", tireF: "sport", tireR: "drift",
   };
 }
 export const PRO_TUNE: Tune = {

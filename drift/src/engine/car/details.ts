@@ -1,6 +1,8 @@
 import * as THREE from "three";
 import { RoundedBoxGeometry } from "three/examples/jsm/geometries/RoundedBoxGeometry.js";
 import type { Build } from "../../data/parts";
+import type { StyleDef } from "./styles";
+type StyleBumper = StyleDef["bumper"];
 import type { BodyCtx } from "./body";
 import { WHEEL_R } from "./body";
 import { GeoBuilder, between, ellipse, mat, roundedPoly, roundedRect } from "./geo";
@@ -196,6 +198,12 @@ export function buildDetails(c: BodyCtx, o: DetailOpts): DetailOut {
   const tailRect = lensRect(tailKit, true);
   const tmpP = new THREE.Vector3();
   const tmpN = new THREE.Vector3();
+  // обвес ателье: какой бампер стоит на каждом конце
+  const kitF = o.build.bumperF;
+  const kitR = o.build.bumperR;
+  const endBumper = (k: Build["bumperF"]): StyleBumper => (k === "stock" ? st.bumper : "body");
+  const bF = endBumper(kitF);
+  const bR = endBumper(kitR);
 
   /* ---- wheel-arch inner walls (the arch floor itself is liner-black) */
   for (const za of [c.axleF, c.axleR]) {
@@ -256,7 +264,9 @@ export function buildDetails(c: BodyCtx, o: DetailOpts): DetailOut {
       grille([[-0.18, 0.62], [0.18, 0.62], [0.16, 0.72], [-0.16, 0.72]], 0.02, TRIM.honeycomb);
       break;
   }
-  if (st.bumper === "body") {
+  if (kitF !== "stock") {
+    // воздухозаборники ателье — рисуются ниже, вместе с губой
+  } else if (bF === "body") {
     // lower intake
     grille([[-0.58, 0.08], [0.58, 0.08], [0.5, 0.3], [-0.5, 0.3]], 0.04, TRIM.honeycomb, TRIM.gloss);
     if (high && st.grille !== "mesh") {
@@ -270,7 +280,7 @@ export function buildDetails(c: BodyCtx, o: DetailOpts): DetailOut {
   const jdm = c.spec.origin === "JDM";
   const plateW = jdm ? 0.33 : 0.52;
   const plateH = jdm ? 0.165 : 0.112;
-  const fpY = st.bumper === "body" ? 0.2 : st.bumper === "chrome" ? 0.14 : 0.18;
+  const fpY = kitF === "kaze" || kitF === "west" || kitF === "oni" ? 0.42 : bF === "body" ? 0.2 : bF === "chrome" ? 0.14 : 0.18;
   {
     const p = F.at(0, fpY);
     flatPlate(pr.front, p.x, p.y, plateW, plateH, trim, jdm ? TRIM.plateJdm : TRIM.plate, false);
@@ -299,24 +309,87 @@ export function buildDetails(c: BodyCtx, o: DetailOpts): DetailOut {
     pts.push(...side, ...fr, ...side.map((p) => new THREE.Vector3(-p.x, p.y, p.z)).reverse());
     return pts;
   };
-  if (st.bumper !== "body") {
-    const col = st.bumper === "chrome" ? TRIM.chrome : TRIM.black;
-    const bh = st.bumper === "chrome" ? 0.07 : 0.11;
-    for (const front of [true, false]) {
+  for (const front of [true, false]) {
+    const bt = front ? bF : bR;
+    if (bt === "body") continue;
+    const col = bt === "chrome" ? TRIM.chrome : TRIM.black;
+    const bh = bt === "chrome" ? 0.07 : 0.11;
+    {
       const f = front ? F : B;
-      const y = f.y0 + (f.y1 - f.y0) * (st.bumper === "chrome" ? 0.32 : 0.28);
+      const y = f.y0 + (f.y1 - f.y0) * (bt === "chrome" ? 0.32 : 0.28);
       const path = outline(front, y, 0.3, 0.012);
       sweep(trim, path, rrect(0.05, bh, 0.018, high ? 2 : 1).map(([a, b]) => [a + 0.012, b]), new THREE.Vector3(0, 1, 0), col);
-      if (st.bumper === "chrome") {
+      if (bt === "chrome") {
         const rub = outline(front, y, 0.28, 0.04);
         sweep(trim, rub, rrect(0.012, 0.022, 0.005, 1), new THREE.Vector3(0, 1, 0), TRIM.rubber);
       }
     }
-  } else {
-    // splitter lip
-    const y = c.bottom(c.zf - 0.04) + 0.03;
-    const path = outline(true, y, c.wide ? 0.25 : 0.12, 0.004);
-    sweep(trim, path, [[0.0, -0.012], [0.04, -0.012], [0.045, -0.004], [0.0, 0.004]], new THREE.Vector3(0, 1, 0), TRIM.black);
+  }
+  const UP = new THREE.Vector3(0, 1, 0);
+  /** губа/сплиттер: пластина, выступающая на `depth` наружу от бампера (профиль симметричен — знак рамки не важен) */
+  const lip = (depth: number, thick: number, wrap: number, gb: GeoBuilder, uv: readonly [number, number], lift = 0.03) => {
+    const y = c.bottom(c.zf - 0.04) + lift;
+    const path = outline(true, y, wrap, depth / 2);
+    const d = depth / 2 + 0.004;
+    sweep(gb, path, [[-d, -thick], [d, -thick], [d + 0.004, -thick * 0.3], [d, thick * 0.4], [-d, thick * 0.4]], UP, uv);
+  };
+  const onFace = (pv: ProbeView, v: THREE.Vector2): boolean => pv.sample(v.x, v.y, tmpP, tmpN);
+  if (kitF === "stock") {
+    if (bF === "body") {
+      // splitter lip
+      const y = c.bottom(c.zf - 0.04) + 0.03;
+      const path = outline(true, y, c.wide ? 0.25 : 0.12, 0.004);
+      sweep(trim, path, [[0.0, -0.012], [0.04, -0.012], [0.045, -0.004], [0.0, 0.004]], UP, TRIM.black);
+    }
+  } else if (kitF === "kaze") {
+    // огромный рот + две «ноздри» по краям, сплиттер из трёх частей, по паре канардов на угол
+    grille([[-0.62, 0.05], [0.62, 0.05], [0.56, 0.36], [-0.56, 0.36]], 0.05, TRIM.honeycomb, TRIM.gloss);
+    grille([[0.72, 0.1], [0.92, 0.12], [0.9, 0.3], [0.74, 0.3]], 0.03, TRIM.honeycomb, undefined, true);
+    lip(0.07, 0.012, c.wide ? 0.3 : 0.18, trim, TRIM.gloss);
+    if (high) {
+      const fin = new THREE.BoxGeometry(0.16, 0.008, 0.07);
+      for (const [X, Y, rz] of [[0.86, 0.22, 0.25], [0.88, 0.38, 0.35]] as const) {
+        if (onFace(pr.front, F.at(X, Y))) for (const sd of [1, -1]) trim.add(fin, mat(sd * (tmpP.x + 0.03), tmpP.y, tmpP.z - 0.02, 0, sd * 0.35, sd * rz), { uv: TRIM.gloss });
+      }
+      fin.dispose();
+    }
+  } else if (kitF === "nord") {
+    // три аккуратных заборника, противотуманки, тонкая губа в цвет кузова
+    grille([[-0.3, 0.1], [0.3, 0.1], [0.26, 0.3], [-0.26, 0.3]], 0.04, TRIM.honeycomb, TRIM.gloss);
+    grille([[0.5, 0.1], [0.86, 0.12], [0.84, 0.3], [0.52, 0.3]], 0.04, TRIM.slats, TRIM.gloss, true);
+    if (high) {
+      const fc = F.at(0.69, 0.2);
+      patch(pr.front, ellipse(fc.x, fc.y, 0.035, 0.028, 16), head, { offset: 0.004, wall: 0.004, uvRect: headRect, mirror: true, rings: 1 });
+    }
+    lip(0.035, 0.009, 0.12, paint, PAINT_UV);
+  } else if (kitF === "oni") {
+    // босодзоку: хромированная пасть и подбородок-«деппа» на ладонь вперёд, в цвет кузова
+    grille([[-0.5, 0.18], [0.5, 0.18], [0.44, 0.38], [-0.44, 0.38]], 0.03, TRIM.slats, TRIM.chrome);
+    lip(0.2, 0.02, c.wide ? 0.34 : 0.26, paint, PAINT_UV, 0.04);
+    lip(0.006, 0.006, c.wide ? 0.34 : 0.26, trim, TRIM.chrome, 0.065);
+  } else if (kitF === "ural") {
+    // кенгурятник из трубы и красная буксировочная проушина
+    const col = new THREE.Color("#2b2c2f");
+    const y = F.at(0, 0.3).y;
+    const z = c.zf + 0.07;
+    const hw = F.hw * 0.92;
+    tube(trim, [new THREE.Vector3(-hw, y, z - 0.08), new THREE.Vector3(-hw * 0.9, y, z), new THREE.Vector3(hw * 0.9, y, z), new THREE.Vector3(hw, y, z - 0.08)], 0.024, col);
+    for (const x of [-hw * 0.45, hw * 0.45]) tube(trim, [new THREE.Vector3(x, y, z), new THREE.Vector3(x, c.bottom(c.zf - 0.05) + 0.04, z - 0.06)], 0.02, col);
+    const hook = new THREE.TorusGeometry(0.035, 0.009, 6, high ? 14 : 6);
+    trim.add(hook, mat(F.hw * 0.62, c.bottom(c.zf - 0.05) + 0.07, c.zf + 0.04, 0, Math.PI / 2, 0), { uv: TRIM.tintGloss, color: new THREE.Color("#c8161d") });
+    hook.dispose();
+  } else if (kitF === "west") {
+    // широкий рот, боковые утки и большой сплиттер на растяжках
+    grille([[-0.66, 0.06], [0.66, 0.06], [0.6, 0.32], [-0.6, 0.32]], 0.04, TRIM.honeycomb, TRIM.gloss);
+    grille([[0.76, 0.08], [0.95, 0.08], [0.95, 0.2], [0.78, 0.22]], 0.02, TRIM.honeycomb, undefined, true);
+    lip(0.11, 0.01, c.wide ? 0.32 : 0.22, trim, TRIM.gloss, 0.022);
+    if (high) {
+      const yb = c.bottom(c.zf - 0.04) + 0.022;
+      for (const x of [-F.hw * 0.55, F.hw * 0.55]) {
+        const zs = c.zf + 0.1;
+        tube(trim, [new THREE.Vector3(x, yb, zs), new THREE.Vector3(x, yb + 0.16, c.zf - 0.01)], 0.005, new THREE.Color("#b7bcc2"));
+      }
+    }
   }
 
   /* ---- tail lights */
@@ -353,12 +426,40 @@ export function buildDetails(c: BodyCtx, o: DetailOpts): DetailOut {
   }
   // rear plate
   {
-    const p = B.at(0, st.bumper === "body" ? 0.42 : 0.42);
+    const p = B.at(0, 0.42);
     flatPlate(pr.rear, p.x, p.y, plateW, plateH, trim, jdm ? TRIM.plateJdm : TRIM.plate, false);
   }
   // diffuser
-  if (st.bumper === "body") {
+  if (kitR === "stock" && bR === "body") {
     patch(pr.rear, B.poly([[-0.7, 0.02], [0.7, 0.02], [0.62, 0.22], [-0.62, 0.22]], 0.03), trim, { offset: 0.003, wall: 0.004, uv: TRIM.matte, rings: 1 });
+  } else if (kitR === "kaze" || kitR === "west" || kitR === "nord") {
+    // диффузор с рёбрами: 4 у Kaze, 6 у Westcoast, 2 у Nordkante
+    const fins = kitR === "west" ? 6 : kitR === "kaze" ? 4 : 2;
+    const wD = kitR === "nord" ? 0.6 : 0.82;
+    patch(pr.rear, B.poly([[-wD, 0.0], [wD, 0.0], [wD - 0.08, 0.26], [-(wD - 0.08), 0.26]], 0.03), trim, { offset: 0.003, wall: 0.004, uv: TRIM.gloss, rings: 1 });
+    if (high || fins <= 4) {
+      const finH = kitR === "west" ? 0.13 : 0.1;
+      const fin = new THREE.BoxGeometry(0.008, finH, 0.26);
+      const yb = c.bottom(-c.zf + 0.05) + finH / 2 - 0.01;
+      for (let i = 0; i < fins; i++) {
+        const X = -wD * 0.8 + (wD * 1.6 * (i + 0.5)) / fins - (wD * 1.6) / fins / 2 + (wD * 1.6) / fins / 2;
+        const x = X * B.hw;
+        trim.add(fin, mat(x, yb, -c.zf + 0.06), { uv: TRIM.gloss });
+      }
+      fin.dispose();
+    }
+  } else if (kitR === "ural") {
+    const col = new THREE.Color("#2b2c2f");
+    const y = B.at(0, 0.3).y;
+    const z = -c.zf - 0.06;
+    const hw = B.hw * 0.9;
+    tube(trim, [new THREE.Vector3(-hw, y, z + 0.08), new THREE.Vector3(-hw * 0.9, y, z), new THREE.Vector3(hw * 0.9, y, z), new THREE.Vector3(hw, y, z + 0.08)], 0.022, col);
+    const hook = new THREE.TorusGeometry(0.035, 0.009, 6, high ? 14 : 6);
+    trim.add(hook, mat(-B.hw * 0.6, c.bottom(-c.zf + 0.05) + 0.07, -c.zf - 0.04, 0, Math.PI / 2, 0), { uv: TRIM.tintGloss, color: new THREE.Color("#c8161d") });
+    hook.dispose();
+  } else if (kitR === "oni") {
+    // задний бампер с выштамповкой под трубы и хромовой полосой
+    patch(pr.rear, B.poly([[-0.8, 0.04], [0.8, 0.04], [0.8, 0.16], [-0.8, 0.16]], 0.02), trim, { offset: 0.004, wall: 0.004, uv: TRIM.chrome, rings: 1 });
   }
   // wagon tailgate glass
   if (st.tailgateGlass) {
@@ -370,9 +471,27 @@ export function buildDetails(c: BodyCtx, o: DetailOpts): DetailOut {
   const ex = o.build.exhaust;
   const tipR = ex === "straight" || ex === "popcorn" ? 0.05 : ex === "sport" ? 0.042 : 0.032;
   const dual = c.spec.cylinders >= 6 || ex !== "stock";
+  const takeyari = kitR === "oni";
   const tipUv = ex === "straight" || ex === "popcorn" ? TRIM.titanium : TRIM.chrome;
   const tipY = c.bottom(-c.zf + 0.08) + 0.02 + tipR;
-  for (const x of dual ? [-c.W * 0.3, c.W * 0.3] : [c.W * 0.3]) {
+  const tipXs = kitR === "west" ? (dual ? [-0.075, 0.075] : [0]) : takeyari ? [] : dual ? [-c.W * 0.3, c.W * 0.3] : [c.W * 0.3];
+  if (takeyari) {
+    // трубы такэяри: из-под бампера назад и в небо, срез под углом
+    const chromeC = new THREE.Color("#e4e6ea");
+    for (const sd of [-1, 1]) {
+      const x0 = sd * c.W * 0.34;
+      const y0 = c.bottom(-c.zf + 0.08) + 0.06;
+      const pts = [
+        new THREE.Vector3(x0, y0, -c.zf + 0.12),
+        new THREE.Vector3(x0, y0 + 0.02, -c.zf - 0.12),
+        new THREE.Vector3(x0 * 1.04, y0 + 0.55, -c.zf - 0.36),
+        new THREE.Vector3(x0 * 1.08, y0 + 1.15, -c.zf - 0.5),
+      ];
+      tube(trim, pts, 0.042, chromeC);
+      exhaustLocal.push(pts[3].clone().add(new THREE.Vector3(0, 0.05, -0.03)));
+    }
+  }
+  for (const x of tipXs) {
     let zr = -c.zf;
     if (pr.rear.sample(x, tipY, tmpP, tmpN)) zr = tmpP.z;
     else if (pr.rear.sample(x, tipY + 0.05, tmpP, tmpN)) zr = tmpP.z;
@@ -436,11 +555,28 @@ export function buildDetails(c: BodyCtx, o: DetailOpts): DetailOut {
       const y = c.bottom(z) + 0.035;
       if (pr.side.sample(z, y, tmpP, tmpN)) path.push(new THREE.Vector3(tmpP.x - 0.004, c.bottom(z) - 0.012, z));
     }
-    const prof: [number, number][] = c.wide ? [[-0.02, 0], [0.035, 0], [0.04, 0.02], [0.0, 0.06], [-0.02, 0.06]] : [[-0.02, 0], [0.012, 0], [0.016, 0.03], [-0.02, 0.04]];
-    const t0 = trim.vertexCount;
-    const ti0 = trim.idx.length;
-    sweep(trim, path, prof, new THREE.Vector3(0, 1, 0), TRIM.black);
-    trim.mirrorX(t0, ti0);
+    const sk = o.build.skirts;
+    const prof: [number, number][] =
+      sk === "kaze" ? [[-0.02, -0.01], [0.06, -0.01], [0.065, 0.0], [0.01, 0.025], [-0.02, 0.03]] // плоский клинок
+      : sk === "nord" ? [[-0.02, 0], [0.022, 0], [0.03, 0.025], [0.02, 0.05], [-0.02, 0.06]] // скруглённый, в цвет
+      : sk === "oni" ? [[-0.02, -0.02], [0.07, -0.02], [0.075, 0.1], [-0.02, 0.11]] // кирпич
+      : sk === "west" ? [[-0.02, -0.012], [0.075, -0.012], [0.08, 0.0], [0.015, 0.03], [-0.02, 0.035]]
+      : c.wide ? [[-0.02, 0], [0.035, 0], [0.04, 0.02], [0.0, 0.06], [-0.02, 0.06]] : [[-0.02, 0], [0.012, 0], [0.016, 0.03], [-0.02, 0.04]];
+    const gbS = sk === "nord" || sk === "oni" ? paint : trim;
+    const uvS = sk === "nord" || sk === "oni" ? PAINT_UV : TRIM.black;
+    if (sk !== "ural") {
+      const t0 = gbS.vertexCount;
+      const ti0 = gbS.idx.length;
+      sweep(gbS, path, prof, new THREE.Vector3(0, 1, 0), uvS);
+      if (sk === "west" && high && path.length) {
+        // плавник на заднем конце порога
+        const e = path[path.length - 1];
+        const finG = new THREE.BoxGeometry(0.006, 0.08, 0.12);
+        gbS.add(finG, mat(e.x + 0.07, e.y + 0.035, e.z + 0.04), { uv: uvS });
+        finG.dispose();
+      }
+      gbS.mirrorX(t0, ti0);
+    }
   }
 
   /* ---- widebody rivets */

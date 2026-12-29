@@ -461,8 +461,8 @@ export function step(p: VehicleParams, s: CarState, inp: DriveInput, dt: number,
 
     // --- нагрузки: продольный + поперечный перенос по осям (центры крена + TLLTD) ---
     const df = p.downforce * u * u;
-    let FzF = (m * G * p.b) / L - (m * s.ax * p.cgHeight) / L + df * 0.3;
-    let FzR = (m * G * p.a) / L + (m * s.ax * p.cgHeight) / L + df * 0.7;
+    let FzF = (m * G * p.b) / L - (m * s.ax * p.cgHeight) / L + df * p.aeroFront;
+    let FzR = (m * G * p.a) / L + (m * s.ax * p.cgHeight) / L + df * (1 - p.aeroFront);
     FzF = Math.max(0.1 * m * G, FzF);
     FzR = Math.max(0.1 * m * G, FzR);
     const hRA = p.rcF + ((p.rcR - p.rcF) * p.a) / L;

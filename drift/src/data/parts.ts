@@ -1,6 +1,8 @@
 export type Compound = "street" | "sport" | "drift" | "slick" | "rain" | "snow";
 export type Exhaust = "stock" | "sport" | "straight" | "popcorn";
 export type Diff = "open" | "oneHalf" | "twoWay" | "welded";
+/** Дизайн-ателье обвесов (вымышленные студии; силуэты машин — «по мотивам» реальных, без логотипов). */
+export type Atelier = "stock" | "kaze" | "nord" | "oni" | "ural" | "west";
 
 export interface Build {
   engine: 0 | 1 | 2 | 3;
@@ -16,6 +18,12 @@ export interface Build {
   suspension: "stock" | "coilover" | "pro";
   widebody: 0 | 1;
   wing: "none" | "duck" | "gt";
+  /** передний / задний бампер и пороги — от разных ателье, можно миксовать */
+  bumperF: Atelier;
+  bumperR: Atelier;
+  skirts: Atelier;
+  /** версия «морды» и фонарей: 0 — дорест, 1 — рестайл, 2 — экспортная (у каждой модели свои) */
+  face: 0 | 1 | 2;
   weight: 0 | 1 | 2;
   wheels: "stock" | "wide" | "xwide";
   tireF: Compound;
@@ -46,7 +54,7 @@ export interface Tune {
 export const STOCK_BUILD: Build = {
   engine: 0, turbo: 0, ecu: 0, intake: 0, intercooler: 0, exhaust: "stock", diff: "open",
   clutch: "stock", handbrake: "stock", angleKit: "stock", suspension: "stock", widebody: 0,
-  wing: "none", weight: 0, wheels: "stock", tireF: "street", tireR: "street",
+  wing: "none", bumperF: "stock", bumperR: "stock", skirts: "stock", face: 0, weight: 0, wheels: "stock", tireF: "street", tireR: "street",
 };
 
 export const STOCK_TUNE: Tune = {
@@ -94,6 +102,10 @@ export const SLOTS: SlotInfo[] = [
   { key: "angleKit", name: "Угол-кит", group: "Подвеска" },
   { key: "widebody", name: "Широкий кузов", group: "Кузов" },
   { key: "wing", name: "Антикрыло", group: "Кузов" },
+  { key: "bumperF", name: "Передний бампер", group: "Кузов" },
+  { key: "bumperR", name: "Задний бампер", group: "Кузов" },
+  { key: "skirts", name: "Пороги", group: "Кузов" },
+  { key: "face", name: "Морда и фонари", group: "Кузов" },
   { key: "weight", name: "Облегчение", group: "Кузов" },
   { key: "wheels", name: "Диски (ширина/вылет)", group: "Колёса и шины" },
   { key: "tireF", name: "Резина — перед", group: "Колёса и шины" },
@@ -144,6 +156,70 @@ function tireOptions(slot: "tireF" | "tireR"): PartOption[] {
     slot, value: c, name: tireCards[c].name, price: tireCards[c].price, mastery: tireCards[c].mastery,
     installSec: 3, card: { does: tireCards[c].does, feels: tireCards[c].feels, tip: tireCards[c].tip },
   }));
+}
+
+/* ------------------------------------------------------------ обвесы ателье */
+
+export interface AtelierInfo {
+  id: Atelier;
+  name: string;
+  country: string;
+  vibe: string;
+  /** изменение массы, кг: перед / зад / пороги */
+  kg: [number, number, number];
+  /** прибавка прижима (коэфф. ×u², как у крыла) и сопротивления от переднего бампера */
+  downF: number;
+  dragF: number;
+  price: [number, number, number];
+  mastery: number;
+}
+
+export const ATELIERS: AtelierInfo[] = [
+  { id: "stock", name: "Заводской", country: "—", vibe: "Как с конвейера.", kg: [0, 0, 0], downF: 0, dragF: 0, price: [0, 0, 0], mastery: 1 },
+  { id: "kaze", name: "Kaze Works", country: "Япония", vibe: "Стрит тайм-аттак: огромный рот, сплиттер из трёх частей, канарды, диффузор с четырьмя рёбрами.", kg: [-2, -2, 1], downF: 0.12, dragF: 0.01, price: [1400, 1100, 700], mastery: 2 },
+  { id: "nord", name: "Nordkante Design", country: "Германия", vibe: "OEM+: три аккуратных воздухозаборника, тонкая губа, противотуманки. Выглядит как с завода, только злее.", kg: [-1, -1, 0], downF: 0.05, dragF: -0.005, price: [1200, 900, 600], mastery: 1 },
+  { id: "oni", name: "Oni Bōsō", country: "Япония", vibe: "Босодзоку: подбородок-«деппа» вперёд на ладонь, трубы такэяри в небо, пороги-кирпичи. Громко даже стоя.", kg: [7, 6, 4], downF: 0.02, dragF: 0.06, price: [1800, 1600, 900], mastery: 3 },
+  { id: "ural", name: "Урал-Гараж", country: "Россия", vibe: "Дворовый дрифт: бампера сняты, стальной кенгурятник-труба, буксировочные проушины. Не жалко.", kg: [-6, -5, -3], downF: 0, dragF: 0.02, price: [500, 400, 200], mastery: 1 },
+  { id: "west", name: "Westcoast Wide", country: "США", vibe: "Формула-дрифт: сплиттер на растяжках, диффузор на шесть рёбер, центральный выхлоп, пороги с плавниками.", kg: [-3, -3, 1], downF: 0.18, dragF: 0.02, price: [2200, 1800, 900], mastery: 3 },
+];
+
+export function atelier(id: Atelier): AtelierInfo {
+  return ATELIERS.find((a) => a.id === id) ?? ATELIERS[0];
+}
+
+/** Масса обвеса относительно стока, кг. */
+export function kitMassKg(b: Build): number {
+  return atelier(b.bumperF).kg[0] + atelier(b.bumperR).kg[1] + atelier(b.skirts).kg[2];
+}
+
+function kitOptions(): PartOption[] {
+  const out: PartOption[] = [];
+  const slotName = ["Передний бампер", "Задний бампер", "Пороги"] as const;
+  const slots = ["bumperF", "bumperR", "skirts"] as const;
+  slots.forEach((slot, i) => {
+    for (const a of ATELIERS) {
+      const kg = a.kg[i];
+      const mass = kg === 0 ? "масса как у стока" : `${kg > 0 ? "+" : "−"}${Math.abs(kg)} кг`;
+      out.push({
+        slot, value: a.id, name: a.id === "stock" ? "Заводской" : `${a.name} — ${slotName[i].toLowerCase()}`,
+        price: a.price[i], mastery: a.mastery, installSec: a.id === "stock" ? 2 : 4,
+        card: {
+          does: `${a.vibe} ${a.country !== "—" ? `(${a.country})` : ""} · ${mass}.`.replace(" .", "."),
+          feels: i === 0 && a.downF > 0.1 ? "Перед чуть цепче на скорости — на входе в длинную дугу машина меньше «плывёт» мордой." : "На езду почти не влияет — это про внешний вид и характер.",
+          tip: "Бампера разных ателье можно миксовать: перед от одного, зад от другого.",
+        },
+      });
+    }
+  });
+  const faces = [
+    { v: 0 as const, name: "Дорестайл", does: "Первая версия кузова: оригинальная оптика и решётка." },
+    { v: 1 as const, name: "Рестайлинг", does: "Обновлённая морда: другая оптика, решётка и фонари." },
+    { v: 2 as const, name: "Экспортная версия", does: "Морда и фонари с рынка другой страны — то, что на родине машины не продавали." },
+  ];
+  for (const f of faces)
+    out.push({ slot: "face", value: f.v, name: f.name, price: f.v === 0 ? 0 : 900, mastery: 1, installSec: 5,
+      card: { does: f.does, feels: "Только внешний вид.", tip: "Классика свапов: морду от рестайла на дорест — и машина узнаётся с другого конца парковки." } });
+  return out;
 }
 
 export const PARTS: PartOption[] = [
@@ -224,6 +300,7 @@ export const PARTS: PartOption[] = [
     card: { does: "Небольшой прижим задней оси на скорости, почти без сопротивления.", feels: "Чуть спокойнее на высокой скорости.", tip: "Красиво и почти бесплатно." } },
   { slot: "wing", value: "gt", name: "GT-крыло", price: 1800, mastery: 3, installSec: 5,
     card: { does: "Серьёзный прижим зада на скорости, но и сопротивление выше.", feels: "На скоростных дугах зад «прибит», на медленных — разницы нет.", tip: "Если машина слишком легко срывается на скорости — сюда." } },
+  ...kitOptions(),
   { slot: "weight", value: 0, name: "Сток", price: 0, mastery: 1, installSec: 1, card: { does: "С ковриками, музыкой и запаской.", feels: "Уютно.", tip: "Каждые 10 кг — как +1 л.с." } },
   { slot: "weight", value: 1, name: "Облегчение Street", price: 1000, mastery: 2, installSec: 6,
     card: { does: "−4% массы: без запаски, задних сидений и шумки.", feels: "Отзывчивее на газ и руль.", tip: "Дёшево и всегда в плюс." } },
@@ -284,3 +361,4 @@ export const TUNE_SLIDERS: TuneSliderInfo[] = [
   { key: "finalDrive", name: "Главная пара", min: 0.85, max: 1.2, step: 0.01, unit: "×", needs: "note:gearing", hint: "Короче (больше) — злее разгон и легче буксовать, длиннее — выше скорость на передаче." },
   { key: "diffPreload", name: "Преднатяг дифа", min: 0, max: 1, step: 0.05, unit: "", needs: "note:diff", hint: "Больше — диф держит блокировку даже без газа. Стабильнее перекладки." },
 ];
+

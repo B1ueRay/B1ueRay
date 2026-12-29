@@ -131,7 +131,7 @@ describe("DLC-пакеты", () => {
 describe("DLC-машины не pay-to-win: в пределах класса своего бесплатного аналога", () => {
   const clear = weatherById("clear");
   const MID: Build = { ...STOCK_BUILD, engine: 1, ecu: 1, intake: 1, exhaust: "sport", diff: "oneHalf", suspension: "coilover", tireF: "sport", tireR: "sport" };
-  const MAX: Build = { engine: 3, turbo: 2, ecu: 1, intake: 1, intercooler: 1, exhaust: "straight", diff: "twoWay", clutch: "twin", handbrake: "hydro", angleKit: "pro", suspension: "pro", widebody: 1, wing: "gt", weight: 2, wheels: "xwide", tireF: "slick", tireR: "slick" };
+  const MAX: Build = { engine: 3, turbo: 2, ecu: 1, intake: 1, intercooler: 1, exhaust: "straight", diff: "twoWay", clutch: "twin", handbrake: "hydro", angleKit: "pro", suspension: "pro", widebody: 1, wing: "gt", bumperF: "stock", bumperR: "stock", skirts: "stock", face: 0, weight: 2, wheels: "xwide", tireF: "slick", tireR: "slick" };
   for (const car of CARS.filter((c) => c.dlc)) {
     it(`${car.model} ↔ ${car.peer}`, () => {
       expect(car.peer).toBeTruthy();

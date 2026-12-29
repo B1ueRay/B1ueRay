@@ -40,7 +40,10 @@ export class TouchInput extends Input {
   /** drag: сколько пикселей пальца = полный руль. */
   steerRange = 70;
   /** wheel: на сколько градусов повернуть экранный руль до полного лока колёс. */
-  wheelLockDeg = 180;
+  wheelLockDeg = 100;
+  /** Аналоговый газ (по высоте пальца на кнопке); по умолчанию газ — 100%, как в мобильных гонках. */
+  analogGas = false;
+  private wheelReleasedAt = 0;
   /** tilt: наклон телефона в градусах до полного лока. */
   tiltRangeDeg = 22;
   private wheelAngle = 0; // рад, + вправо
@@ -107,8 +110,12 @@ export class TouchInput extends Input {
     return null;
   }
 
-  private zoneAt(x: number, y: number): Zone {
-    return this.padAt(x, y) ?? (x < window.innerWidth * 0.5 ? "steer" : "gas");
+  private zoneAt(x: number, y: number): Zone | null {
+    const pad = this.padAt(x, y);
+    if (pad) return pad;
+    if (x < window.innerWidth * 0.5) return "steer";
+    // пустое место справа: газ только в нижнем правом углу (промах мимо кнопок сверху — не газ в пол)
+    return x > window.innerWidth * 0.72 && y > window.innerHeight * 0.3 ? "gas" : null;
   }
 
   private wheelCenter(): { x: number; y: number } {
@@ -120,9 +127,10 @@ export class TouchInput extends Input {
     if ((e.target as HTMLElement).closest("button, .panel")) return;
     e.preventDefault();
     this.touchUsed = true;
-    let zone = this.zoneAt(e.clientX, e.clientY);
-    // второй палец на руле не перехватывает первый; в режиме наклона левая сторона ничего не делает
-    if (zone === "steer" && ([...this.touches.values()].some((t) => t.zone === "steer") || this.steerMode === "tilt")) return;
+    const zone = this.zoneAt(e.clientX, e.clientY);
+    if (!zone) return;
+    // второй палец на руле не перехватывает первый (палец в режиме наклона — перехват руля, пока держишь)
+    if (zone === "steer" && [...this.touches.values()].some((t) => t.zone === "steer")) return;
     const t: Touch = { zone, x0: e.clientX, y0: e.clientY, x: e.clientX, y: e.clientY };
     if (zone === "steer" && this.steerMode === "wheel") {
       const c = this.wheelCenter();
@@ -133,7 +141,6 @@ export class TouchInput extends Input {
       this.steerBase.classList.add("on");
     }
     this.touches.set(e.pointerId, t);
-    zone = t.zone;
   }
 
   private move(e: PointerEvent): void {
@@ -162,6 +169,7 @@ export class TouchInput extends Input {
     if (t.zone === "steer") {
       this.steerBase.classList.remove("on");
       this.wheelEl.classList.remove("on");
+      this.wheelReleasedAt = performance.now();
     }
   }
 
@@ -187,11 +195,16 @@ export class TouchInput extends Input {
         steering = true;
         if (this.steerMode === "wheel") wheelHeld = true;
         else {
-          // линейно и без задержки: палец = колёса
+          // линейно и без задержки: палец = колёса. Якорь «плывёт» за пальцем за пределом хода,
+          // поэтому контрруль срабатывает сразу, даже если палец сел у края экрана
+          const dx = t.x - t.x0;
+          if (dx > this.steerRange) t.x0 = t.x - this.steerRange;
+          else if (dx < -this.steerRange) t.x0 = t.x + this.steerRange;
           steer = Math.max(-1, Math.min(1, (t.x - t.x0) / this.steerRange));
+          this.steerBase.style.transform = `translate(${t.x0}px, ${t.y0}px)`;
           this.steerKnob.style.transform = `translate(${t.x0 + steer * this.steerRange}px, ${t.y0}px)`;
         }
-      } else if (t.zone === "gas") gas = Math.max(gas, this.pedal("gas", t.y));
+      } else if (t.zone === "gas") gas = Math.max(gas, this.analogGas ? this.pedal("gas", t.y) : 1);
       else if (t.zone === "brake") brake = Math.max(brake, this.pedal("brake", t.y));
       else hand = 1;
     }
@@ -200,13 +213,13 @@ export class TouchInput extends Input {
     if (gas && !hand) this.lastGas = gas;
     if (!gas && !hand) this.lastGas = 0;
     if (this.steerMode === "wheel") {
-      // отпущенный руль сам возвращается в ноль, как от кастора (≈0.15 с)
-      if (!wheelHeld) this.wheelAngle *= Math.exp(-dt * 14);
+      // отпущенный руль сам возвращается в ноль, как от кастора (≈0.15 с), но первые 200 мс ждёт перехвата
+      if (!wheelHeld && performance.now() - this.wheelReleasedAt > 200) this.wheelAngle *= Math.exp(-dt * 14);
       const lock = (this.wheelLockDeg * Math.PI) / 180;
       steer = this.wheelAngle / lock;
       steering = wheelHeld || Math.abs(this.wheelAngle) > 0.01;
       this.wheelEl.style.setProperty("--rot", `${(this.wheelAngle * 180) / Math.PI}deg`);
-    } else if (this.steerMode === "tilt" && this.tiltAlive) {
+    } else if (this.steerMode === "tilt" && this.tiltAlive && !steering) {
       steer = Math.max(-1, Math.min(1, (this.tiltRaw - this.tiltZero) / this.tiltRangeDeg));
       steering = true;
     }

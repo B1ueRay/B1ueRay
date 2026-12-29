@@ -163,10 +163,10 @@ export function buildCarVisual(spec: CarSpec, build: Build, tune: Tune, color: s
   const levels: ("high" | "low")[] = lodMode === "auto" ? ["high", "low"] : [lodMode];
   const hold = new Holder();
   const own: { dispose(): void }[] = [];
-  const style = styleFor(spec);
+  const style = styleFor(spec, build);
   const c = makeBodyCtx(spec, build, style);
   const cage = cageFor(build);
-  const kitKey = `kit|${spec.id}|${build.widebody}|${build.wing}|${build.exhaust}|${cage}|${build.weight >= 1}|${levels.join("+")}`;
+  const kitKey = `kit|${spec.id}|${build.widebody}|${build.wing}|${build.exhaust}|${build.bumperF}|${build.bumperR}|${build.skirts}|${build.face}|${cage}|${build.weight >= 1}|${levels.join("+")}`;
   const kit = hold.get(kitKey, () => buildKit(c, build, levels), (k) => {
     disposeLevel(k.high);
     disposeLevel(k.low);

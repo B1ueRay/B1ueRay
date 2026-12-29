@@ -1,6 +1,6 @@
 import "./mobile.css";
 import { carById } from "../data/cars";
-import { STOCK_BUILD, STOCK_TUNE, type Build, type Tune } from "../data/parts";
+import { ATELIERS, STOCK_BUILD, STOCK_TUNE, type Atelier, type Build, type Tune } from "../data/parts";
 import { WEATHERS, weatherById, type WeatherId } from "../data/world";
 import type { MapData } from "../data/mapTypes";
 import { fallbackMap } from "../data/fallbackMap";
@@ -63,13 +63,19 @@ interface Prefs {
   manual: boolean;
   gfx: "auto" | "mobile" | "low" | "medium" | "high";
   traffic: number;
+  analogGas: boolean;
+  /** обвес поверх сетапа: "" — как в сетапе */
+  kitF: Atelier | "";
+  kitR: Atelier | "";
+  kitS: Atelier | "";
+  face: -1 | 0 | 1 | 2;
   music: "off" | "phonk" | "synthwave" | "lofi";
   musicVol: number;
 }
 
 const PREF_KEY = "sideways-testdrive";
 function loadPrefs(): Prefs {
-  const d: Prefs = { preset: "z86", weather: "clear", map: "port", seed: randomSeed(), steer: "drag", sens: 1, assist: 0.35, manual: false, gfx: "auto", traffic: 6, music: "phonk", musicVol: 0.5 };
+  const d: Prefs = { preset: "z86", weather: "clear", map: "port", seed: randomSeed(), steer: "drag", sens: 1, assist: 0.35, manual: false, gfx: "auto", traffic: 6, analogGas: false, kitF: "", kitR: "", kitS: "", face: -1, music: "phonk", musicVol: 0.5 };
   try {
     return { ...d, ...(JSON.parse(localStorage.getItem(PREF_KEY) ?? "{}") as Partial<Prefs>) };
   } catch {
@@ -114,6 +120,15 @@ class TestDrive {
     this.input = new TouchInput(() => this.settings, document.body);
     this.applyPrefs();
     this.bindUi();
+    // сохранён «Наклон», а датчика нет (окно Claude, ПК) — через 1.5 с честно откатываемся на палец
+    if (this.prefs.steer === "tilt")
+      setTimeout(() => {
+        this.tiltChecked = true;
+        if (!this.input.tiltAlive) {
+          this.flash("Датчик наклона недоступен — руль пальцем");
+          this.applyPrefs();
+        }
+      }, 1500);
     this.start();
     $("bootSub").textContent = "Готово. Звук включится после нажатия.";
     $("bStart").classList.remove("hidden");
@@ -142,11 +157,12 @@ class TestDrive {
   applyPrefs(): void {
     this.settings = this.makeSettings();
     const p = this.prefs;
-    if (p.steer === "tilt" && !this.input.tiltAlive && this.tiltChecked) p.steer = "wheel";
+    if (p.steer === "tilt" && !this.input.tiltAlive && this.tiltChecked) p.steer = "drag";
     this.input.setMode(p.steer);
     // палец: полный лок за ~17% короткой стороны экрана (≈65 px на телефоне)
     this.input.steerRange = Math.round((Math.min(window.innerWidth, window.innerHeight) * 0.17) / p.sens);
-    this.input.wheelLockDeg = 180 / p.sens;
+    this.input.wheelLockDeg = 100 / p.sens;
+    this.input.analogGas = p.analogGas;
     this.input.tiltRangeDeg = 22 / p.sens;
     $("hint").textContent = p.steer === "wheel" ? "крути руль пальцем, отпусти — вернётся" : p.steer === "tilt" ? "наклоняй телефон как руль" : "← руль: тяни пальцем вбок →";
     this.renderer.resize();
@@ -157,7 +173,13 @@ class TestDrive {
   private owned(): OwnedCar {
     const pr = PRESETS.find((p) => p.id === this.prefs.preset) ?? PRESETS[0];
     const spec = carById(pr.car);
-    return newOwnedCar(pr.car, { build: { ...STOCK_BUILD, ...pr.build }, tune: { ...STOCK_TUNE, ...pr.tune }, color: pr.color ?? spec.color, label: pr.name });
+    const p = this.prefs;
+    const build: Build = { ...STOCK_BUILD, ...pr.build };
+    if (p.kitF) build.bumperF = p.kitF;
+    if (p.kitR) build.bumperR = p.kitR;
+    if (p.kitS) build.skirts = p.kitS;
+    if (p.face >= 0) build.face = p.face as Build["face"];
+    return newOwnedCar(pr.car, { build, tune: { ...STOCK_TUNE, ...pr.tune }, color: pr.color ?? spec.color, label: pr.name });
   }
 
   private mapFor(): MapData {
@@ -232,6 +254,9 @@ class TestDrive {
       else this.audio.resume();
     });
     if (!isTouch) $("touch").classList.add("hidden");
+    // фуллскрин в окне Claude и на iPhone недоступен — кнопку не показываем
+    if (!document.fullscreenEnabled) $("bFull").classList.add("hidden");
+    $("bRotate").addEventListener("click", () => $("rotate").classList.add("dismissed"));
   }
 
   private fullscreen(): void {
@@ -291,6 +316,29 @@ class TestDrive {
       this.start();
     };
     group("Машина", PRESETS.map((x) => ({ v: x.id, label: x.name })), pr.preset, (v) => { pr.preset = v; restart(); });
+    const kitItems = [{ v: "" as Atelier | "", label: "Как в сетапе" }, ...ATELIERS.map((a) => ({ v: a.id as Atelier | "", label: a.id === "stock" ? "Завод" : a.name }))];
+    const same = pr.kitF === pr.kitR && pr.kitR === pr.kitS ? pr.kitF : ("mix" as const);
+    group("Обвес (весь)", kitItems, same as Atelier | "", (v) => { pr.kitF = pr.kitR = pr.kitS = v; restart(); },
+      "Ателье: Kaze Works — тайм-аттак, Nordkante — OEM+, Oni Bōsō — босодзоку, Урал-Гараж — двор, Westcoast — Формула-дрифт.");
+    group("Передний бампер", kitItems, pr.kitF, (v) => { pr.kitF = v; restart(); });
+    group("Задний бампер", kitItems, pr.kitR, (v) => { pr.kitR = v; restart(); });
+    group("Пороги", kitItems, pr.kitS, (v) => { pr.kitS = v; restart(); });
+    group("Морда и фонари", [{ v: -1 as Prefs["face"], label: "Как в сетапе" }, { v: 0 as Prefs["face"], label: "Дорест" }, { v: 1 as Prefs["face"], label: "Рестайл" }, { v: 2 as Prefs["face"], label: "Экспорт" }], pr.face, (v) => { pr.face = v; restart(); });
+    {
+      const b = document.createElement("button");
+      b.textContent = "🎲 Случайная вариация";
+      b.className = "wide";
+      b.addEventListener("click", () => {
+        const pick = () => ATELIERS[Math.floor(Math.random() * ATELIERS.length)].id;
+        pr.kitF = pick();
+        pr.kitR = Math.random() < 0.6 ? pr.kitF : pick();
+        pr.kitS = Math.random() < 0.6 ? pr.kitF : pick();
+        pr.face = Math.floor(Math.random() * 3) as Prefs["face"];
+        restart();
+        this.renderPanel();
+      });
+      p.append(b);
+    }
     group("Погода", WEATHERS.map((w) => ({ v: w.id, label: w.name })), pr.weather, (v) => { pr.weather = v; restart(); });
     group("Карта", MAPS.map((m) => ({ v: m.id as MapId, label: m.id === "random" ? `Случайная #${seedCode(pr.seed)}` : m.name })), pr.map, (v) => {
       if (v === "random" && pr.map === "random") pr.seed = randomSeed();
@@ -320,6 +368,7 @@ class TestDrive {
     }
     group("Чувствительность руля", [0.7, 0.85, 1, 1.2, 1.4].map((v) => ({ v, label: `×${v}` })), pr.sens, (v) => { pr.sens = v; this.applyPrefs(); });
     group("Помощь контррулём", [{ v: 0, label: "Выкл (симулятор)" }, { v: 0.35, label: "Чуть-чуть" }, { v: 0.6, label: "Сильная" }], pr.assist, (v) => { pr.assist = v; this.applyPrefs(); });
+    group("Газ", [{ v: false, label: "100% (кнопка)" }, { v: true, label: "Аналог по высоте пальца" }], pr.analogGas, (v) => { pr.analogGas = v; this.applyPrefs(); });
     group("Коробка", [{ v: false, label: "Автомат" }, { v: true, label: "Ручная ▲▼" }], pr.manual, (v) => { pr.manual = v; this.applyPrefs(); });
     group("Музыка", [{ v: "off" as Prefs["music"], label: "Выкл" }, ...GENRES.map((g) => ({ v: g.id as Prefs["music"], label: g.name }))], pr.music, (v) => { pr.music = v; this.applyMusic(); savePrefs(pr); }, this.audio.music.playing ? `Сейчас: ${this.audio.music.current}. Кнопка ♪ — следующий трек.` : "Кнопка ♪ сверху — следующий трек.");
     group("Громкость музыки", [0.25, 0.5, 0.75, 1].map((v) => ({ v, label: `${Math.round(v * 100)}%` })), pr.musicVol, (v) => { pr.musicVol = v; this.applyMusic(); savePrefs(pr); });
@@ -352,13 +401,14 @@ class TestDrive {
     void ask.then((res) => {
       setTimeout(() => {
         this.tiltChecked = true;
-        if (res === "granted" && this.input.tiltAlive) {
+        // решаем по факту: идут ли данные датчика (Chromium отвечает «prompt», хотя данные есть)
+        if (res !== "denied" && this.input.tiltAlive) {
           this.prefs.steer = "tilt";
           this.input.calibrateTilt();
           this.flash("Наклон включён. Ноль — как держишь сейчас");
         } else {
-          this.prefs.steer = "wheel";
-          this.flash("Датчик наклона закрыт этим окном/браузером — включил руль на экране");
+          this.prefs.steer = "drag";
+          this.flash("Датчик наклона закрыт этим окном/браузером — вернул руль пальцем");
         }
         this.applyPrefs();
         if (!$("panel").classList.contains("hidden")) this.renderPanel();

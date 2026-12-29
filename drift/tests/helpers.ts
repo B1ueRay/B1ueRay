@@ -14,7 +14,7 @@ export const IDLE: DriveInput = { steer: 0, throttle: 0, brake: 0, handbrake: 0,
 /** Максимальная сборка: всё самое злое из каталога деталей. */
 export const MAX_BUILD: Build = {
   engine: 3, turbo: 2, ecu: 1, intake: 1, intercooler: 1, exhaust: "popcorn", diff: "welded", clutch: "twin", handbrake: "hydro",
-  angleKit: "pro", suspension: "pro", widebody: 1, wing: "gt", weight: 2, wheels: "xwide", tireF: "slick", tireR: "drift",
+  angleKit: "pro", suspension: "pro", widebody: 1, wing: "gt", bumperF: "oni", bumperR: "oni", skirts: "oni", face: 2, weight: 2, wheels: "xwide", tireF: "slick", tireR: "drift",
 };
 
 /** Минимальные и максимальные значения всех ползунков тонкой настройки. */

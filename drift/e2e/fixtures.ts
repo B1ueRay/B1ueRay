@@ -66,6 +66,8 @@ export async function bootDrive(page: Page, prefs: Record<string, unknown> = {})
   await page.goto("/drive.html");
   await page.waitForFunction(() => !!(window as unknown as { td?: unknown }).td || /Не удалось|недоступен/.test(document.getElementById("bootSub")?.textContent ?? ""), null, { timeout: 60_000 });
   expect(await page.evaluate(() => ((window as unknown as { td?: unknown }).td ? "" : document.getElementById("bootSub")?.textContent ?? "")), "экран ошибки запуска").toBe("");
+  // портрет на телефоне: игра просит повернуть экран — в тесте жмём «Играть так»
+  if (await page.locator("#bRotate").isVisible()) await page.locator("#bRotate").tap();
   await expect(page.locator("#bStart")).toBeVisible();
 }
 
