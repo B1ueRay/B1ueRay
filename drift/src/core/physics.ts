@@ -183,7 +183,8 @@ let tS = 0;
  * поэтому зависят от нагрузки автоматически.
  */
 function tire(t: TireSpec, Fz: number, mu: number, kStiff: number, kap: number, tanA: number, vSlip: number): void {
-  if (Fz <= 1) {
+  // нулевое сцепление (лёд/масло/тест) — сил нет; иначе деление на μ даёт NaN
+  if (Fz <= 1 || !(mu > 1e-4)) {
     tFx = tFy = tS = 0;
     return;
   }

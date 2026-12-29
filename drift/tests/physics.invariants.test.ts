@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { CARS } from "../src/data/cars";
 import { STOCK_BUILD, STOCK_TUNE } from "../src/data/parts";
 import { engineTorqueAt } from "../src/core/tuning";
-import { applyImpact, createState, step, tireForce, PHYS_DT, type DriveInput } from "../src/core/physics";
+import { applyImpact, createState, step, tireForces, tirePeakMu, PHYS_DT, type DriveInput } from "../src/core/physics";
 import { mulberry32 } from "../src/core/game";
 import { IDLE, MAX_BUILD, NO_ASSISTS, badField, chaosTape, params, runTape } from "./helpers";
 
@@ -79,11 +79,16 @@ describe("нет NaN/Infinity: крайние режимы (матрица ма�
   });
 
   it("шинная модель: нулевое скольжение — нулевая сила, сила ограничена μ·Fz", () => {
-    expect(tireForce(0, 0, 4000, 1, 10, 1.3)).toEqual([0, 0]);
+    // физика v2: шина — Magic Formula с эллипсом трения (продольный μ до ×1.07 от бокового)
+    const t = params("toraZ86", STOCK_BUILD).tireF;
+    expect(tireForces(t, 4000, 1, 0, 0)).toEqual([0, 0]);
+    expect(tireForces(t, 4000, 0, 0.2, 0.2)).toEqual([0, 0]);
+    const cap = tirePeakMu(t, 4000, 1.1) * 4000 * t.muXY * 1.0001;
     for (let sr = -1.5; sr <= 3; sr += 0.25)
       for (let al = -1.5; al <= 1.5; al += 0.25) {
-        const [fx, fy] = tireForce(sr, al, 4000, 1.1, 10, 1.3);
-        expect(Math.hypot(fx, fy)).toBeLessThanOrEqual(1.1 * 4000 * 1.0001);
+        const [fx, fy] = tireForces(t, 4000, 1.1, sr, Math.tan(al));
+        expect(Number.isFinite(fx) && Number.isFinite(fy)).toBe(true);
+        expect(Math.hypot(fx, fy)).toBeLessThanOrEqual(cap);
       }
   });
 });
@@ -98,14 +103,24 @@ describe("энергия: нет вечного двигателя", () => {
         s.wL = s.wR = 30 / p.wheelRadius;
         s.gear = 3;
         s.engineW = s.wL * p.gears[2] * p.finalDrive;
-        let prev = kineticTotal(p, s);
+        // v2: колёса (перед тоже) и мотор с трансмиссией — маховики; энергия между ними и кузовом перетекает,
+        // поэтому считаем полную кинетическую энергию системы, а не только кузова
+        // Мотор — источник (регулятор ХХ, перегазовка при даунщифте), поэтому кузов+колёса могут получить
+        // не больше, чем отдал маховик мотора, плюс допуск
+        const sys = () => kineticTotal(p, s) + 0.5 * 1.1 * (s.wL ** 2 + s.wR ** 2) + 0.5 * 1.0 * (s.wFL ** 2 + s.wFR ** 2);
+        const eng = () => 0.5 * p.engineInertia * s.engineW ** 2;
+        let prev = sys();
+        let prevEng = eng();
         const E0 = prev;
         let worst = -Infinity;
         for (let i = 0; i < 1200; i++) {
           step(p, s, { ...IDLE, steer: i < 600 ? Math.sin(i / 20) : 0 }, PHYS_DT, NO_ASSISTS);
-          const E = kineticTotal(p, s);
-          if (s.speed > 3) worst = Math.max(worst, E - prev);
+          const E = sys();
+          const En = eng();
+          // ниже ~1.3×холостых работает регулятор ХХ — мотор честно подаёт мощность (машина «ползёт» на передаче), это не вечный двигатель
+          if (s.speed > 3 && s.rpm > p.idle * 1.3) worst = Math.max(worst, E - prev - Math.max(0, prevEng - En));
           prev = E;
+          prevEng = En;
         }
         expect(worst, `${car.id}: максимальный прирост энергии за шаг`).toBeLessThanOrEqual(E0 * 1e-4);
         expect(kineticTotal(p, s)).toBeLessThan(E0);
