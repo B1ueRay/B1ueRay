@@ -12,6 +12,8 @@ import { Renderer } from "../engine/renderer";
 import { GameAudio } from "../engine/audio";
 import { World } from "../engine/world";
 import { Session } from "../game/session";
+import { setDefaultCarLod } from "../engine/carMesh";
+import { GENRES } from "../engine/music";
 import { TouchInput, type SteerMode } from "./touch";
 
 /**
@@ -61,11 +63,13 @@ interface Prefs {
   manual: boolean;
   gfx: "low" | "medium" | "high";
   traffic: number;
+  music: "off" | "phonk" | "synthwave" | "lofi";
+  musicVol: number;
 }
 
 const PREF_KEY = "sideways-testdrive";
 function loadPrefs(): Prefs {
-  const d: Prefs = { preset: "z86", weather: "clear", map: "port", seed: randomSeed(), steer: "drag", sens: 1, assist: 0.35, manual: false, gfx: "medium", traffic: 6 };
+  const d: Prefs = { preset: "z86", weather: "clear", map: "port", seed: randomSeed(), steer: "drag", sens: 1, assist: 0.35, manual: false, gfx: "medium", traffic: 6, music: "phonk", musicVol: 0.5 };
   try {
     return { ...d, ...(JSON.parse(localStorage.getItem(PREF_KEY) ?? "{}") as Partial<Prefs>) };
   } catch {
@@ -105,6 +109,8 @@ class TestDrive {
   private tiltChecked = false;
 
   constructor() {
+    // телефон: облегчённые модели машин (≈7k треугольников) и без дорогого стекла с преломлением
+    if (isTouch) setDefaultCarLod("low");
     this.settings = this.makeSettings();
     this.renderer = new Renderer($("game"), () => this.settings);
     this.input = new TouchInput(() => this.settings, document.body);
@@ -200,8 +206,10 @@ class TestDrive {
     const unlock = () => this.audio.init();
     window.addEventListener("pointerdown", unlock);
     window.addEventListener("keydown", unlock);
+    this.audio.music.onTrack = (name) => this.flash(`♪ ${name}`);
     $("bStart").addEventListener("click", () => {
       this.audio.init();
+      this.applyMusic();
       $("boot").classList.add("hidden");
       this.running = true;
       if (isTouch) this.fullscreen();
@@ -211,10 +219,18 @@ class TestDrive {
     $("bUp").addEventListener("click", () => this.input.tap("shiftUp"));
     $("bDn").addEventListener("click", () => this.input.tap("shiftDown"));
     $("bFull").addEventListener("click", () => this.fullscreen());
+    $("bMusic").addEventListener("click", () => {
+      if (this.prefs.music === "off") {
+        this.prefs.music = "phonk";
+        this.applyMusic();
+      } else this.audio.music.next();
+      savePrefs(this.prefs);
+    });
     $("bMenu").addEventListener("click", () => this.togglePanel());
     window.addEventListener("resize", () => this.applyPrefs());
     document.addEventListener("visibilitychange", () => {
-      if (document.hidden) this.audio.silence();
+      if (document.hidden) this.audio.suspend();
+      else this.audio.resume();
     });
     if (!isTouch) $("touch").classList.add("hidden");
   }
@@ -306,6 +322,8 @@ class TestDrive {
     group("Чувствительность руля", [0.7, 0.85, 1, 1.2, 1.4].map((v) => ({ v, label: `×${v}` })), pr.sens, (v) => { pr.sens = v; this.applyPrefs(); });
     group("Помощь контррулём", [{ v: 0, label: "Выкл (симулятор)" }, { v: 0.35, label: "Чуть-чуть" }, { v: 0.6, label: "Сильная" }], pr.assist, (v) => { pr.assist = v; this.applyPrefs(); });
     group("Коробка", [{ v: false, label: "Автомат" }, { v: true, label: "Ручная ▲▼" }], pr.manual, (v) => { pr.manual = v; this.applyPrefs(); });
+    group("Музыка", [{ v: "off" as Prefs["music"], label: "Выкл" }, ...GENRES.map((g) => ({ v: g.id as Prefs["music"], label: g.name }))], pr.music, (v) => { pr.music = v; this.applyMusic(); savePrefs(pr); }, this.audio.music.playing ? `Сейчас: ${this.audio.music.current}. Кнопка ♪ — следующий трек.` : "Кнопка ♪ сверху — следующий трек.");
+    group("Громкость музыки", [0.25, 0.5, 0.75, 1].map((v) => ({ v, label: `${Math.round(v * 100)}%` })), pr.musicVol, (v) => { pr.musicVol = v; this.applyMusic(); savePrefs(pr); });
     group("Трафик", [0, 6, 14].map((v) => ({ v, label: v ? String(v) : "Нет" })), pr.traffic, (v) => { pr.traffic = v; restart(); });
     group("Графика", [{ v: "low" as const, label: "Низкая" }, { v: "medium" as const, label: "Средняя" }, { v: "high" as const, label: "Высокая" }], pr.gfx, (v) => {
       pr.gfx = v;
@@ -319,6 +337,13 @@ class TestDrive {
     close.style.width = "100%";
     close.addEventListener("click", () => this.togglePanel());
     p.append(close);
+  }
+
+  applyMusic(): void {
+    const p = this.prefs;
+    this.audio.setMusicVolume(p.musicVol);
+    if (p.music === "off") this.audio.music.stop();
+    else if (!this.audio.music.playing || this.audio.music.genre !== p.music) this.audio.music.play(p.music);
   }
 
   /** Наклон: на iOS нужен запрос разрешения из нажатия; если данных нет — честно говорим и включаем экранный руль. */
