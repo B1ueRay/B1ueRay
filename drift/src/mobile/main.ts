@@ -7,7 +7,7 @@ import { fallbackMap } from "../data/fallbackMap";
 import { generateMap, randomSeed, seedCode } from "../data/mapGen";
 import { newOwnedCar, type OwnedCar } from "../core/game";
 import { CULTURES } from "../core/traffic";
-import { DEFAULT_SETTINGS, QUALITY_PRESETS, type Settings } from "../core/settings";
+import { DEFAULT_SETTINGS, QUALITY_PRESETS, autoQuality, type Settings } from "../core/settings";
 import { Renderer } from "../engine/renderer";
 import { GameAudio } from "../engine/audio";
 import { World } from "../engine/world";
@@ -61,7 +61,7 @@ interface Prefs {
   sens: number;
   assist: number;
   manual: boolean;
-  gfx: "low" | "medium" | "high";
+  gfx: "auto" | "mobile" | "low" | "medium" | "high";
   traffic: number;
   music: "off" | "phonk" | "synthwave" | "lofi";
   musicVol: number;
@@ -69,7 +69,7 @@ interface Prefs {
 
 const PREF_KEY = "sideways-testdrive";
 function loadPrefs(): Prefs {
-  const d: Prefs = { preset: "z86", weather: "clear", map: "port", seed: randomSeed(), steer: "drag", sens: 1, assist: 0.35, manual: false, gfx: "medium", traffic: 6, music: "phonk", musicVol: 0.5 };
+  const d: Prefs = { preset: "z86", weather: "clear", map: "port", seed: randomSeed(), steer: "drag", sens: 1, assist: 0.35, manual: false, gfx: "auto", traffic: 6, music: "phonk", musicVol: 0.5 };
   try {
     return { ...d, ...(JSON.parse(localStorage.getItem(PREF_KEY) ?? "{}") as Partial<Prefs>) };
   } catch {
@@ -102,8 +102,6 @@ class TestDrive {
   private fpsAcc = 0;
   private fpsN = 0;
   fps = 0;
-  private scale = 1;
-  private scaleT = 0;
   private running = false;
   private lastMsg = 0;
   private tiltChecked = false;
@@ -124,12 +122,14 @@ class TestDrive {
 
   makeSettings(): Settings {
     const p = this.prefs;
+    // «Авто»: пресет по устройству (телефон → mobile), разрешение держит динамический скейлер рендера
+    const q: Settings["quality"] = p.gfx === "auto" ? autoQuality() : p.gfx;
     return {
       ...DEFAULT_SETTINGS,
-      quality: p.gfx,
-      bloom: p.gfx === "high",
-      shadows: p.gfx !== "low",
-      particles: p.gfx === "low" ? 0.35 : p.gfx === "medium" ? 0.6 : 1,
+      quality: q,
+      bloom: q !== "mobile" && q !== "low",
+      shadows: q !== "low",
+      particles: QUALITY_PRESETS[q].particles,
       fov: isTouch ? 66 : 62,
       autoGearbox: !p.manual,
       countersteer: p.assist,
@@ -150,7 +150,6 @@ class TestDrive {
     this.input.tiltRangeDeg = 22 / p.sens;
     $("hint").textContent = p.steer === "wheel" ? "крути руль пальцем, отпусти — вернётся" : p.steer === "tilt" ? "наклоняй телефон как руль" : "← руль: тяни пальцем вбок →";
     this.renderer.resize();
-    this.scale = 1;
     $("shift").classList.toggle("hidden", !this.prefs.manual);
     savePrefs(this.prefs);
   }
@@ -325,7 +324,7 @@ class TestDrive {
     group("Музыка", [{ v: "off" as Prefs["music"], label: "Выкл" }, ...GENRES.map((g) => ({ v: g.id as Prefs["music"], label: g.name }))], pr.music, (v) => { pr.music = v; this.applyMusic(); savePrefs(pr); }, this.audio.music.playing ? `Сейчас: ${this.audio.music.current}. Кнопка ♪ — следующий трек.` : "Кнопка ♪ сверху — следующий трек.");
     group("Громкость музыки", [0.25, 0.5, 0.75, 1].map((v) => ({ v, label: `${Math.round(v * 100)}%` })), pr.musicVol, (v) => { pr.musicVol = v; this.applyMusic(); savePrefs(pr); });
     group("Трафик", [0, 6, 14].map((v) => ({ v, label: v ? String(v) : "Нет" })), pr.traffic, (v) => { pr.traffic = v; restart(); });
-    group("Графика", [{ v: "low" as const, label: "Низкая" }, { v: "medium" as const, label: "Средняя" }, { v: "high" as const, label: "Высокая" }], pr.gfx, (v) => {
+    group("Графика", [{ v: "auto" as const, label: `Авто (${autoQuality()})` }, { v: "mobile" as const, label: "Телефон" }, { v: "medium" as const, label: "Средняя" }, { v: "high" as const, label: "Высокая" }], pr.gfx, (v) => {
       pr.gfx = v;
       this.world?.dispose();
       this.world = null;
@@ -383,7 +382,6 @@ class TestDrive {
       this.fps = Math.round(this.fpsN / this.fpsAcc);
       this.fpsAcc = 0;
       this.fpsN = 0;
-      this.adapt();
     }
     const s = this.session;
     if (s) {
@@ -399,22 +397,6 @@ class TestDrive {
     requestAnimationFrame((tt) => this.loop(tt));
   }
 
-  /** Динамическое разрешение: держим ≥50 FPS, понижая внутреннее разрешение до 55%. */
-  private adapt(): void {
-    if (!this.running) return;
-    const max = this.renderer.pixelRatio;
-    this.scaleT++;
-    let next = this.scale;
-    if (this.fps < 48) next = Math.max(0.55, this.scale - 0.1);
-    else if (this.fps > 58 && this.scaleT > 4) next = Math.min(1, this.scale + 0.05);
-    if (next !== this.scale) {
-      this.scale = next;
-      this.scaleT = 0;
-      this.renderer.gl.setPixelRatio(max * next);
-      this.renderer.gl.setSize(window.innerWidth, window.innerHeight);
-    }
-  }
-
   private hud(s: Session): void {
     const st = s.state;
     const kmh = Math.round(st.speed * 3.6);
@@ -428,7 +410,7 @@ class TestDrive {
     const latG = Math.abs(st.ay) / 9.81;
     const inp = this.input.steerOut;
     const surf = s.surfaceName !== "Асфальт" ? ` · ${s.surfaceName}` : "";
-    $("tele").textContent = `${latG.toFixed(2)} G · руль ${Math.round(inp * 100)}% · зад ${Math.round(Math.max(st.smokeL, st.smokeR) * 100)}% · перед ${Math.round(Math.min(1, st.frontSlip) * 100)}%${surf} · ${this.fps} FPS${this.scale < 1 ? ` ${Math.round(this.scale * 100)}%` : ""}`;
+    $("tele").textContent = `${latG.toFixed(2)} G · руль ${Math.round(inp * 100)}% · зад ${Math.round(Math.max(st.smokeL, st.smokeR) * 100)}% · перед ${Math.round(Math.min(1, st.frontSlip) * 100)}%${surf} · ${this.fps} FPS ${Math.round(this.renderer.drs.scale * 100)}%`;
     const sc = s.score;
     $("score").textContent = sc.combo > 0 ? `+${Math.round(sc.combo)} ×${sc.mult.toFixed(1)}  ·  ${Math.round(sc.total)}` : `${Math.round(sc.total)} очков`;
     const last = s.messages[s.messages.length - 1];

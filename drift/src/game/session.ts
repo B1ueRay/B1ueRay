@@ -104,6 +104,8 @@ export class Session {
     this.state = createState(sp.x, sp.z, sp.yaw, this.params);
     this.lastSafe = { x: sp.x, z: sp.z, yaw: sp.yaw };
     this.car = buildCarVisual(this.spec, o.build, o.tune, o.color, o.condition.body);
+    // фары светят по дороге и поворачиваются вместе с кузовом
+    world.attachHeadlights(this.car.root, this.car.headPos);
     world.scene.add(this.car.root);
     const q = settings().particles;
     this.smoke = new Particles(Math.round(1400 * q), "#e9e9ea");
@@ -442,6 +444,7 @@ export class Session {
   dispose(): void {
     const sc = this.world.scene;
     sc.remove(this.car.root, this.smoke.points, this.skids.mesh, this.flames.group, this.precip.group);
+    this.world.detachHeadlights();
     this.car.dispose();
     for (const v of this.trafficVis) {
       sc.remove(v.root);
