@@ -114,7 +114,7 @@ export class Session {
     if (opts.weather.snow) this.skids.setColor("#7d858c", 0.5);
     else if (opts.weather.surface === "wet") this.skids.setColor("#0a0a0a", 0.25);
     world.applyWeather(opts.weather);
-    audio.setCar(this.spec.cylinders, !!this.spec.rotary, o.build.exhaust);
+    audio.setCar(this.spec.cylinders, !!this.spec.rotary, o.build.exhaust, { engine: this.spec.engine, redline: this.params.redline, idle: this.params.idle, turbo: this.spec.turbo || o.build.turbo > 0 });
 
     if (opts.traffic > 0 && opts.mode !== "event") {
       this.traffic = new Traffic(world.map, opts.culture, opts.traffic);
@@ -382,7 +382,14 @@ export class Session {
     const headWorld = this.car.headPos.clone().applyMatrix4(this.car.root.matrixWorld);
     this.world.follow(this.car.root.position, s.yaw, headWorld);
     const slipAudio = Math.max(s.smokeL, s.smokeR, Math.max(0, s.frontSlip - 0.15));
-    this.audio.update({ rpm: s.rpm, throttle: s.throttle, slip: w.surface === "snow" ? slipAudio * 0.3 : slipAudio, boost: s.boost, speed: s.speed, rain: !!w.rain, active: true });
+    this.audio.setPerspective(this.camMode === 2 ? "cockpit" : "chase");
+    this.audio.update({
+      rpm: s.rpm, throttle: s.throttle, slip: w.surface === "snow" ? slipAudio * 0.3 : slipAudio, boost: s.boost, speed: s.speed, rain: !!w.rain, active: true,
+      gear: s.gear, limiter: s.limiter,
+      surface: w.surface === "snow" ? "snow" : surf === "dirt" || surf === "grass" ? surf : w.surface === "wet" ? "wet" : surf,
+      slipAngle: s.speed > 2 ? Math.min(1, Math.max(0, (s.slipDeg - 7) / 30, s.frontSlip - 0.15)) : 0,
+      wheelspin: Math.max(s.smokeL, s.smokeR),
+    });
     if (this.params.vibration > 0.2 && s.speed > 8) this.input.rumble(0, this.params.vibration * 0.4, 60);
     else if (Math.max(s.smokeL, s.smokeR) > 0.5) this.input.rumble(0.05, 0.18, 50);
   }
