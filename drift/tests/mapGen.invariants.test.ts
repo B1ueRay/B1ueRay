@@ -214,9 +214,12 @@ describe("запечённые карты (public/maps, public/tracks)", () => {
   // Для запечённой Варшавы спавн стоит внутри кольца стадиона (bbox здания), но не в самом здании —
   // validateMap вернёт «спавн внутри здания». Сейчас validateMap в рантайме не вызывается, но docs обещают
   // гонять его «перед рейтинговыми матчами» — тогда легальная карта будет отвергнута.
-  it.skip("validateMap не даёт ложного «спавн внутри здания» для вогнутых зданий — BUG-11", () => {
+  it("validateMap не даёт ложного «спавн внутри здания» для вогнутых зданий — BUG-11", () => {
     const m = JSON.parse(readFileSync(dir + "tracks/warsaw.json", "utf8")) as MapData;
     expect(validateMap(m).filter((e) => e.includes("спавн"))).toEqual([]);
+    // и при этом настоящее попадание в здание ловится
+    const conc: MapData = { ...m, spawn: { x: 5, z: 5, yaw: 0 }, buildings: [{ pts: [[0, 0], [10, 0], [10, 10], [0, 10]], h: 5 }] };
+    expect(validateMap(conc).filter((e) => e.includes("спавн"))).toEqual(["спавн внутри здания"]);
   });
 
   for (const f of files) {

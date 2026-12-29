@@ -2,6 +2,7 @@ import * as THREE from "three";
 import { mergeGeometries } from "three/examples/jsm/utils/BufferGeometryUtils.js";
 import { SkyDome } from "./skyDome";
 import type { MapData, AreaKind } from "../data/mapTypes";
+import { roadKind } from "../data/roadKind";
 import type { Weather } from "../data/world";
 import * as T from "./textures";
 import { Headlights } from "./effects";
@@ -329,8 +330,10 @@ export class World {
     for (const m of [mat, serviceMat, trackMat]) this.groundBaseColor.set(m, m.color.clone());
     const buckets = new Map<string, { m: THREE.Material; gs: THREE.BufferGeometry[] }>();
     for (const road of this.map.roads) {
-      const m = road.kind === "track" ? trackMat : road.kind === "service" || road.kind === "residential" ? serviceMat : mat;
-      if (road.kind !== "track") this.rasterRoad(road.pts, road.width);
+      // автодром (raceway, в т.ч. запечённый как "track") — асфальт и в сетке сцепления; грунт — только настоящие грунтовки
+      const kind = roadKind(this.map, road);
+      const m = kind === "track" ? trackMat : kind === "service" || kind === "residential" || kind === "raceway" ? serviceMat : mat;
+      if (kind !== "track") this.rasterRoad(road.pts, road.width);
       // режем длинные дороги на куски ≤120 м (с общими вершинами) — для frustum culling
       const full = densify(road.pts, 40);
       for (const piece of splitRanges(full, 120)) {
@@ -446,7 +449,8 @@ export class World {
     const headGeo = new THREE.BoxGeometry(0.5, 0.15, 1.1);
     const pts: THREE.Vector3[] = [];
     for (const r of this.map.roads) {
-      if (r.kind === "service" || r.kind === "track") continue;
+      const kind = roadKind(this.map, r);
+      if (kind === "service" || kind === "track" || kind === "raceway") continue;
       let acc = 0;
       for (let i = 0; i < r.pts.length - 1; i++) {
         const [ax, az] = r.pts[i];

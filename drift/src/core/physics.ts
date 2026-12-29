@@ -557,7 +557,9 @@ export function step(p: VehicleParams, s: CarState, inp: DriveInput, dt: number,
     else {
       const full = engineTorqueAt(p, rpmNow) * (1 + p.turboBoost * s.boost);
       Teng = s.thrEff * full - (1 - s.thrEff) * engBrake;
-      if (s.engineW < idleW) Teng += (idleW - s.engineW) * 2.5;
+      // регулятор ХХ: ниже холостых он сначала компенсирует торможение мотором (подача топлива на ХХ),
+      // иначе трение перебарывало регулятор и обороты проседали до 540–860 вместо 900 (BUG-08). Выше ХХ — как было.
+      if (s.engineW < idleW) Teng += (1 - s.thrEff) * engBrake + (idleW - s.engineW) * 2.5;
     }
     let Tc = 0;
     if (gr !== 0 && c > 0) {

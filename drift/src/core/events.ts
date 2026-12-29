@@ -1,7 +1,7 @@
 import type { WeatherId } from "../data/world";
-import { CARS, carById } from "../data/cars";
+import { CARS, carById, type CarSpec } from "../data/cars";
 import { PARTS } from "../data/parts";
-import { STAGES, dayKey, gameDay, hashStr, mulberry32, makeWreck, newOwnedCar, type OwnedCar, type SaveData, type Result } from "./game";
+import { STAGES, dayKey, gameDay, hashStr, mulberry32, makeWreck, newOwnedCar, wreckCondition, type OwnedCar, type SaveData, type Result } from "./game";
 
 // ================= Соревнования =================
 export type EventMode = "drift" | "timeAttack" | "gymkhana";
@@ -142,7 +142,11 @@ export function bumpContracts(save: SaveData, run: { driftDistance: number; best
 }
 
 // ================= Барахолка: перепродажа машин =================
-export interface Listing { id: string; carId: string; price: number; cond: number; seller: string; note: string }
+/**
+ * Лот барахолки. `cond` — РЕАЛЬНОЕ среднее состояние машины, которую получит покупатель (а не «со слов продавца»);
+ * `wreckMin` — нижняя граница состояния узлов для генерации развалюхи при покупке.
+ */
+export interface Listing { id: string; carId: string; price: number; cond: number; wreckMin: number; seller: string; note: string }
 const SELLERS = ["Дед с Craigslist", "Перекупщик Gary", "Вдова механика", "Студент-неудачник", "Сосед по хранилищу", "Дилер «Honest Bob»"];
 const NOTES = ["«Не бита, не крашена» (бита и крашена)", "«Мотор перебран» — неизвестно кем", "«Ехала до вчерашнего дня»", "«Торг у капота»", "Документы потеряны, но это не точно", "Сгнили пороги, остальное огонь"];
 
@@ -162,9 +166,17 @@ export function listings(day: number, rep: number): Listing[] {
   const out: Listing[] = [];
   for (let i = 0; i < 6; i++) {
     const c = pool[Math.floor(r() * pool.length)];
-    const cond = Math.round(15 + r() * 60);
-    const price = Math.round((c.price * (0.18 + (cond / 100) * 0.45)) / 50) * 50;
-    out.push({ id: `d${day}-${i}`, carId: c.id, price, cond, seller: SELLERS[Math.floor(r() * SELLERS.length)], note: NOTES[Math.floor(r() * NOTES.length)] });
+    const claimed = Math.round(15 + r() * 60);
+    const id = `d${day}-${i}`;
+    const wreckMin = (claimed / 100) * 0.8;
+    // Цена — от реального состояния той самой машины (её узлы детерминированы сидом лота) и от потолка рынка:
+    // продавец знает, сколько она стоит при самом высоком спросе, поэтому «купил → сразу продал» никогда не в плюсе (BUG-04).
+    // Заработок только через реставрацию: восстановленная машина стоит заметно больше, чем вложено в лот.
+    const condition = wreckCondition(mulberry32(hashStr(id)), wreckMin);
+    const real = STAGES.reduce((a, st) => a + condition[st], 0) / (STAGES.length * 100);
+    const ceiling = unrestoredCeiling(c, real);
+    const price = Math.ceil((ceiling * LOT_MARKUP) / 50) * 50;
+    out.push({ id, carId: c.id, price, cond: Math.round(real * 100), wreckMin, seller: SELLERS[Math.floor(r() * SELLERS.length)], note: NOTES[Math.floor(r() * NOTES.length)] });
   }
   return out;
 }
@@ -177,7 +189,7 @@ export function buyListing(save: SaveData, l: Listing): Result {
   save.cash -= l.price;
   s.boughtListings.push(l.id);
   const seed = hashStr(l.id);
-  const car = makeWreck(l.carId, mulberry32(seed), l.cond / 100 * 0.8);
+  const car = makeWreck(l.carId, mulberry32(seed), l.wreckMin);
   car.boughtDay = gameDay(save);
   save.cars.push(car);
   if (!save.discovered.includes(l.carId)) save.discovered.push(l.carId);
@@ -189,14 +201,30 @@ export const SAME_DAY_FLIP = 0.85;
 /** Машину из салона на барахолке не продать дороже этой доли цены нового экземпляра. */
 export const DEALER_CAP = 0.9;
 
+/** Диапазон спроса `demand()`: 0.8 … 0.8 + 0.55. */
+export const DEMAND_MAX = 1.35;
+/** Наценка продавца лота над потолком перепродажи развалюхи. */
+export const LOT_MARKUP = 1.03;
+
+/** Цена кузова на рынке при состоянии `cond` (0..1) и спросе `dem`, без деталей и «остывания». */
+function bodyValue(spec: CarSpec, cond: number, dem: number): number {
+  const restoredBonus = cond >= 1 ? 1.05 : 1;
+  let body = spec.price * (0.2 + 0.65 * cond * cond) * dem * restoredBonus;
+  if (spec.availability === "shop" || spec.availability === "starter") body = Math.min(body, spec.price * DEALER_CAP);
+  return body;
+}
+
+/** Максимум, за который невосстановленную машину с состоянием `cond` можно продать в любой игровой день. */
+export function unrestoredCeiling(spec: CarSpec, cond: number): number {
+  return bodyValue(spec, cond, DEMAND_MAX);
+}
+
 /** Цена продажи на рынке с учётом состояния, деталей и спроса игрового дня `day`. */
 export function marketValue(c: OwnedCar, day: number, partsValue: number): number {
   const spec = carById(c.carId);
   if (spec.availability === "premium") return 0;
   const cond = STAGES.reduce((a, st) => a + c.condition[st], 0) / (STAGES.length * 100);
-  const restoredBonus = cond >= 1 ? 1.05 : 1;
-  let body = spec.price * (0.2 + 0.65 * cond * cond) * demand(c.carId, day) * restoredBonus;
-  if (spec.availability === "shop" || spec.availability === "starter") body = Math.min(body, spec.price * DEALER_CAP);
+  let body = bodyValue(spec, cond, demand(c.carId, day));
   if (c.boughtDay === day) body *= SAME_DAY_FLIP;
   return Math.round(body + partsValue * 0.45);
 }

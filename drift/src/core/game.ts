@@ -1,4 +1,4 @@
-import { CARS, DLC_PACKS, SIGNED_BUILDS, carById, type CarSpec, type DlcPack, type DlcPackId } from "../data/cars";
+import { CARS, DLC_PACKS, SIGNED_BUILDS, carById, findCar, type CarSpec, type DlcPack, type DlcPackId } from "../data/cars";
 import { newComp, type CompState } from "./competitive";
 import type { MapTheme } from "../data/mapGen";
 import { PARTS, STOCK_BUILD, STOCK_TUNE, TUNE_SLIDERS, partKey, partOf, type Build, type BuildKey, type Tune, type PartOption } from "../data/parts";
@@ -294,7 +294,8 @@ export function tick(save: SaveData, now: number): string[] {
 
 export function startRepair(save: SaveData, c: OwnedCar, job: RepairJob, now: number): Result {
   if (c.repairing) return { ok: false, msg: "Механик уже чинит эту машину." };
-  if (save.cash < job.cost) return { ok: false, msg: "Не хватает денег." };
+  if (!Number.isFinite(job.cost) || job.cost < 0 || !Number.isFinite(job.sec)) return { ok: false, msg: "Механик не понял, что чинить." };
+  if (!Number.isFinite(save.cash) || save.cash < job.cost) return { ok: false, msg: "Не хватает денег." };
   save.cash -= job.cost;
   c.repairing = { key: job.key, name: job.name, endsAt: now + job.sec * 1000, total: job.sec * 1000 };
   return { ok: true };
@@ -494,10 +495,15 @@ function wreckLine(kind: string, spec: CarSpec): string {
   return lines[kind] ?? spec.lore;
 }
 
-export function makeWreck(carId: string, rnd: () => number, minCond: number): OwnedCar {
+/** Состояние узлов найденной/купленной развалюхи (чистая функция от rnd — по ней же барахолка считает цену лота). */
+export function wreckCondition(rnd: () => number, minCond: number): Record<Stage, number> {
   const cond = {} as Record<Stage, number>;
   for (const s of STAGES) cond[s] = Math.round((minCond + rnd() * (0.75 - minCond)) * 100);
-  return newOwnedCar(carId, { condition: cond, color: rustify(carById(carId).color) });
+  return cond;
+}
+
+export function makeWreck(carId: string, rnd: () => number, minCond: number): OwnedCar {
+  return newOwnedCar(carId, { condition: wreckCondition(rnd, minCond), color: rustify(carById(carId).color) });
 }
 
 function rustify(hex: string): string {
@@ -602,21 +608,75 @@ export function deserialize(raw: string | null): SaveData | null {
   }
 }
 
-/** Загрузка старых сейвов. v1 → v2: удаляем Карбон ◆ (без компенсации), задание дня переводим на игровой день. */
+/** Деталь `slot=value` есть в каталоге. */
+function knownPart(slot: BuildKey, value: unknown): boolean {
+  return PARTS.some((p) => p.slot === slot && p.value === value);
+}
+
+/** Сборка по каталогу деталей: неизвестный слот выкидываем, неизвестную деталь — меняем на сток. */
+export function sanitizeBuild(b: Partial<Record<string, unknown>> | undefined): Build {
+  const out = { ...STOCK_BUILD };
+  for (const k of Object.keys(STOCK_BUILD) as BuildKey[]) {
+    const v = b?.[k];
+    if (v !== undefined && knownPart(k, v)) (out as unknown as Record<string, unknown>)[k] = v;
+  }
+  return out;
+}
+
+/** Тюн по диапазонам ползунков: нечисло → сток, вне диапазона → зажимаем. */
+export function sanitizeTune(t: Partial<Record<string, unknown>> | undefined): Tune {
+  const out = { ...STOCK_TUNE };
+  for (const k of Object.keys(STOCK_TUNE) as (keyof Tune)[]) {
+    const v = t?.[k];
+    if (typeof v === "number" && Number.isFinite(v)) out[k] = v;
+  }
+  for (const sl of TUNE_SLIDERS) out[sl.key] = Math.min(sl.max, Math.max(sl.min, out[sl.key]));
+  return out;
+}
+
+const finiteOr = (v: unknown, d: number): number => (typeof v === "number" && Number.isFinite(v) ? v : d);
+
+/**
+ * Загрузка сейвов. Каждый раз: машины не из каталога отбрасываются, сборки/тюн/состояние/повреждения
+ * чистятся по каталогу (BUG-02, BUG-12), `selected` указывает на существующую машину.
+ * Только v1 → v2: удаляем Карбон ◆ (без компенсации), DLC-машины, купленные за ◆, открывают свой пакет (BUG-01).
+ */
 export function migrate(s: SaveData): SaveData {
   const fresh = newSave();
+  const raw = s as Partial<SaveData> & { v?: number; carbon?: number };
+  const fromV1 = typeof raw.v !== "number" || raw.v < 2 || raw.carbon !== undefined;
   const merged: SaveData = { ...fresh, ...s, settings: { ...fresh.settings, ...s.settings, bindings: { ...fresh.settings.bindings, ...(s.settings?.bindings ?? {}) } } };
   delete (merged as Partial<SaveData> & { carbon?: number }).carbon;
   if (typeof merged.daily?.day !== "number") merged.daily = { ...fresh.daily };
   if (typeof merged.clock?.day !== "number" || typeof merged.clock?.acts !== "number") merged.clock = { ...fresh.clock };
   merged.dlc = { ...(merged.dlc ?? {}) };
+  if (!Array.isArray(merged.cars)) merged.cars = [];
+  // Машины, которых нет в каталоге (удалены/переименованы в обновлении, мод, ручная правка), не грузим:
+  // иначе carById() бросает при старте и игра не запускается.
+  merged.cars = merged.cars.filter((c) => !!c && typeof c === "object" && !!findCar(c.carId));
+  if (Array.isArray(merged.discovered)) merged.discovered = merged.discovered.filter((id) => !!findCar(id));
+  else merged.discovered = [...fresh.discovered];
   // Машины, полученные в старом прототипе за ◆, остаются: пакет помечаем как имеющийся, чтобы они не заблокировались.
-  for (const p of DLC_PACKS) if (merged.cars.some((c) => p.carIds.includes(c.carId))) merged.dlc[p.id] = true;
+  // Только при миграции с v1 — иначе выключенный/возвращённый пакет включался бы заново при каждой загрузке.
+  if (fromV1) for (const p of DLC_PACKS) if (merged.cars.some((c) => p.carIds.includes(c.carId))) merged.dlc[p.id] = true;
   merged.v = 2;
   for (const c of merged.cars) {
-    c.build = { ...STOCK_BUILD, ...c.build };
-    c.tune = { ...STOCK_TUNE, ...c.tune };
-    c.condition = { ...FULL, ...c.condition };
+    c.build = sanitizeBuild(c.build as unknown as Record<string, unknown>);
+    c.tune = sanitizeTune(c.tune as unknown as Record<string, unknown>);
+    const cond = { ...FULL };
+    for (const st of STAGES) cond[st] = Math.min(100, Math.max(0, finiteOr(c.condition?.[st], 100)));
+    c.condition = cond;
+    if (!Array.isArray(c.ownedParts)) c.ownedParts = [];
+    c.xp = Math.max(0, finiteOr(c.xp, 0));
+    if (c.damage) {
+      const d = { ...NO_DAMAGE };
+      for (const k of Object.keys(NO_DAMAGE) as (keyof Damage)[]) d[k] = finiteOr(c.damage[k], 0);
+      c.damage = d;
+    }
+    enforceRequirements(c);
+    if (c.installing && !knownPart(c.installing.slot, c.installing.value)) c.installing = null;
+    if (c.restoring && !(STAGES as readonly string[]).includes(c.restoring.stage)) c.restoring = null;
+    if (c.repairing && c.repairing.key !== "alignment" && !(c.repairing.key in NO_DAMAGE)) c.repairing = null;
   }
   if (!merged.cars.length) merged.cars = fresh.cars;
   if (!getCar(merged, merged.selected)) merged.selected = merged.cars[0].uid;
@@ -648,11 +708,16 @@ export function exportTune(t: Tune): string {
 export function importTune(code: string): Tune | null {
   try {
     if (!code.startsWith("SS1-")) return null;
-    const vals = atob(code.slice(4)).split(",").map((x) => Number(x) / 100);
+    const parts = atob(code.slice(4)).split(",");
+    // пустое поле — битый код, а не ноль
+    if (parts.some((x) => x.trim() === "")) return null;
+    const vals = parts.map((x) => Number(x) / 100);
     const keys = Object.keys(STOCK_TUNE) as (keyof Tune)[];
     if (vals.length !== keys.length || vals.some((v) => !Number.isFinite(v))) return null;
     const t = { ...STOCK_TUNE };
     keys.forEach((k, i) => (t[k] = vals[i]));
+    // значения вне диапазонов ползунков зажимаем (BUG-05): чужой код не должен ставить давление 50 бар или главную пару ×0
+    for (const sl of TUNE_SLIDERS) t[sl.key] = Math.min(sl.max, Math.max(sl.min, t[sl.key]));
     return t;
   } catch {
     return null;

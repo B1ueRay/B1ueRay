@@ -2,7 +2,7 @@
 import { describe, expect, it } from "vitest";
 import { readFileSync, readdirSync } from "node:fs";
 import { fileURLToPath } from "node:url";
-import { CULTURES, Traffic, type DrivingCulture, type TrafficCar } from "../src/core/traffic";
+import { CULTURES, SPAWN_CLEAR, Traffic, type DrivingCulture, type TrafficCar } from "../src/core/traffic";
 import { fallbackMap } from "../src/data/fallbackMap";
 import { generateMap, THEMES } from "../src/data/mapGen";
 import { mulberry32 } from "../src/core/game";
@@ -57,11 +57,19 @@ describe("трафик: спавн не на игроке", () => {
   // На нынешних картах спавн стоит на парковке, и это не стреляет (минимум ~10 м на city.json), но
   // bake-osm.mjs для трасс ставит спавн прямо на дорогу (routeRoad / raceway) — включи трафик на такой
   // карте, и машина появится внутри игрока. Фикс: в конструкторе передавать map.spawn как avoid (≥ 30 м).
-  it.skip("гарантия: даже если спавн стоит прямо на дороге, трафик не появляется ближе 8 м — BUG-09", () => {
+  it("гарантия: даже если спавн стоит прямо на дороге, трафик не появляется ближе 8 м — BUG-09", () => {
     const m: MapData = { ...fallbackMap(), spawn: { x: 0, z: 0, yaw: 0 }, roads: [{ pts: [[0, -60], [0, 60]], width: 11, kind: "secondary" }] };
     for (let seed = 1; seed <= 100; seed++) {
       const t = new Traffic(m, CULTURES[1], 6, mulberry32(seed));
       for (const c of t.cars) expect(Math.hypot(c.x, c.z)).toBeGreaterThan(CAR_CLEARANCE);
+    }
+  });
+
+  it("стартовый трафик держится ~25 м от точки спавна игрока (SPAWN_CLEAR), если дорога позволяет — BUG-09", () => {
+    const m: MapData = { ...fallbackMap(), spawn: { x: 0, z: 0, yaw: 0 }, roads: [{ pts: [[0, -120], [0, 120]], width: 11, kind: "secondary" }] };
+    for (let seed = 1; seed <= 100; seed++) {
+      const t = new Traffic(m, CULTURES[seed % CULTURES.length], 8, mulberry32(seed));
+      for (const c of t.cars) expect(Math.hypot(c.x, c.z)).toBeGreaterThan(SPAWN_CLEAR);
     }
   });
 
@@ -139,7 +147,7 @@ describe("трафик: поведение", () => {
     // а с замедлением 7 м/с² нужно ~26 м → тормозить начинают слишком поздно, и по факту машина проходит
     // сквозь игрока (gap 0.03 м) → «ДТП! Штраф и повреждения» и сгоревшая связка, хотя игрок стоял.
     // Фикс: тормозной путь v²/(2·7) + 5 м как нижняя граница safe для игрока (агрессия — про дистанцию в потоке, а не про таран).
-    (RAMMING.has(cu.id) ? it.skip : it)(`${cu.id}: машина трафика останавливается перед стоящим в полосе игроком${RAMMING.has(cu.id) ? " — BUG-06" : ""}`, () => {
+    it(`${cu.id}: машина трафика останавливается перед стоящим в полосе игроком${RAMMING.has(cu.id) ? " — BUG-06" : ""}`, () => {
       expect(stopsBeforePlayer(cu)).toBeGreaterThan(2.5);
     });
   }
@@ -162,9 +170,12 @@ describe("трафик: поведение", () => {
   // BUG-10 (low): карта без «обычных» дорог (только kind:"track" — запечённый автодром) роняет конструктор:
   // roads.filter(...) пустой → this.roads[0] undefined → TypeError в place(). Сейчас трафик на трассах выключен,
   // но любой режим с трафиком на такой карте упадёт. Фикс: при пустом списке дорог не создавать машин.
-  it.skip("карта без дорог для трафика не роняет конструктор — BUG-10", () => {
+  it("карта без дорог для трафика не роняет конструктор — BUG-10", () => {
     const m: MapData = { ...fallbackMap(), roads: [{ pts: [[0, 0], [100, 0]], width: 12, kind: "track" }] };
     expect(() => new Traffic(m, CULTURES[0], 5, mulberry32(1))).not.toThrow();
+    const t = new Traffic(m, CULTURES[0], 5, mulberry32(1));
+    expect(t.cars.length).toBe(0);
+    expect(() => t.update(1 / 60, { x: 0, z: 0, vx: 0, vz: 0 }, () => undefined)).not.toThrow();
   });
 });
 

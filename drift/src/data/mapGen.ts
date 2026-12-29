@@ -297,16 +297,26 @@ export function generateMap(seed: number, themeArg?: MapTheme): MapData {
   };
 }
 
+/**
+ * Точка внутри многоугольника (чётность пересечений луча). Честно для вогнутых OSM-зданий
+ * (стадион-кольцо: точка внутри bbox, но не в самом здании — BUG-11).
+ */
+export function pointInPolygon(x: number, z: number, pts: [number, number][]): boolean {
+  let inside = false;
+  for (let i = 0, j = pts.length - 1; i < pts.length; j = i++) {
+    const [xi, zi] = pts[i];
+    const [xj, zj] = pts[j];
+    if (zi > z !== zj > z && x < ((xj - xi) * (z - zi)) / (zj - zi) + xi) inside = !inside;
+  }
+  return inside;
+}
+
 /** Проверка честности сгенерированной карты (используется в тестах и перед рейтинговыми матчами). */
 export function validateMap(m: MapData): string[] {
   const errs: string[] = [];
-  const inRect = (x: number, z: number, pts: [number, number][]) => {
-    const xs = pts.map((p) => p[0]), zs = pts.map((p) => p[1]);
-    return x > Math.min(...xs) && x < Math.max(...xs) && z > Math.min(...zs) && z < Math.max(...zs);
-  };
   for (const b of m.buildings) {
-    if (inRect(m.spawn.x, m.spawn.z, b.pts)) errs.push("спавн внутри здания");
-    for (const s of m.spots) if (inRect(s.x, s.z, b.pts)) errs.push(`точка «${s.name}» внутри здания`);
+    if (pointInPolygon(m.spawn.x, m.spawn.z, b.pts)) errs.push("спавн внутри здания");
+    for (const s of m.spots) if (pointInPolygon(s.x, s.z, b.pts)) errs.push(`точка «${s.name}» внутри здания`);
   }
   for (const id of ["mall", "alley", "deadlot", "coop", "private"]) if (!m.spots.some((s) => s.locId === id)) errs.push(`нет точки ${id}`);
   if (!m.zones.some((z) => z.mul >= 2)) errs.push("нет дрифт-пятака");

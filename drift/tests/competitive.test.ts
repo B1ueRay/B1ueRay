@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { glicko2, newComp, rankOf, resolveMatch, setupMatch, startCup, playCupRound, performanceRating, botScore, submitBoard } from "../src/core/competitive";
+import { glicko2, newComp, rankOf, resolveMatch, setupMatch, startCup, playCupRound, performanceRating, botScore, submitBoard, cupPrize, CUP_WEEK_DAYS } from "../src/core/competitive";
 import { mulberry32 } from "../src/data/mapGen";
 
 describe("Glicko-2", () => {
@@ -42,12 +42,60 @@ describe("ранги и матчи", () => {
 
   it("турнир доигрывается до конца и выдаёт место", () => {
     const c = newComp();
-    const cup = startCup(c, new Date("2026-12-19T12:00:00Z"));
+    const cup = startCup(c, new Date("2026-12-19T12:00:00Z"), 1);
     let guard = 0;
     while (!cup.done && guard++ < 5) playCupRound(cup, 1e6, "D", 1, 90);
     expect(cup.done).toBe(true);
     expect(cup.place).toBe(1);
     expect(cup.alive.filter(Boolean).length).toBe(1);
+  });
+
+  describe("кубок не фармится (ручной QA: вылет в 1/4 с 0 очков давал $800 + 60 REP бесконечно)", () => {
+    const now = new Date("2026-12-19T12:00:00Z");
+    const loseFirst = (c: ReturnType<typeof newComp>, day: number) => {
+      const cup = startCup(c, now, day);
+      while (!cup.done) playCupRound(cup, 0, "D", 1, 90);
+      return cup;
+    };
+
+    it("вылет в четвертьфинале с 0 очков — без денег и REP", () => {
+      const cup = loseFirst(newComp(), 1);
+      expect(cup.place).toBe(5);
+      const p = cupPrize(cup, false);
+      expect(p.cash).toBe(0);
+      expect(p.rep).toBe(0);
+    });
+
+    it("призовой турнир — один на игровую неделю; остальные — без денег, но доигрываются", () => {
+      const c = newComp();
+      const first = startCup(c, now, 3);
+      expect(first.paid).toBe(true);
+      while (!first.done) playCupRound(first, 1e6, "D", 1, 90);
+      expect(cupPrize(first, false).cash).toBeGreaterThan(0);
+      // та же игровая неделя (дни 1–7): сколько ни играй — ни $, ни REP, даже за победу
+      let farmed = 0;
+      for (let day = 3; day <= CUP_WEEK_DAYS; day++) {
+        const cup = startCup(c, now, day);
+        expect(cup.paid).toBe(false);
+        while (!cup.done) playCupRound(cup, 1e6, "D", 1, 90);
+        expect(cup.place).toBe(1);
+        const p = cupPrize(cup, false);
+        farmed += p.cash + p.rep;
+      }
+      expect(farmed).toBe(0);
+      // следующая игровая неделя — снова призовой
+      const next = startCup(c, now, CUP_WEEK_DAYS + 1);
+      expect(next.paid).toBe(true);
+      while (!next.done) playCupRound(next, 1e6, "D", 1, 90);
+      expect(cupPrize(next, false).cash).toBeGreaterThan(0);
+    });
+
+    it("сдавшийся не получает ничего", () => {
+      const c = newComp();
+      const cup = startCup(c, now, 1);
+      while (!cup.done) playCupRound(cup, 1e6, "D", 1, 90);
+      expect(cupPrize(cup, true)).toMatchObject({ cash: 0, rep: 0 });
+    });
   });
 
   it("личный рекорд в таблице трассы", () => {

@@ -3,6 +3,9 @@ import type { DriveInput } from "../core/physics";
 
 export type GlyphSet = "xbox" | "ps" | "kb";
 
+/** Итог ожидания ребайнда: клавиша, кнопка/ось геймпада или отмена (Esc). */
+export interface CaptureResult { key?: string; pad?: PadBind; cancel?: boolean }
+
 const EDGE_ACTIONS: Action[] = ["shiftUp", "shiftDown", "reset", "camera", "pause", "interact"];
 
 export class Input {
@@ -12,16 +15,18 @@ export class Input {
   private steerSmooth = 0;
   lastDevice: GlyphSet = "kb";
   padName = "";
-  private captureCb: ((b: { key?: string; pad?: PadBind }) => void) | null = null;
+  private captureCb: ((b: CaptureResult) => void) | null = null;
   private captureBaseline: number[] | null = null;
 
   constructor(private settings: () => Settings) {
     window.addEventListener("keydown", (e) => {
       if (this.captureCb) {
         e.preventDefault();
+        if (e.repeat) return;
         const cb = this.captureCb;
         this.captureCb = null;
-        cb({ key: e.code });
+        // Esc во время назначения — отмена, а не «назначить Escape»
+        cb(e.code === "Escape" ? { cancel: true } : { key: e.code });
         return;
       }
       this.keys.add(e.code);
@@ -33,7 +38,7 @@ export class Input {
   }
 
   /** Ожидание нажатия для ребайнда (клавиша, кнопка или ось). */
-  capture(cb: (b: { key?: string; pad?: PadBind }) => void): void {
+  capture(cb: (b: CaptureResult) => void): void {
     this.captureCb = cb;
     const gp = this.pad();
     this.captureBaseline = gp ? gp.axes.slice() : null;
@@ -144,8 +149,29 @@ export class Input {
   }
 }
 
+const KEY_NAMES: Record<string, string> = {
+  ArrowLeft: "←", ArrowRight: "→", ArrowUp: "↑", ArrowDown: "↓", Space: "Space", Escape: "Esc", Enter: "Enter",
+  NumpadEnter: "Num Enter", Backspace: "Backspace", Tab: "Tab", CapsLock: "Caps Lock", Backquote: "`", Minus: "-", Equal: "=",
+  BracketLeft: "[", BracketRight: "]", Backslash: "\\", Semicolon: ";", Quote: "'", Comma: ",", Period: ".", Slash: "/",
+  ContextMenu: "Menu", PageUp: "Page Up", PageDown: "Page Down",
+};
+
+/** Код клавиши (KeyboardEvent.code) → подпись: «A», «1», «←», «L Shift», «R Ctrl», «Space», «Num 5». */
+export function keyLabel(code: string): string {
+  if (KEY_NAMES[code]) return KEY_NAMES[code];
+  let m = /^Key([A-Z])$/.exec(code);
+  if (m) return m[1];
+  m = /^Digit(\d)$/.exec(code);
+  if (m) return m[1];
+  m = /^Numpad(.+)$/.exec(code);
+  if (m) return `Num ${({ Add: "+", Subtract: "-", Multiply: "*", Divide: "/", Decimal: "." } as Record<string, string>)[m[1]] ?? m[1]}`;
+  m = /^(Shift|Control|Alt|Meta)(Left|Right)$/.exec(code);
+  if (m) return `${m[2] === "Left" ? "L" : "R"} ${({ Shift: "Shift", Control: "Ctrl", Alt: "Alt", Meta: "Win" } as Record<string, string>)[m[1]]}`;
+  return code;
+}
+
 export function bindLabel(b: PadBind | string, glyph: GlyphSet): string {
-  if (typeof b === "string") return b.replace(/^Key/, "").replace(/^Digit/, "").replace("Arrow", "↑↓←→ ").replace("Left", " L").replace("Right", " R");
+  if (typeof b === "string") return keyLabel(b);
   if (b.t === "axis") return `Ось ${b.i}${b.dir > 0 ? "+" : "−"}${b.full ? " (педаль)" : ""}`;
   const xbox = ["A", "B", "X", "Y", "LB", "RB", "LT", "RT", "View", "Menu", "LS", "RS", "D↑", "D↓", "D←", "D→", "Guide"];
   const ps = ["✕", "○", "□", "△", "L1", "R1", "L2", "R2", "Share", "Options", "L3", "R3", "D↑", "D↓", "D←", "D→", "PS"];

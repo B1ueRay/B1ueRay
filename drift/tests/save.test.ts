@@ -144,7 +144,7 @@ describe("сейв: повреждённые данные", () => {
   // App.refreshGarageCar() → boot() показывает «Не удалось запустить графику» — игра не стартует, пока
   // игрок не почистит localStorage (весь прогресс потерян). То же для неизвестной детали (partOf() бросает,
   // а deriveParams() даёт NaN: exhaust «titanium» → powerMultiplier = NaN).
-  it.skip("сейв с неизвестной машиной/деталью загружается без падения — BUG-02", () => {
+  it("сейв с неизвестной машиной/деталью загружается без падения — BUG-02", () => {
     const base = newSave();
     const ghost = { ...base.cars[0], uid: "ghost", carId: "deletedCar2025" };
     const weird = { ...base.cars[0], uid: "weird", build: { ...STOCK_BUILD, exhaust: "titanium" } };
@@ -178,7 +178,7 @@ describe("коды тюна", () => {
   // (docs/QA.md §1.1: «значения вне диапазонов отвергаются»). Код «давление 50 бар, главная пара ×0,
   // развал +90°» применяется к машине: finalDrive = 0 → машина не едет, давление 50 → muF < 0.
   // Пустые поля ("SS1-" + btoa(",,,,…")) тоже проходят и становятся нулями.
-  it.skip("значения вне диапазонов ползунков отвергаются (или зажимаются) — BUG-05", () => {
+  it("значения вне диапазонов ползунков отвергаются (или зажимаются) — BUG-05", () => {
     const keys = Object.keys(STOCK_TUNE);
     const evil = "SS1-" + btoa(keys.map((k) => (k === "pressureF" ? 5000 : k === "finalDrive" ? 0 : 0)).join(","));
     const t = importTune(evil);

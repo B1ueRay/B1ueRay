@@ -123,7 +123,7 @@ console.log(`  получено ${ways.length} линий/полигонов`);
 const ROAD = {
   motorway: ["motorway", 20], trunk: ["primary", 16], primary: ["primary", 16], secondary: ["secondary", 12], tertiary: ["secondary", 11],
   unclassified: ["residential", 8], residential: ["residential", 8], living_street: ["residential", 6], service: ["service", 5],
-  track: ["track", 4], raceway: ["track", 12],
+  track: ["track", 4], raceway: ["raceway", 12], // raceway — асфальт автодрома, не грунт
 };
 const roads = [];
 const buildings = [];

@@ -1,5 +1,6 @@
 /** Формат запечённой карты (из OpenStreetMap через scripts/bake-osm.mjs, либо процедурный). Координаты в метрах, x — восток, z — юг. */
-export type RoadKind = "primary" | "secondary" | "residential" | "service" | "track" | "motorway";
+/** `raceway` — асфальт автодрома (OSM highway=raceway); `track` — грунтовка (highway=track). */
+export type RoadKind = "primary" | "secondary" | "residential" | "service" | "track" | "raceway" | "motorway";
 export type AreaKind = "parking" | "industrial" | "grass" | "water" | "garages" | "plaza";
 export type SpotKind = "parking" | "abandoned" | "alley" | "coop" | "private";
 

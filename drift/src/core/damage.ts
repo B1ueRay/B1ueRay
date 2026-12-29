@@ -115,11 +115,12 @@ export function repairJobs(d: Damage, tier: number): RepairJob[] {
   const base = [0, 1, 1.5, 2.2, 3.2][tier] ?? 1;
   for (const k of Object.keys(DAMAGE_NAMES) as (keyof typeof DAMAGE_NAMES)[]) {
     const v = d[k];
-    if (v <= 0.01) continue;
+    // неполная запись (старый сейв) — отсутствующий узел считаем целым, а не NaN
+    if (!(typeof v === "number" && v > 0.01)) continue;
     const kind = k.startsWith("susp") ? 500 : k.startsWith("wheel") ? 350 : k === "engine" ? 2500 : k === "radiator" ? 600 : k === "steering" ? 700 : 450;
     jobs.push({ key: k, name: DAMAGE_NAMES[k], cost: Math.round(kind * base * (0.4 + v)), sec: Math.round(8 + v * (k === "engine" ? 60 : 25)) });
   }
-  if (Math.abs(d.toeShiftF) + Math.abs(d.toeShiftR) > 0.05) jobs.push({ key: "alignment", name: "Сход-развал (выставить геометрию)", cost: Math.round(150 * base), sec: 12 });
+  if (Math.abs(d.toeShiftF || 0) + Math.abs(d.toeShiftR || 0) > 0.05) jobs.push({ key: "alignment", name: "Сход-развал (выставить геометрию)", cost: Math.round(150 * base), sec: 12 });
   return jobs;
 }
 

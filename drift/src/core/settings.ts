@@ -18,6 +18,29 @@ export interface Bindings {
   pad: Record<Action, PadBind[]>;
 }
 
+/** Действия за рулём: одна клавиша/кнопка не может управлять двумя из них сразу (газ+тормоз на одной клавише и т.п.). */
+export const DRIVE_ACTIONS: readonly Action[] = ["steerLeft", "steerRight", "throttle", "brake", "handbrake", "clutch", "shiftUp", "shiftDown"];
+
+const samePad = (a: PadBind, b: PadBind): boolean =>
+  a.t === b.t && a.i === b.i && (a.t === "btn" || (b.t === "axis" && a.dir === b.dir));
+
+/** Другие действия, на которых уже висит эта клавиша (`key`) или кнопка/ось геймпада (`pad`). */
+export function bindingConflicts(binds: Bindings, action: Action, b: { key?: string; pad?: PadBind }): Action[] {
+  const out: Action[] = [];
+  for (const other of Object.keys(binds.keys) as Action[]) {
+    if (other === action) continue;
+    if (b.key && binds.keys[other]?.includes(b.key)) out.push(other);
+    else if (b.pad && binds.pad[other]?.some((x) => samePad(x, b.pad!))) out.push(other);
+  }
+  return out;
+}
+
+/** Назначение запрещено, если и это действие, и занятое — оба «за рулём». Остальные пересечения — только предупреждение. */
+export function blockingConflicts(binds: Bindings, action: Action, b: { key?: string; pad?: PadBind }): Action[] {
+  if (!DRIVE_ACTIONS.includes(action)) return [];
+  return bindingConflicts(binds, action, b).filter((x) => DRIVE_ACTIONS.includes(x));
+}
+
 export const DEFAULT_BINDINGS: Bindings = {
   keys: {
     steerLeft: ["KeyA", "ArrowLeft"], steerRight: ["KeyD", "ArrowRight"],

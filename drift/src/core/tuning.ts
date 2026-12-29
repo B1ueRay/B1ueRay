@@ -235,9 +235,11 @@ export function deriveParams(car: CarSpec, b: Build, t: Tune, weather: Weather):
   const hp = car.powerHp * powerMultiplier(car, b);
   const powerW = hp * 745.7;
   const redline = car.redline + (b.ecu ? 300 : 0);
-  // пиковый момент: мощность на ~0.85 отсечки и коэффициент формы кривой 0.92
-  const wPeak = (redline * 0.85 * 2 * Math.PI) / 60;
-  const peakTorque = powerW / (wPeak * 0.92);
+  // пиковый момент: как раньше, мощность = паспорт при 0.85 отсечки и форме 0.92 (POWER_FRAC = 0.782).
+  // Кривая момента выше ~0.75 отсечки ограничена постоянной мощностью (см. torqueShape), поэтому пик мощности
+  // по кривой ровно паспортный, а момент на низах/середине — прежний (BUG-07: было +11% на верхах).
+  const wRed = (redline * 2 * Math.PI) / 60;
+  const peakTorque = powerW / (wRed * POWER_FRAC);
 
   const surface = SURFACE_GRIP[weather.surface];
   const wheelGrip = { stock: 1, wide: 1.05, xwide: 1.09 }[b.wheels];
@@ -357,9 +359,18 @@ export function performanceIndex(car: CarSpec, b: Build, t: Tune, weather: Weath
   return { pi, cls };
 }
 
+/** Пик мощности в долях peakTorque·ω_отсечки (исторически: 0.85 отсечки × форма 0.92). */
+const POWER_FRAC = 0.85 * 0.92;
+
+/** Форма кривой момента (доля peakTorque) от x = rpm / отсечка. */
+function torqueShape(x: number): number {
+  // мягкая кривая: подъём, плато около 0.6–0.8, спад к отсечке
+  const shape = Math.max(0.3, 0.55 + 0.5 * Math.sin(Math.min(1, x / 0.72) * Math.PI * 0.5) - Math.max(0, x - 0.8) * 0.9);
+  // верха: не больше паспортной мощности (момент ∝ 1/обороты) — так кривая не обгоняет паспорт (BUG-07)
+  return x > 0 ? Math.min(shape, POWER_FRAC / x) : shape;
+}
+
 export function engineTorqueAt(p: VehicleParams, rpm: number): number {
   const x = Math.min(1.08, Math.max(0, rpm / p.redline));
-  // мягкая кривая: подъём, плато около 0.6–0.8, спад к отсечке
-  const shape = 0.55 + 0.5 * Math.sin(Math.min(1, x / 0.72) * Math.PI * 0.5) - Math.max(0, x - 0.8) * 0.9;
-  return p.peakTorque * Math.max(0.3, shape);
+  return p.peakTorque * torqueShape(x);
 }

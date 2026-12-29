@@ -340,6 +340,7 @@ export class Session {
     s.wL = s.wR = 0;
     if (this.score.combo > 0) this.msg("Ресет — связка сгорела", "bad");
     this.score.combo = 0;
+    this.score.comboMaxAngle = 0;
     this.score.mult = 1;
     this.skids.clear();
   }

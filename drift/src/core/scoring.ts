@@ -13,7 +13,10 @@ export interface ScoreState {
   drifting: boolean;
   lastSign: number;
   bestCombo: number;
+  /** Макс. угол среди ЗАСЧИТАННЫХ связок (для контрактов). Разворот/удар связку сжигают — их угол не считается. */
   maxAngle: number;
+  /** Макс. угол текущей, ещё не забанкованной связки. */
+  comboMaxAngle: number;
   events: ScoreEvent[];
   clipCooldown: Map<number, number>;
 }
@@ -21,7 +24,7 @@ export interface ScoreState {
 export function createScore(): ScoreState {
   return {
     total: 0, combo: 0, mult: 1, comboTime: 0, grace: 0, drifting: false, lastSign: 0,
-    bestCombo: 0, maxAngle: 0, events: [], clipCooldown: new Map(),
+    bestCombo: 0, maxAngle: 0, comboMaxAngle: 0, events: [], clipCooldown: new Map(),
   };
 }
 
@@ -47,6 +50,8 @@ export function bank(s: ScoreState): number {
     s.bestCombo = Math.max(s.bestCombo, gained);
     s.events.push({ text: `+${gained.toLocaleString("ru-RU")}`, points: gained, kind: "good" });
   }
+  s.maxAngle = Math.max(s.maxAngle, s.comboMaxAngle);
+  s.comboMaxAngle = 0;
   s.combo = 0;
   s.mult = 1;
   s.comboTime = 0;
@@ -56,6 +61,7 @@ export function bank(s: ScoreState): number {
 function lose(s: ScoreState, reason: string): void {
   if (s.combo > 0) s.events.push({ text: reason, points: -Math.round(s.combo * s.mult), kind: "bad" });
   s.combo = 0;
+  s.comboMaxAngle = 0;
   s.mult = 1;
   s.comboTime = 0;
   s.grace = 0;
@@ -69,17 +75,20 @@ export function updateScore(s: ScoreState, f: ScoreFrame): void {
   }
   if (f.angle > SPIN_ANGLE && f.speedKmh > 10) {
     if (s.combo > 0) lose(s, "РАЗВОРОТ");
+    // угол разворота (и всей сгоревшей связки до него) в «макс. угол» не идёт: 60°+ «Угол-Про» не берётся кручением
+    s.comboMaxAngle = 0;
     return;
   }
   const drifting = f.angle >= DRIFT_MIN_ANGLE && f.speedKmh >= DRIFT_MIN_SPEED;
   if (drifting) {
-    s.maxAngle = Math.max(s.maxAngle, f.angle);
+    s.comboMaxAngle = Math.max(s.comboMaxAngle, f.angle);
     const sign = Math.sign(f.signedLat);
     if (s.drifting && s.lastSign !== 0 && sign !== s.lastSign && s.combo > 200) {
       s.combo += 350;
       s.events.push({ text: "ПЕРЕКЛАДКА +350", points: 350, kind: "info" });
     }
-    if (!s.drifting && s.grace > 0 && sign !== s.lastSign && s.lastSign !== 0) {
+    // перекладка через прямую — тоже только из настоящей связки (BUG-03: иначе «виляние» фармит +350 за взмах)
+    if (!s.drifting && s.grace > 0 && sign !== s.lastSign && s.lastSign !== 0 && s.combo > 200) {
       s.combo += 350;
       s.events.push({ text: "ПЕРЕКЛАДКА +350", points: 350, kind: "info" });
     }

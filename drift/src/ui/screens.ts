@@ -10,7 +10,7 @@ import { deriveParams, performanceIndex } from "../core/tuning";
 import { EVENTS, CONTRACTS, bumpContracts, classAllowed, contractProgress, enterEvent, finishEvent, listings, buyListing, marketValue, partsValue, rivalResults, sellOnMarket, demand, placeFor } from "../core/events";
 import { NO_DAMAGE, repairJobs, damageTotal } from "../core/damage";
 import { CULTURES } from "../core/traffic";
-import { ACTION_NAMES, DEFAULT_SETTINGS, type Action } from "../core/settings";
+import { ACTION_NAMES, DEFAULT_SETTINGS, bindingConflicts, blockingConflicts, type Action } from "../core/settings";
 import { grade } from "../core/scoring";
 import { bindLabel } from "../engine/input";
 import type { App } from "../main";
@@ -18,7 +18,7 @@ import type { Session } from "../game/session";
 import { h, money, num, toast } from "./dom";
 import { THEMES, generateMap, parseSeed, randomSeed, seedCode, type MapTheme } from "../data/mapGen";
 import {
-  PLAYLISTS, CUP_PRIZES, boardTracks, boardView, cupPairs, playCupRound, rankOf, ratingFor, resolveMatch, rolloverSeason,
+  PLAYLISTS, CUP_WEEK_DAYS, boardTracks, boardView, cupPairs, cupPrize, nextPaidCupDay, paidCupAvailable, playCupRound, rankOf, ratingFor, resolveMatch, rolloverSeason,
   submitBoard, playlistById, glicko2, type MatchOutcome, type Track,
 } from "../core/competitive";
 
@@ -243,11 +243,16 @@ export class Screens {
   private cupPanel(el: HTMLElement): void {
     const cup = this.save.comp.cup;
     el.append(h("h3", {}, "Турнир выходного дня"));
+    const day = gameDay(this.save);
+    const paidNote = paidCupAvailable(this.save.comp, day)
+      ? h("p", { class: "tag good" }, `Призовой турнир этой игровой недели доступен (один на ${CUP_WEEK_DAYS} игровых дней).`)
+      : h("p", { class: "tag" }, `Призовой турнир этой недели уже сыгран: следующие — только на рейтинг, без $ и REP. Призовой снова с дня ${nextPaidCupDay(this.save.comp, day)}.`);
     if (!cup) {
-      el.append(h("p", { class: "muted" }, "8 участников, одиночное выбывание. Каждый раунд — заезд на очки на карте турнира. Призы: 1 место $12 000 + титул, 2 — $6 000, 3–4 — $3 000."),
-        h("button", { class: "primary", onclick: () => this.app.startMatch("cup") }, "Записаться и ехать"));
+      el.append(h("p", { class: "muted" }, "8 участников, одиночное выбывание. Каждый раунд — заезд на очки на карте турнира. Призы: 1 место $12 000 + титул, 2 — $6 000, 3–4 — $3 000, вылет в четвертьфинале — без приза."),
+        paidNote, h("button", { class: "primary", onclick: () => this.app.startMatch("cup") }, "Записаться и ехать"));
       return;
     }
+    if (cup.paid === false && !cup.done) el.append(h("p", { class: "tag" }, "Этот турнир — на рейтинг, без призов."));
     const rounds = ["Четвертьфинал", "Полуфинал", "Финал"];
     for (let r = 0; r < 3; r++) {
       const games = cup.history.filter((x) => x.round === r);
@@ -257,7 +262,7 @@ export class Screens {
       }
       for (const g of games) el.append(h("div", { class: "stat", style: g.a === "Ты" || g.b === "Ты" ? "color:var(--acc)" : "" }, h("span", { class: "grow" }, `${g.a} vs ${g.b}`), h("b", {}, g.sa || g.sb ? `${num(g.sa)} : ${num(g.sb)} → ${g.winner}` : `→ ${g.winner}`)));
     }
-    if (cup.done) el.append(h("p", { class: "tag gold" }, `Итог: ${cup.place === 1 ? "🏆 ЧЕМПИОН" : cup.place === 5 ? "5–8 место" : cup.place === 3 ? "3–4 место" : "2 место"}`), h("button", { class: "primary", onclick: () => { this.save.comp.cup = null; this.app.startMatch("cup"); } }, "Новый турнир"));
+    if (cup.done) el.append(h("p", { class: "tag gold" }, `Итог: ${cup.place === 1 ? "🏆 ЧЕМПИОН" : cup.place === 5 ? "5–8 место" : cup.place === 3 ? "3–4 место" : "2 место"}`), paidNote, h("button", { class: "primary", onclick: () => { this.save.comp.cup = null; this.app.startMatch("cup"); } }, "Новый турнир"));
     else el.append(h("button", { class: "primary", style: "margin-top:10px", onclick: () => this.app.startMatch("cup") }, `Ехать: ${rounds[cup.round]}`));
   }
 
@@ -300,12 +305,12 @@ export class Screens {
       title = `${round}: ${res.won ? "проход дальше" : forfeit ? "сдался — вылет" : "вылет"}`;
       lines.push(h("p", { style: "font-size:1.6em;font-weight:900" }, `Ты ${num(r.score)} : ${num(res.oppScore)} ${res.opp}`));
       if (cup.done) {
-        const prize = forfeit ? { cash: 0, rep: 0, title: undefined } : CUP_PRIZES[cup.place!];
+        const prize = cupPrize(cup, forfeit);
         save.cash += prize.cash;
         save.rep += prize.rep;
         if (prize.title && !save.comp.titles.includes(`${prize.title} S${save.comp.season}`)) save.comp.titles.push(`${prize.title} S${save.comp.season}`);
         const champ = cup.bracket[cup.alive.findIndex(Boolean)].name;
-        lines.push(h("p", { class: "tag gold" }, `Турнир окончен. Чемпион: ${champ}. Приз: +${money(prize.cash)} · +${prize.rep} REP${prize.title ? ` · титул «${prize.title}»` : ""}`));
+        lines.push(h("p", { class: "tag gold" }, `Турнир окончен. Чемпион: ${champ}. ${prize.paid ? `Приз: +${money(prize.cash)} · +${prize.rep} REP` : "Турнир на рейтинг — без призов"}${prize.title ? ` · титул «${prize.title}»` : ""}`));
       } else again = () => this.app.startMatch("cup");
     } else {
       const ta = ctx.track.mode === "timeAttack";
@@ -793,13 +798,26 @@ export class Screens {
   }
 
   private rebind(a: Action, kind: "key" | "pad", btn: HTMLElement): void {
-    btn.textContent = kind === "key" ? "Нажми клавишу…" : "Нажми кнопку / поверни ось…";
+    btn.textContent = kind === "key" ? "Нажми клавишу… (Esc — отмена)" : "Нажми кнопку / поверни ось… (Esc — отмена)";
     this.app.input.capture((b) => {
       const st = this.app.save.settings;
-      if (kind === "key" && b.key) st.bindings.keys[a] = [b.key];
-      if (kind === "pad" && b.pad) st.bindings.pad[a] = [b.pad];
+      if (b.cancel) return this.show("settings");
+      const bind = kind === "key" ? (b.key ? { key: b.key } : null) : b.pad ? { pad: b.pad } : null;
+      if (!bind) return this.show("settings"); // клавиатура в колонке геймпада и наоборот — ничего не меняем
+      const label = bind.key ? bindLabel(bind.key, "kb") : bindLabel(bind.pad!, this.app.input.glyphs() === "kb" ? "xbox" : this.app.input.glyphs());
+      const blocking = blockingConflicts(st.bindings, a, bind);
+      // тост — после перерисовки экрана, иначе show() его снесёт
+      if (blocking.length) {
+        this.show("settings");
+        toast(`«${label}» уже на «${blocking.map((x) => ACTION_NAMES[x]).join("», «")}» — сначала переназначь там. Две функции вождения на одной клавише не ставим.`, "bad");
+        return;
+      }
+      const other = bindingConflicts(st.bindings, a, bind);
+      if (bind.key) st.bindings.keys[a] = [bind.key];
+      if (bind.pad) st.bindings.pad[a] = [bind.pad];
       this.app.persist();
       this.show("settings");
+      if (other.length) toast(`Внимание: «${label}» также на «${other.map((x) => ACTION_NAMES[x]).join("», «")}».`);
     });
   }
 

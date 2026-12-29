@@ -7,7 +7,7 @@ import { fallbackMap } from "./data/fallbackMap";
 import { generateMap } from "./data/mapGen";
 import { playlistById, setupMatch, startCup, boardKey, type MatchCtx, type PlaylistId, type Track } from "./core/competitive";
 import { performanceIndex } from "./core/tuning";
-import { loadSave, storeSave, selectedCar, tick, isDrivable, type SaveData } from "./core/game";
+import { loadSave, storeSave, selectedCar, tick, isDrivable, gameDay, type SaveData } from "./core/game";
 import { CULTURES } from "./core/traffic";
 import type { Settings } from "./core/settings";
 import type { GameEvent } from "./core/events";
@@ -174,7 +174,7 @@ export class App {
 
   playCup(): void {
     const comp = this.save.comp;
-    if (!comp.cup || comp.cup.done) startCup(comp, new Date());
+    if (!comp.cup || comp.cup.done) startCup(comp, new Date(), gameDay(this.save));
     const cup = comp.cup!;
     const pool = playlistById("cup").weatherPool;
     this.startDrive("run", pool[cup.round % pool.length], undefined, { match: { kind: "cup" }, map: generateMap(cup.seed), duration: playlistById("cup").duration });

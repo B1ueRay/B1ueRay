@@ -199,7 +199,7 @@ describe("ремонт", () => {
   // или ручная правка) → repairJobs() даёт работу с cost = NaN (`0.4 + undefined`), а startRepair()
   // пропускает её (`save.cash < NaN` → false) и делает `cash -= NaN` → деньги навсегда NaN (в JSON — null).
   // migrate() не дополняет c.damage до NO_DAMAGE (Session — дополняет, а Мастерская и экономика — нет).
-  it.skip("частичная запись повреждений не превращает деньги в NaN — BUG-12", () => {
+  it("частичная запись повреждений не превращает деньги в NaN — BUG-12", () => {
     const s = newSave();
     const c = selectedCar(s);
     c.damage = { bumperF: 0.5 } as Damage;

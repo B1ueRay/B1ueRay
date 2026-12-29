@@ -185,6 +185,8 @@ export interface CupState {
   history: { round: number; a: string; b: string; sa: number; sb: number; winner: string }[];
   done: boolean;
   place?: number;
+  /** Призовой ли турнир (один на игровую неделю). undefined — турнир из старого сейва, считаем призовым. */
+  paid?: boolean;
 }
 
 export interface LbEntry {
@@ -202,6 +204,8 @@ export interface CompState {
   cup: CupState | null;
   titles: string[];
   boards: Record<string, LbEntry[]>; // ключ трассы → личные результаты
+  /** Игровая неделя (`cupWeek`), в которую уже стартовал призовой турнир. */
+  paidCupWeek?: number;
 }
 
 export const newComp = (): CompState => ({ season: seasonOf(new Date()), ratings: {}, history: [], cup: null, titles: [], boards: {} });
@@ -311,7 +315,27 @@ export type MatchCtx =
   | { kind: "board"; track: Track; key: string };
 
 // ---------------- Турнир ----------------
-export function startCup(c: CompState, now: Date): CupState {
+/** Игровая неделя для лимита призовых турниров: 7 игровых дней (`gameDay`, день сменяется по действиям, не по реальному времени). */
+export const CUP_WEEK_DAYS = 7;
+export const cupWeek = (gameDay: number): number => Math.floor((Math.max(1, gameDay) - 1) / CUP_WEEK_DAYS);
+
+/** Можно ли в игровой день `gameDay` начать призовой турнир. */
+export function paidCupAvailable(c: CompState, gameDay: number): boolean {
+  return c.paidCupWeek === undefined || c.paidCupWeek < cupWeek(gameDay);
+}
+
+/** Первый игровой день, когда снова будет призовой турнир. */
+export function nextPaidCupDay(c: CompState, gameDay: number): number {
+  return paidCupAvailable(c, gameDay) ? gameDay : (cupWeek(gameDay) + 1) * CUP_WEEK_DAYS + 1;
+}
+
+/**
+ * Новый турнир. Призовой — только первый за игровую неделю (`gameDay` — игровой календарь сейва):
+ * остальные идут в рейтинг кубка, но без денег и REP (анти-фарм).
+ */
+export function startCup(c: CompState, now: Date, gameDay: number): CupState {
+  const paid = paidCupAvailable(c, gameDay);
+  if (paid) c.paidCupWeek = cupWeek(gameDay);
   const own = ratingFor(c, "cup");
   const duel = ratingFor(c, "duel");
   const me = own.games >= 3 ? own : duel.games >= PLACEMENT_GAMES ? duel : { ...own, r: Math.min(own.r, 1250) };
@@ -320,7 +344,7 @@ export function startCup(c: CompState, now: Date): CupState {
   // классический посев: 1–8, 4–5, 3–6, 2–7; игрок — на месте по своему рейтингу
   const field = [...bots.map((b) => ({ name: b.name, r: b.r, rd: b.rd, bot: true })), { name: "Ты", r: me.r, rd: me.rd, bot: false }].sort((a, b) => b.r - a.r);
   const order = [0, 7, 3, 4, 2, 5, 1, 6].map((i) => field[i]);
-  c.cup = { id: `cup-${seasonOf(now)}-${seed}`, seed, round: 0, bracket: order, alive: order.map(() => true), history: [], done: false };
+  c.cup = { id: `cup-${seasonOf(now)}-${seed}`, seed, round: 0, bracket: order, alive: order.map(() => true), history: [], done: false, paid };
   return c.cup;
 }
 
@@ -366,12 +390,21 @@ export function playCupRound(cup: CupState, myScore: number, cls: PiClass, weath
   return mine;
 }
 
+/** Призы призового турнира по месту. Вылет в четвертьфинале (5–8) — без приза: иначе проигрыш с 0 очков фармился бесконечно. */
 export const CUP_PRIZES: Record<number, { cash: number; rep: number; title?: string }> = {
   1: { cash: 12000, rep: 600, title: "Чемпион кубка" },
   2: { cash: 6000, rep: 300 },
   3: { cash: 3000, rep: 160 },
-  5: { cash: 800, rep: 60 },
+  5: { cash: 0, rep: 0 },
 };
+
+/** Итоговый приз законченного турнира: сдался — ничего; непризовой турнир — только титул (рейтинг считается отдельно). */
+export function cupPrize(cup: CupState, forfeit: boolean): { cash: number; rep: number; title?: string; paid: boolean } {
+  const paid = cup.paid !== false;
+  if (!cup.done || forfeit || cup.place === undefined) return { cash: 0, rep: 0, paid };
+  const p = CUP_PRIZES[cup.place] ?? { cash: 0, rep: 0 };
+  return paid ? { ...p, paid } : { cash: 0, rep: 0, title: p.title, paid };
+}
 
 // ---------------- Таблицы лидеров ----------------
 export interface Track {

@@ -5,7 +5,7 @@ import { LOCATIONS, WEATHERS } from "../src/data/world";
 import { NO_DAMAGE, repairJobs } from "../src/core/damage";
 import {
   STAGES, buyCar, carLocked, demoSetPack, deserialize, gameDay, mulberry32, newSave, rewardRun, scout, selectedCar, serialize,
-  startInstall, startRepair, startRestore, tick, type SaveData,
+  startInstall, startRepair, startRestore, restoreCost, tick, type SaveData,
 } from "../src/core/game";
 import { EVENTS, buyListing, enterEvent, finishEvent, listings, marketValue, partsValue, sellOnMarket } from "../src/core/events";
 import { performanceIndex } from "../src/core/tuning";
@@ -87,7 +87,7 @@ describe("DLC и сейв", () => {
   // (1) Выключил/вернул DLC (в релизе — refund / Family Sharing) → перезагрузка → пакет снова «куплен».
   // (2) Дописал в сейв любую машину пакета (контрольная сумма лишь пишет warning) → весь пакет открыт бесплатно.
   // Фикс: выполнять это правило только если исходный s.v === 1 (или при наличии s.carbon).
-  it.skip("выключенный пакет остаётся выключенным после перезагрузки, даже если его машина в гараже — BUG-01", () => {
+  it("выключенный пакет остаётся выключенным после перезагрузки, даже если его машина в гараже — BUG-01", () => {
     const s = Object.assign(newSave(), { cash: 1e6, rep: 1e5 });
     demoSetPack(s, "legends", true);
     buyCar(s, "kitsune");
@@ -115,7 +115,7 @@ describe("рынок: анти-арбитраж", () => {
   // перепродажа В ТОТ ЖЕ день в плюсе в 42% случаев (SAME_DAY_FLIP = 0.85 не спасает), а при продаже
   // в лучший из 5 следующих дней — в 96% случаев, в среднем ×1.33, максимум ×2.31.
   // Это бесконечные деньги без реставрации (ломает «Купи дёшево, восстанови, продай», MARKET.md §8.3).
-  it.skip("перепродажа невосстановленной машины в тот же день не приносит прибыли — BUG-04", () => {
+  it("перепродажа невосстановленной машины в тот же день не приносит прибыли — BUG-04", () => {
     const bad: string[] = [];
     for (let day = 1; day <= 60; day++)
       for (let i = 0; i < 6; i++) {
@@ -125,7 +125,7 @@ describe("рынок: анти-арбитраж", () => {
     expect(bad.slice(0, 5)).toEqual([]);
   });
 
-  it.skip("перепродажа невосстановленной машины в любой из 5 следующих дней — не больше +5% — BUG-04", () => {
+  it("перепродажа невосстановленной машины в любой из 5 следующих дней — не больше +5% — BUG-04", () => {
     const bad: string[] = [];
     for (let day = 1; day <= 60; day++)
       for (let i = 0; i < 6; i++)
@@ -148,6 +148,25 @@ describe("рынок: анти-арбитраж", () => {
         const asIfOld = marketValue({ ...car, boughtDay: day - 1 }, day, 0);
         expect(same).toBeLessThan(asIfOld);
       }
+  });
+
+  it("после полной реставрации перепродажа может быть в плюсе (цикл «купи → восстанови → продай» жив) — BUG-04", () => {
+    let profitable = 0, total = 0;
+    for (let day = 1; day <= 60; day++)
+      for (let i = 0; i < 6; i++) {
+        const l = listings(day, 99_999)[i];
+        const s = Object.assign(newSave(), { cash: 1e7, rep: 99_999 });
+        s.clock.day = day;
+        buyListing(s, l);
+        const car = s.cars[s.cars.length - 1];
+        const restore = STAGES.reduce((a, st) => a + restoreCost(car, st).cash, 0);
+        for (const st of STAGES) car.condition[st] = 100;
+        let best = 0;
+        for (let k = 1; k <= 5; k++) best = Math.max(best, marketValue(car, day + k, 0));
+        total++;
+        if (best > l.price + restore) profitable++;
+      }
+    expect(profitable / total).toBeGreaterThan(0.3);
   });
 
   it("одно объявление нельзя купить дважды, и это переживает сохранение", () => {

@@ -43,19 +43,34 @@ export interface TrafficCar {
   pushZ: number;
 }
 
-const LIMITS: Record<string, number> = { motorway: 27, primary: 16.7, secondary: 13.9, residential: 11, service: 6, track: 6 };
+const LIMITS: Record<string, number> = { motorway: 27, primary: 16.7, secondary: 13.9, residential: 11, service: 6, track: 6, raceway: 6 };
+/** Замедление при торможении, м/с² (то же, что в update: `accel = 7`). */
+const BRAKE = 7;
+/** Стартовый трафик не ставим ближе этого к точке спавна игрока, м. */
+export const SPAWN_CLEAR = 25;
+/** Перенос дальней машины к игроку — не ближе этого, м. */
+const RESPAWN_MIN = 90;
 
 export class Traffic {
   cars: TrafficCar[] = [];
   private roads: MapData["roads"];
   private segLen: number[][];
   constructor(map: MapData, public culture: DrivingCulture, count: number, private rnd = Math.random) {
-    this.roads = map.roads.filter((r) => r.kind !== "track" && r.pts.length >= 2);
+    this.roads = map.roads.filter((r) => r.kind !== "track" && r.kind !== "raceway" && r.pts.length >= 2);
     this.segLen = this.roads.map((r) => r.pts.slice(1).map((p, i) => Math.hypot(p[0] - r.pts[i][0], p[1] - r.pts[i][1])));
-    for (let i = 0; i < count; i++) this.cars.push(this.spawn(i));
+    // нет дорог для трафика (например, только трековые) — нет и трафика (BUG-10)
+    if (!this.roads.length) return;
+    // стартовые машины обходят точку спавна игрока (BUG-09); если не вышло за 20 попыток — самая дальняя из них
+    for (let i = 0; i < count; i++) this.cars.push(this.spawn(i, map.spawn, SPAWN_CLEAR, true)!);
   }
 
-  private spawn(id: number, avoid?: { x: number; z: number }): TrafficCar {
+  /**
+   * Случайная машина на случайной дороге не ближе `minDist` к `avoid`. Если за 20 попыток не вышло:
+   * `bestEffort` — самая дальняя из попыток, иначе null (машину не переносим).
+   */
+  private spawn(id: number, avoid: { x: number; z: number } | undefined, minDist: number, bestEffort: boolean): TrafficCar | null {
+    let best: TrafficCar | null = null;
+    let bestD = -1;
     for (let tries = 0; tries < 20; tries++) {
       const road = Math.floor(this.rnd() * this.roads.length);
       const r = this.roads[road];
@@ -66,10 +81,12 @@ export class Traffic {
       };
       this.place(c);
       c.speed = c.target;
-      if (!avoid || (c.x - avoid.x) ** 2 + (c.z - avoid.z) ** 2 > 90 * 90) return c;
+      if (!avoid) return c;
+      const d2 = (c.x - avoid.x) ** 2 + (c.z - avoid.z) ** 2;
+      if (d2 > minDist * minDist) return c;
+      if (d2 > bestD) { bestD = d2; best = c; }
     }
-    const c = this.cars[id];
-    return c;
+    return bestEffort ? best : null;
   }
 
   private laneOffset(width: number): number {
@@ -123,7 +140,10 @@ export class Traffic {
           const ahead = dx * fx + dz * fz;
           const lat = Math.abs(dx * fz - dz * fx);
           if (ahead > 0 && ahead < 40 && lat < 3.2) {
-            const safe = Math.max(5, c.speed * cu.gap * (isPlayer ? 1 + (1 - cu.aggression) : 1));
+            // Не меньше тормозного пути до скорости того, кто впереди (v²/2a) + 5 м: агрессия — про дистанцию
+            // в потоке, а не про таран (BUG-06: «Италия»/«Восток» въезжали в стоящего игрока).
+            const brakeDist = Math.max(0, c.speed * c.speed - ospeed * ospeed) / (2 * BRAKE) + 5;
+            const safe = Math.max(5, brakeDist, c.speed * cu.gap * (isPlayer ? 1 + (1 - cu.aggression) : 1));
             if (ahead < safe) want = Math.min(want, Math.max(0, ospeed - (safe - ahead) * 0.8));
             if (isPlayer && ahead < 12 && c.honkCd <= 0 && this.rnd() < cu.honk) {
               c.honkCd = 4;
@@ -134,7 +154,7 @@ export class Traffic {
         const ps = Math.hypot(player.vx, player.vz);
         check(player.x, player.z, ps * 0.5, true);
         for (const o of this.cars) if (o !== c) check(o.x, o.z, o.speed, false);
-        const accel = want > c.speed ? 2.2 + cu.aggression * 1.5 : 7;
+        const accel = want > c.speed ? 2.2 + cu.aggression * 1.5 : BRAKE;
         c.speed += Math.sign(want - c.speed) * Math.min(Math.abs(want - c.speed), accel * dt);
       }
       // продвижение по полилинии
@@ -170,8 +190,8 @@ export class Traffic {
       this.place(c);
       // слишком далеко от игрока — переносим ближе (поток вокруг игрока)
       if ((c.x - player.x) ** 2 + (c.z - player.z) ** 2 > 400 * 400) {
-        const n = this.spawn(c.id, player);
-        Object.assign(c, n);
+        const n = this.spawn(c.id, player, RESPAWN_MIN, false);
+        if (n) Object.assign(c, n);
       }
     }
   }

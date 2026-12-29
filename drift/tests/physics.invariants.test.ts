@@ -148,7 +148,7 @@ describe("энергия: нет вечного двигателя", () => {
   // BUG-07 (low): кривая момента даёт на ~11% больше пиковой мощности, чем заявлено в л.с. (powerHp).
   // tuning.ts: peakTorque = powerW / (wPeak·0.92) рассчитан на форму кривой 0.92 на 0.85 отсечки,
   // а engineTorqueAt() там даёт ≈1.005 → игрок видит 300 л.с., физика едет на ~334.
-  it.skip("пиковая мощность по кривой момента ≈ заявленной (±5%) — BUG-07", () => {
+  it("пиковая мощность по кривой момента ≈ заявленной (±5%) — BUG-07", () => {
     for (const car of CARS) {
       const p = params(car.id, STOCK_BUILD);
       expect(crankPeak(p) / p.powerW, car.id).toBeLessThanOrEqual(1.05);
@@ -219,7 +219,7 @@ describe("торможение и покой", () => {
   // (сильнее всего у моторов с большим моментом и в макс-сборке: Falkon/Corvo/Phantom упираются в зажим 0.6·idle).
   // physics.ts: торможение мотором peakTorque·(0.08+…) сильнее регулятора ХХ (idleW − engineW)·2.5.
   // Видно в HUD (тахометр) и слышно (тон мотора на месте).
-  it.skip("холостые на месте держатся около заявленных (±15%) — BUG-08", () => {
+  it("холостые на месте держатся около заявленных (±15%) — BUG-08", () => {
     for (const car of CARS)
       for (const build of [STOCK_BUILD, MAX_BUILD]) {
         const p = params(car.id, build);

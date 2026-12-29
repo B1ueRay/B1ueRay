@@ -62,6 +62,35 @@ test.describe("полная игра", () => {
     expect(await page.evaluate(() => (window as unknown as W).app.mode)).toBe("menu");
   });
 
+  test("ребайнд: Esc отменяет, а не назначает Escape; клавишу тормоза на газ не ставит; подписи «W, ↑»", async ({ page }) => {
+    await bootGame(page);
+    type B = Window & { app: { save: { settings: { bindings: { keys: Record<string, string[]> } } } } };
+    const keys = () => page.evaluate(() => (window as unknown as B).app.save.settings.bindings.keys);
+    await page.locator(".topbar .tabs button", { hasText: "Настройки" }).click();
+    await page.locator("#ui button").filter({ hasText: /^Управление$/ }).click();
+    const row = page.locator(".slider-row", { hasText: "Газ" });
+    await expect(row.locator("button").first()).toHaveText("W, ↑");
+    await expect(page.locator(".slider-row", { hasText: "Передача вверх" }).locator("button").first()).toHaveText("E, L Shift");
+    await expect(page.locator(".slider-row", { hasText: "Ручник" }).locator("button").first()).toHaveText("Space");
+
+    await row.locator("button").first().click();
+    await expect(row.locator("button").first()).toContainText("Нажми клавишу");
+    await page.keyboard.press("Escape");
+    await expect(page.locator(".slider-row", { hasText: "Газ" }).locator("button").first()).toHaveText("W, ↑");
+    expect((await keys()).throttle).toEqual(["KeyW", "ArrowUp"]);
+    await expect(page.getByRole("heading", { name: "Пауза" })).toHaveCount(0);
+
+    await page.locator(".slider-row", { hasText: "Газ" }).locator("button").first().click();
+    await page.keyboard.press("KeyS");
+    await expect(page.locator(".toast-wrap")).toContainText("Тормоз");
+    expect((await keys()).throttle).toEqual(["KeyW", "ArrowUp"]);
+
+    await page.locator(".slider-row", { hasText: "Газ" }).locator("button").first().click();
+    await page.keyboard.press("KeyI");
+    await expect(page.locator(".slider-row", { hasText: "Газ" }).locator("button").first()).toHaveText("I");
+    expect((await keys()).throttle).toEqual(["KeyI"]);
+  });
+
   test("прогресс переживает перезагрузку страницы", async ({ page }) => {
     await bootGame(page);
     await page.evaluate(() => {
@@ -85,7 +114,7 @@ test.describe("полная игра", () => {
   // BUG-02 (high): сейв с машиной, которой нет в каталоге (удалённой/переименованной в обновлении), не грузится:
   // migrate() её не отбрасывает, App.refreshGarageCar() → carById() бросает «Unknown car», boot() ловит и
   // показывает «Не удалось запустить графику: Unknown car …». Игра не стартует, пока не стереть localStorage.
-  test.skip("сейв с неизвестной машиной не блокирует запуск игры — BUG-02", async ({ page, problems }) => {
+  test("сейв с неизвестной машиной не блокирует запуск игры — BUG-02", async ({ page, problems }) => {
     problems.allow(/Unknown car/);
     await page.addInitScript(() => {
       // FNV-1a как hashStr() в game.ts — чтобы контрольная сумма сошлась и тест проверял именно неизвестную машину

@@ -278,6 +278,11 @@ export function formatPackPrice(p: Money3): string {
   return `$${p.USD.toFixed(2)} · €${p.EUR.toFixed(2).replace(".", ",")} · £${p.GBP.toFixed(2)}`;
 }
 
+/** Машина каталога или undefined — для проверки данных из сейва. */
+export function findCar(id: unknown): CarSpec | undefined {
+  return CARS.find((x) => x.id === id);
+}
+
 export function carById(id: string): CarSpec {
   const c = CARS.find((x) => x.id === id);
   if (!c) throw new Error(`Unknown car ${id}`);
