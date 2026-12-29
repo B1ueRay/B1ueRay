@@ -10,12 +10,18 @@
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
     "bake:city": "node scripts/bake-osm.mjs city",
-    "bake:track": "node scripts/bake-osm.mjs track"
+    "bake:track": "node scripts/bake-osm.mjs track",
+    "typecheck:e2e": "tsc -p e2e --noEmit",
+    "test:unit": "vitest run",
+    "test:e2e": "vite build && playwright test -c e2e",
+    "test:all": "npm run typecheck && npm run typecheck:e2e && npm run test:unit && npm run test:e2e"
   },
   "dependencies": {
     "three": "^0.187.0"
   },
   "devDependencies": {
+    "@playwright/test": "1.63.0",
+    "@types/node": "22.20.8",
     "@types/three": "^0.187.0",
     "typescript": "^7.1.2",
     "vite": "^8.4.4",
