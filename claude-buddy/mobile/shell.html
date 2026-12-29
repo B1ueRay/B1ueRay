@@ -159,9 +159,12 @@ body {
 @keyframes piggyBump { 0% { transform: scale(1); } 35% { transform: scale(1.22); } 100% { transform: scale(1); } }
 @media (prefers-reduced-motion: reduce) { .piggy.bump { animation: none; } }
 .explainerBox { position: fixed; z-index: 2; left: max(10px, env(safe-area-inset-left, 0px)); right: max(10px, env(safe-area-inset-right, 0px));
-  bottom: calc(72px + env(safe-area-inset-bottom, 0px)); height: min(40vh, 340px); }
+  bottom: calc(72px + env(safe-area-inset-bottom, 0px)); height: var(--exh); }
+/* шторка: 40% экрана, но на низких (SE в Safari: 548–568) не ниже 250 px — иначе сцене остаётся 85 px;
+   выше 46% не растём: над шторкой должно остаться лицо колобка с облачком (при 286 px на 568 его уже не видно) */
+:root { --exh: min(max(40vh, 250px), 46vh, 340px); }
 /* пока открыта объяснялка — сцена с колобком ужимается над ней, чтобы он не прятался под шторкой */
-body.explaining #scene { bottom: auto; height: calc(100% - 82px - min(40vh, 340px) - env(safe-area-inset-bottom, 0px)); }
+body.explaining #scene { bottom: auto; height: calc(100% - 82px - var(--exh) - env(safe-area-inset-bottom, 0px)); }
 .log {
   position: fixed; z-index: 1; left: max(12px, env(safe-area-inset-left, 0px)); right: max(12px, env(safe-area-inset-right, 0px));
   bottom: calc(72px + env(safe-area-inset-bottom, 0px)); max-height: 26vh; overflow-y: auto; overscroll-behavior: contain;

@@ -13,6 +13,9 @@ export const REMIND = {
   pomoMs: 25 * 60000,
   breakMs: 5 * 60000,
   kidNightOkMs: 30 * 60000, // ребёнку ночью — только короткие (зубы почистить), и тихо
+  repMax: 5, // повторяющихся («каждый день в 9», «каждые 2 часа») — не больше пяти
+  repMinMs: 15 * 60000, // и не чаще раза в 15 минут
+  repMaxMs: 12 * 3600000, // «каждые N» — до 12 часов; реже — «каждый день в …» / «по понедельникам в …»
 };
 
 // ---------- числа и длительности ----------
@@ -68,7 +71,8 @@ const PARTW_RE = new RegExp(`${L}(утром|днём|днем|вечером)${
 // инфинитив после голого часа: «в 3 позвонить» — да; «в 5 серии» — нет
 const INF_RE = /^[\s,]*(?:[\p{L}]+(?:ть|ти|чь)(?:ся|сь)?)(?![\p{L}])/iu;
 
-function atTime(text, now, alarm = false) {
+// rep — для повторяющихся («каждый день в 9»): нужны только час и минуты; голое число — время и перед «про …»
+function atTime(text, now, alarm = false, rep = false) {
   const d0 = new Date(now);
   const dayW = text.match(DAYW_RE)?.[1]?.toLowerCase() || '';
   const plusDays = dayW === 'завтра' ? 1 : dayW === 'послезавтра' ? 2 : 0;
@@ -91,19 +95,23 @@ function atTime(text, now, alarm = false) {
     suffix = (m[5] || '').toLowerCase();
     const bare = !m[2] && !m[3] && !suffix;
     // «в 5 серии», «в 2 раза» — не время. Голое число — только если за ним глагол или конец фразы
-    if (bare && !INF_RE.test(text.slice(m.index + m[0].length)) && !/^[\s.!?…]*$/.test(text.slice(m.index + m[0].length))) return null;
+    if (bare && !rep && !INF_RE.test(text.slice(m.index + m[0].length)) && !/^[\s.!?…]*$/.test(text.slice(m.index + m[0].length))) return null;
     if (suffix === 'утра') h = h === 12 ? 0 : h;
     else if (suffix === 'дня' || suffix === 'вечера') h = h < 12 ? h + 12 : h;
     else if (suffix === 'ночи') h = h === 12 ? 0 : h >= 6 && h < 12 ? h + 12 : h;
-    explicit = Boolean(suffix) || h === 0 || h > 12;
+    explicit = Boolean(suffix) || h === 0 || h > 12 || Boolean(m[2]); // «в 6:00» — буквально 6:00, «в 6» — догадка
     span = [m.index, m.index + m[0].length];
   } else {
+    if (rep) return null;
     const pw = text.match(PARTW_RE);
     if (!pw && !plusDays) return null;
     h = !pw ? 9 : /^утр/i.test(pw[1]) ? 9 : /^дн/i.test(pw[1]) ? 13 : 19;
     explicit = true;
     span = pw ? [pw.index, pw.index + pw[0].length] : null;
   }
+  // «каждый день в 3» — скорее 15:00 (как «завтра в 3»); будильник — буквально
+  if (rep) return { h: !explicit && !alarm && h >= 1 && h <= 6 ? h + 12 : h, mi, span, explicit, plusDays };
+  // «разбуди завтра в 6» — будильник буквально, «завтра в 6:00» — тоже
   const mk = (hh, add) => {
     const d = new Date(d0);
     d.setDate(d.getDate() + add);
@@ -113,7 +121,7 @@ function atTime(text, now, alarm = false) {
   let at;
   if (plusDays) {
     // «завтра в 3» — скорее 15:00; «завтра в 9» — утро
-    at = mk(!explicit && h >= 1 && h <= 6 ? h + 12 : h, plusDays);
+    at = mk(!explicit && !alarm && h >= 1 && h <= 6 ? h + 12 : h, plusDays);
   } else if (explicit || alarm) {
     at = mk(h, 0);
     if (at <= now) at = mk(h, 1); // 9:00 уже прошло — значит, завтра
@@ -140,6 +148,7 @@ const CANCEL_RE = new RegExp(
   `${L}(?:отмен\\S*|удали\\S*|убер\\S*|убрать|сотри|стереть|сбрось|сбросить|останов\\S*|выключи\\S*|стоп|забудь(?:\\s+(?:про|о|об))?)\\s+(?:(?:мо[её]|мои|все|вс[её]|это|этот|эти|тот|последн\\S*|сво[её]|ну|пожалуйста|мне)\\s+)*${TARGET}`,
   'iu',
 );
+const VERB_FIRST_RE = new RegExp(`${L}(?:напомни(?:те)?|напомнишь|напомнить|разбуди(?:те)?|напоминай(?:те)?)${R}`, 'iu');
 const NO_REMIND_RE = new RegExp(`${L}не\\s+(?:надо\\s+|нужно\\s+|стоит\\s+)?(?:мне\\s+)?напомина\\S*`, 'iu');
 const UNDO_RE = /^(?:ой,?\s+)?(?:отмени(?:те)?|отмена)(?:\s+(?:это|его|пожалуйста))?[!.\s]*$/iu;
 const LIST_RE = new RegExp(
@@ -157,20 +166,194 @@ function cleanText(s, alarm = false) {
   if (alarm) t = t.replace(/^[\s,]*(?:меня|нас)(?![\p{L}])/iu, '');
   for (let k = 0; k < 4; k += 1) t = t.replace(LEAD_RE, '').replace(TAIL_RE, '');
   t = t.trim();
+  if (/^(?:на|в|во|к|ко|про|о|об|с|до|утром|днём|днем|вечером|ночью)$/iu.test(t)) t = '';
   if (t.length > 120) t = `${t.slice(0, 117).replace(/\s+\S*$/, '')}…`;
   return t;
 }
 const cut = (s, span) => (span ? `${s.slice(0, span[0])} ${s.slice(span[1])}` : s);
 
+// ---------- повторяющиеся ----------
+// rep: { h, m, days? } — в час:минуты (дни недели 0–6, нет — каждый день); { every, from, win, days? } — каждые every мс
+// от from, только в окне часов win [с, до) (ночью молчим: детям 7–22, взрослым 8–23, или «с 9 до 18»)
+const DAYW = '(?:понедельник|вторник|сред[ауы]|четверг|пятниц|суббот|воскресень|воскресенье)\\S*';
+const DAY_N = [[/^пон/i, 1], [/^вт/i, 2], [/^ср/i, 3], [/^чет/i, 4], [/^пят/i, 5], [/^суб/i, 6], [/^вос/i, 0]];
+const REP_VERB_RE = new RegExp(`${L}(?:напоминай(?:те)?|напоминать|напомни(?:те)?|буди(?:те)?|разбуди(?:те)?|будильник)${R}`, 'iu');
+const EVERY_RE = new RegExp(`${L}(?:кажд(?:ые|ый|ую|ое)|раз\\s+в)\\s+(${DUR})|${L}ежечасно${R}`, 'iu');
+const DAILY_RE = new RegExp(
+  `${L}(?:кажд(?:ый|ое)\\s+(день|утро|вечер|будний\\s+день)|ежедневно|по\\s+(утрам|вечерам)|по\\s+будням|по\\s+рабочим\\s+дням|в\\s+будни|по\\s+выходным|в\\s+выходные|каждые\\s+выходные)${R}`,
+  'iu',
+);
+const WEEKDAY_RE = new RegExp(`${L}(?:кажд(?:ый|ую|ое)|по)\\s+${DAYW}(?:\\s*(?:,|и)\\s*(?:по\\s+|кажд\\S+\\s+)?${DAYW})*`, 'iu');
+const WIN_RE = new RegExp(`${L}с\\s+(${HNUM})(?::00)?\\s+до\\s+(${HNUM})(?::00)?(?:\\s+(?:часов|вечера))?${R}`, 'iu');
+const THEN_RE = /(?<![\p{L}])(?:и\s+)?(?:потом|затем|далее|дальше|и\s+так)(?![\p{L}])/giu;
+const validRep = (r) =>
+  Boolean(r) && typeof r === 'object' &&
+  (r.every ? Number.isFinite(r.every) && r.every >= 60000 && Number.isFinite(r.from) && Array.isArray(r.win) && r.win.length === 2
+    : Number.isInteger(r.h) && r.h >= 0 && r.h < 24 && Number.isInteger(r.m) && r.m >= 0 && r.m < 60) &&
+  (!r.days || (Array.isArray(r.days) && r.days.length > 0 && r.days.every((d) => Number.isInteger(d) && d >= 0 && d < 7)));
+
+// следующий раз строго после after (0 — не нашлось)
+export function repNext(r, after) {
+  const okDay = (d) => !r.days || r.days.includes(d.getDay());
+  if (r.every) {
+    let t = after < r.from ? r.from : r.from + Math.ceil((after - r.from + 1) / r.every) * r.every;
+    for (let k = 0; k < 3000; k += 1, t += r.every) {
+      const d = new Date(t);
+      const h = d.getHours();
+      const inWin = r.win[0] < r.win[1] ? h >= r.win[0] && h < r.win[1] : h >= r.win[0] || h < r.win[1]; // «с 22 до 6» — через полночь
+      if (okDay(d) && (inWin || (h === r.win[1] && d.getMinutes() === 0))) return t;
+    }
+    return 0;
+  }
+  for (let k = 0; k <= 8; k += 1) {
+    const d = new Date(after);
+    d.setDate(d.getDate() + k);
+    d.setHours(r.h, r.m, 0, 0);
+    if (d.getTime() > after && okDay(d)) return d.getTime();
+  }
+  return 0;
+}
+
+// «напоминать» — только просьбой («можешь каждый день в 9 напоминать…»), а не рассуждением («каждый день напоминать себе — полезно?»)
+const ASK_INF_RE = /(?:можешь|сможешь|будешь|можно|начни|давай|хочу|прошу|надо|нужно)[^.!?]{0,30}$/iu;
+function repParse(text, rv, now, kids) {
+  if (/^напоминать$/i.test(rv[0]) && !ASK_INF_RE.test(text.slice(0, rv.index))) return null;
+  // «каждый день напоминай…» без времени — переспросим, но не в вопросе-рассуждении
+  const canAsk = !/\?\s*$/.test(text);
+  let rest = cut(text, [rv.index, rv.index + rv[0].length]);
+  const dl = rest.match(DAILY_RE);
+  const wd = !dl && rest.match(WEEKDAY_RE);
+  const ev = rest.match(EVERY_RE);
+  if (!dl && !wd && !ev) return null;
+  const alarm = /буди|будильник/i.test(rv[0]);
+  let days = null;
+  let part = '';
+  if (dl) {
+    const w = dl[0].toLowerCase();
+    part = /утр/.test(w) ? 'утро' : /вечер/.test(w) ? 'вечер' : '';
+    days = /будн|рабоч/.test(w) ? [1, 2, 3, 4, 5] : /выходн/.test(w) ? [0, 6] : null;
+    rest = cut(rest, [dl.index, dl.index + dl[0].length]);
+  } else if (wd) {
+    const set = new Set();
+    for (const m of wd[0].matchAll(new RegExp(DAYW, 'giu'))) for (const [re, n] of DAY_N) if (re.test(m[0])) set.add(n);
+    days = [...set].sort();
+    rest = cut(rest, [wd.index, wd.index + wd[0].length]);
+  }
+  if (days && days.length === 7) days = null;
+  const evm = rest.match(EVERY_RE);
+  if (evm) {
+    const every = evm[1] ? durMs(evm[1]) : 3600000;
+    if (!every) return null;
+    rest = cut(rest, [evm.index, evm.index + evm[0].length]);
+    // «с 9 до 18» — окно; иначе ночью молчим
+    let win = kids ? [7, 22] : [8, 23];
+    let from = now;
+    const wm = rest.match(WIN_RE);
+    if (wm) {
+      const a = numOf(wm[1]);
+      let b = numOf(wm[2]);
+      if (b <= 12 && b <= a && a < 12) b += 12; // «с 9 до 6» — до 18; «с 22 до 6» — через полночь
+      if (kids && a > b) return { act: 'ask', type: 'rep', ask: 'night' }; // ребёнку ночная смена — нет
+      if (Number.isInteger(a) && Number.isInteger(b) && a !== b && a < 24 && b <= 24) {
+        win = [a, b];
+        from = new Date(now).setHours(a, 0, 0, 0);
+        rest = cut(rest, [wm.index, wm.index + wm[0].length]);
+      }
+    }
+    // «через час и потом каждый час» — первый раз через час
+    const first = rest.match(new RegExp(`${L}через\\s+(${DUR})`, 'iu'));
+    if (first && durMs(first[1])) {
+      from = now + durMs(first[1]);
+      rest = cut(rest, [first.index, first.index + first[0].length]);
+    }
+    const rep = { every, from, win, ...(days ? { days } : {}) };
+    return { act: 'set', type: alarm ? 'alarm' : 'remind', at: repNext(rep, now), dur: every, text: cleanText(rest.replace(THEN_RE, ' '), alarm), rep };
+  }
+  const t = atTime(rest, now, alarm, true);
+  let h;
+  let mi = 0;
+  if (t) {
+    h = t.h;
+    mi = t.mi;
+    if (part === 'вечер' && h < 12) h += 12;
+    rest = cut(rest, t.span);
+    // «каждый день в 9 и в 21» — два времени: просим по одному, а не ставим одно молча
+    const two = rest.match(AT_RE);
+    if (two && (two[2] || two[3] || two[5] || /(?:^|[\s,])(?:и|,)\s*$/u.test(rest.slice(0, two.index)))) return { act: 'ask', type: 'rep', ask: 'two' };
+  } else if (part) h = part === 'утро' ? 9 : 19;
+  else return canAsk ? { act: 'ask', type: 'rep', ask: 'when' } : null;
+  const dayW = rest.match(DAYW_RE);
+  const plus = dayW ? (/^после/i.test(dayW[1]) ? 2 : /^завтра/i.test(dayW[1]) ? 1 : 0) : 0;
+  if (dayW) rest = rest.replace(DAYW_RE, ' ');
+  const rep = { h, m: mi, ...(days ? { days } : {}) };
+  // «завтра в 9 и потом каждый день» — начинаем с завтра
+  const after = plus ? new Date(now).setHours(0, 0, 0, 0) + plus * 86400000 - 1 : now;
+  return { act: 'set', type: alarm ? 'alarm' : 'remind', at: repNext(rep, after), dur: 0, abs: true, text: cleanText(rest.replace(THEN_RE, ' '), alarm), rep };
+}
+
+// вопрос, а не команда: «как отменить все напоминания?», «как поставить таймер на 10 минут в духовке?» — модели
+const ASKQ_RE = /^(?:(?:а|и|ну|слушай|скажи|подскажи)[,\s]+)*(?:как|почему|зачем|где|откуда|когда|можно\s+ли|что\s+(?:делать|будет|если|такое|значит))(?![\p{L}])/iu;
+// не наш таймер/будильник: «у меня таймер сломался», «мой будильник на 7 не звонит», «выключи будильник в телефоне»
+const ELSEWHERE_RE = /(?<![\p{L}])(?:(?:мой|моя|мою|моего|у\s+меня)\s+(?:\p{L}+\s+)?(?:таймер|будильник)|(?:в|на)\s+(?:телефоне|айфоне|iphone|андроиде|смартфоне|часах|excel|экселе|outlook))(?![\p{L}])/iu;
+const OWN_VERB_RE = /(?<![\p{L}])(?:напомни|напоминай|разбуди)/iu;
+// «в пятницу», «1 января», «через неделю», «на выходных», «в следующий четверг» — без этого встало бы на сегодня
+const ONE_DAY_RE = new RegExp(`${L}(?:в|во)\\s+(${'(?:понедельник|вторник|сред[ауы]|четверг|пятниц|суббот|воскресень|воскресенье)\\S*'})`, 'iu');
+const OTHER_DAY_RE = /(?<![\p{L}])(?:\d{1,2}(?:-?(?:го|е))?\s+(?:январ|феврал|март|апрел|ма[яй]|июн|июл|август|сентябр|октябр|ноябр|декабр)\S*|недел\S*|выходн\S*|следующ\S*|числа)(?![\p{L}])/iu;
+const PENDING_MS = 60000; // «Какое отменить?» / «На сколько ставить?» — ответ ждём минуту
+const stemsOf = (q) => String(q || '').toLowerCase().split(/[^\p{L}\p{N}]+/u).filter((w) => w.length >= 3).map((w) => w.slice(0, Math.max(3, w.length - 2)));
+const hitsOf = (q, items) => {
+  const st = stemsOf(q);
+  return !st.length ? [] : items.filter((x) => (x.text || '').toLowerCase().split(/[^\p{L}\p{N}]+/u).some((w) => st.some((s) => w.startsWith(s))));
+};
+// ответ на свой же вопрос: «все» / «про воду» / «5 минут»
+function pendingParse(text, pending, now, active) {
+  if (!pending || now - pending.at > PENDING_MS) return null;
+  if (pending.kind === 'timer') {
+    const d = text.match(new RegExp(`^(?:на\\s+)?(${DUR})[!.\\s]*$`, 'iu'));
+    const dur = d && durMs(d[1]);
+    return dur ? { act: 'set', type: 'timer', at: now + dur, dur, text: '' } : null;
+  }
+  if (pending.kind === 'cancel' && active.length) {
+    if (/^(?:(?:да|ну|давай)[,\s]+)?(?:вс[её]|все|обе|оба|их\s+все)(?:\s+сразу)?[!.\s]*$/iu.test(text)) return { act: 'cancel', scope: 'all', q: '' };
+    const m = text.match(/^(?:(?:то|та|которое|напоминание|отмени)\s+)*(?:про|о|об|насчёт|насчет)\s+(.{2,60})$/iu);
+    const q = cleanText(m ? m[1] : text);
+    if ((m || text.length <= 40) && hitsOf(q, active).length) return { act: 'cancel', scope: 'any', q };
+  }
+  return null;
+}
+// «в пятницу в 15:00» — ближайшая пятница (сегодня пятница и 15:00 прошло — через неделю)
+function weekdayAt(rest, now, alarm) {
+  const wd = rest.match(ONE_DAY_RE);
+  if (!wd) return null;
+  const n = [[/^пон/i, 1], [/^вт/i, 2], [/^ср/i, 3], [/^чет/i, 4], [/^пят/i, 5], [/^суб/i, 6], [/^вос/i, 0]].find(([re]) => re.test(wd[1]))?.[1];
+  const rest2 = cut(rest, [wd.index, wd.index + wd[0].length]);
+  const t = atTime(rest2, now, alarm, true);
+  if (n == null || !t) return { ask: true };
+  const d = new Date(now);
+  d.setDate(d.getDate() + ((n - d.getDay() + 7) % 7));
+  d.setHours(t.h, t.mi, 0, 0);
+  if (d.getTime() <= now) d.setDate(d.getDate() + 7);
+  return { at: d.getTime(), rest: cut(rest2, t.span) };
+}
+
 // разбор: null — это не к нам (уйдёт модели); иначе { act: 'set' | 'ask' | 'cancel' | 'list', … }
-export function remindParse(raw, { now = Date.now(), active = [], kids = false } = {}) {
+export function remindParse(raw, { now = Date.now(), active = [], kids = false, pending = null } = {}) {
   const text = String(raw || '').trim();
   if (!text || text.length > 300) return null;
   const has = active.length > 0;
   // список
   if (LIST_RE.test(text) || LIST2_RE.test(text) || (has && LEFT_RE.test(text))) return { act: 'list' };
-  // отмена
-  const c = text.match(CANCEL_RE) || (has && text.match(NO_REMIND_RE));
+  const pend = pendingParse(text, pending, now, active);
+  if (pend) return pend;
+  if (ASKQ_RE.test(text) || (ELSEWHERE_RE.test(text) && !OWN_VERB_RE.test(text))) return null;
+  // «отмени все» — без слова «напоминания»; «отмени воду» — по тексту того, что стоит
+  if (has && /^(?:ой,?\s+)?(?:отмени|удали|убери|сотри|сбрось)(?:те)?\s+(?:вс[её]|все|их\s+все|их|обе|оба)[!.\s]*$/iu.test(text)) return { act: 'cancel', scope: 'all', q: '' };
+  const own = has && text.match(/^(?:ой,?\s+)?(?:отмени|удали|убери|сотри)(?:те)?\s+(?:(?:про|о|об|насчёт|насчет)\s+)?(.{2,40})$/iu);
+  if (own && !CANCEL_RE.test(text) && hitsOf(own[1], active).length) return { act: 'cancel', scope: 'any', q: cleanText(own[1]) };
+  // отмена. «Напомни через 10 минут выключить таймер духовки» — это напоминание, а не отмена: «напомни» раньше «выключить»
+  const vf = text.match(VERB_FIRST_RE);
+  const c0 = text.match(CANCEL_RE) || (has && text.match(NO_REMIND_RE));
+  const c = c0 && !(vf && vf.index < c0.index) && !(/\?\s*$/.test(text) && /ть(?:ся)?$/iu.test(c0[0].split(/\s+/)[0])) ? c0 : null;
   if (c || (has && UNDO_RE.test(text))) {
     const w = (c?.[1] || '').toLowerCase();
     const scope = /вс[её](?![\p{L}])|все(?![\p{L}])/iu.test(text) ? 'all' : /^таймер/.test(w) ? 'timer' : /^(?:помидор|помодоро)/.test(w) ? 'pomo' : UNDO_RE.test(text) ? 'last' : 'any';
@@ -180,9 +363,15 @@ export function remindParse(raw, { now = Date.now(), active = [], kids = false }
   }
   // помидор — взрослым: ребёнок «помидор!» скорее отгадывает загадку, чем садится работать
   if (!kids && POMO_RE.test(text)) return { act: 'set', type: 'pomo', at: now + REMIND.pomoMs, dur: REMIND.pomoMs, text: '' };
+  // повторяющееся: «каждый день в 9 напоминай…», «каждые 2 часа напоминай…», «по будням в 10…» — раньше таймера и разового
+  const rv = text.match(REP_VERB_RE);
+  if (rv && !PAST_RE.test(text)) {
+    const r = repParse(text, rv, now, kids);
+    if (r) return r;
+  }
   // таймер
   const tm = text.match(TIMER_RE);
-  if (tm) {
+  if (tm && !(vf && vf.index < tm.index)) { // «напомни … выключить таймер» — напоминание про таймер, а не таймер
     const dm = text.match(new RegExp(`(?:${L}на\\s+)?(${DUR})`, 'iu'));
     if (dm) {
       const dur = durMs(dm[1]);
@@ -204,8 +393,21 @@ export function remindParse(raw, { now = Date.now(), active = [], kids = false }
     const dur = rel.length === 2 ? durMs(rel[1]) : durMs(`${rel[2] || rel[4]} ${rel[1] || rel[3]}`);
     if (!dur) return null;
     rest = cut(rest, [rel.index, rel.index + rel[0].length]);
+    // «через 3 дня в 12» — в 12 того дня, а не ровно через 72 часа
+    const tt = dur % 86400000 === 0 && atTime(rest, now, alarm, true);
+    if (tt) {
+      const d = new Date(now);
+      d.setDate(d.getDate() + dur / 86400000);
+      d.setHours(tt.h, tt.mi, 0, 0);
+      return { act: 'set', type: alarm ? 'alarm' : 'remind', at: d.getTime(), dur: 0, abs: true, text: cleanText(cut(rest, tt.span), alarm) };
+    }
+    if (OTHER_DAY_RE.test(rest) || ONE_DAY_RE.test(rest)) return { act: 'ask', type: 'day', ask: 'day' };
     return { act: 'set', type: alarm ? 'alarm' : 'remind', at: now + dur, dur, text: cleanText(rest, alarm) };
   }
+  if (OTHER_DAY_RE.test(rest)) return { act: 'ask', type: 'day', ask: 'day' };
+  const wk = weekdayAt(rest, now, alarm);
+  if (wk?.ask) return { act: 'ask', type: 'day', ask: 'day' };
+  if (wk) return { act: 'set', type: alarm ? 'alarm' : 'remind', at: wk.at, dur: 0, abs: true, text: cleanText(wk.rest, alarm) };
   const t = atTime(rest, now, alarm);
   if (!t) return null;
   rest = cut(rest, t.span);
@@ -214,6 +416,7 @@ export function remindParse(raw, { now = Date.now(), active = [], kids = false }
 }
 
 // ---------- хранилище ----------
+const newId = (now) => `${now.toString(36)}${Math.random().toString(36).slice(2, 6)}`;
 const valid = (x) => x && typeof x.at === 'number' && Number.isFinite(x.at) && typeof x.id === 'string' && ['remind', 'alarm', 'timer', 'pomo', 'break'].includes(x.type);
 export class Reminders {
   constructor(store = globalThis.localStorage) {
@@ -224,10 +427,26 @@ export class Reminders {
   load() {
     try {
       const a = JSON.parse(this.store?.getItem(REMIND.key) || '[]');
-      this.items = Array.isArray(a) ? a.filter(valid).slice(0, 50) : [];
+      this.items = Array.isArray(a) ? a.filter(valid).slice(0, 50).map((x) => (typeof x.text === 'string' ? x : { ...x, text: '' })) : [];
+      for (const x of this.items) if (x.rep && !validRep(x.rep)) delete x.rep; // битое правило — пусть сработает один раз
     } catch {
       this.items = [];
     }
+    this.roll();
+  }
+  // «каждые 2 часа» проспали (комп спал, телефон в фоне, бадди был закрыт) — без «опоздал»: молча на следующий раз.
+  // Новый id: «пропущенное при запуске» и «сказано в уведомлении» (told) к следующему разу не относятся
+  roll(now = Date.now()) {
+    let changed = false;
+    this.items = this.items.map((x) => {
+      if (!x.rep?.every || now - x.at <= REMIND.lateMs) return x;
+      const at = repNext(x.rep, now);
+      if (!at) return x;
+      changed = true;
+      const { told, ...y } = x;
+      return { ...y, id: newId(now), at };
+    });
+    if (changed) this.save();
   }
   save() {
     try {
@@ -247,10 +466,18 @@ export class Reminders {
     const dup = this.items.find((x) => x.type === p.type && Math.abs(x.at - p.at) < 60000 && (x.text || '') === (p.text || ''));
     if (dup) return { err: 'dup', item: dup };
     if (p.type === 'pomo') this.items = this.items.filter((x) => x.type !== 'pomo' && x.type !== 'break'); // новый помидор заменяет старый
+    if (p.rep) {
+      if (!p.at) return { err: 'when' };
+      if (p.rep.every && p.rep.every < REMIND.repMinMs) return { err: 'often' };
+      if (p.rep.every && p.rep.every > REMIND.repMaxMs) return { err: 'rare' };
+      if (this.items.filter((x) => x.rep).length >= REMIND.repMax) return { err: 'replimit' };
+      // «каждый день в 23» ребёнку — нет; «каждые 2 часа» ночь и так пропускают
+      if (kids && !p.rep.every && night(p.rep.h)) return { err: 'night' };
+    }
     if (this.items.length >= REMIND.max) return { err: 'limit' };
     // ребёнку ночью — только короткие: «таймер на 2 минуты зубы почистить» можно, «разбуди в 3 ночи» — нет
     if (kids && ms > REMIND.kidNightOkMs && night(new Date(p.at).getHours())) return { err: 'night' };
-    const item = { id: `${now.toString(36)}${Math.random().toString(36).slice(2, 6)}`, type: p.type, at: p.at, set: now, dur: p.dur || 0, abs: Boolean(p.abs), text: p.text || '' };
+    const item = { id: newId(now), type: p.type, at: p.at, set: now, dur: p.dur || 0, abs: Boolean(p.abs), text: p.text || '', ...(p.rep ? { rep: p.rep } : {}) };
     this.items.push(item);
     this.save();
     return { item };
@@ -262,7 +489,23 @@ export class Reminders {
     this.save();
     return gone;
   }
+  // сработали: разовые — прочь, повторяющиеся — на следующий раз (новым объектом: вызывающий ещё читает старые at/told)
+  done(items, now = Date.now()) {
+    const ids = new Set(items.map((x) => x.id));
+    const next = [];
+    for (const x of items) {
+      if (!x.rep || !this.items.some((y) => y.id === x.id)) continue;
+      const at = repNext(x.rep, Math.max(now, x.at));
+      if (!at) continue;
+      const { told, ...y } = x;
+      next.push({ ...y, id: newId(now), at });
+    }
+    this.items = this.items.filter((x) => !ids.has(x.id)).concat(next);
+    this.save();
+    return next;
+  }
   due(now = Date.now()) {
+    this.roll(now);
     return this.list().filter((x) => x.at <= now);
   }
   // что отменить: { gone: [...] } | { ask: [...] } (несколько и непонятно какое)
@@ -280,10 +523,10 @@ export class Reminders {
       if (hit.length) c = hit;
       else if (stems.length) return { gone: [], miss: true };
     }
-    if (!c.length) return { gone: [] };
+    if (!c.length) return all.length ? { gone: [], miss: true } : { gone: [] }; // «отмени таймер», а стоят только напоминания
     if (p.scope === 'all' || c.length === 1 || p.q) return { gone: c };
     const last = [...c].sort((a, b) => b.set - a.set)[0];
-    if (p.scope === 'last' || now - last.set < 10 * 60000) return { gone: [last] }; // «ой, отмени» сразу после — последнее
+    if (now - last.set < 10 * 60000) return { gone: [last] }; // «ой, отмени» сразу после — последнее; через час голое «отмени» — спросим
     return { ask: c };
   }
 }
@@ -299,10 +542,25 @@ const clockOf = (t) => {
   return `${d.getHours()}:${String(d.getMinutes()).padStart(2, '0')}`;
 };
 const WEEK_ACC = ['в воскресенье', 'в понедельник', 'во вторник', 'в среду', 'в четверг', 'в пятницу', 'в субботу'];
+const WEEK_DAT = ['воскресеньям', 'понедельникам', 'вторникам', 'средам', 'четвергам', 'пятницам', 'субботам'];
+// «каждый день в 9:00», «по будням в 10:00», «по вторникам и четвергам в 18:00», «каждые 2 часа», «каждый час с 10 до 18»
+export function repText(r) {
+  const ds = r.days ? [...r.days].sort((a, b) => ((a + 6) % 7) - ((b + 6) % 7)) : null; // с понедельника
+  const k = ds?.join();
+  const days = !ds ? '' : k === '1,2,3,4,5' ? 'по будням' : k === '6,0' ? 'по выходным' : `по ${ds.map((d) => WEEK_DAT[d]).join(', ').replace(/, ([^,]+)$/, ' и $1')}`;
+  if (r.every) {
+    const e = r.every === 3600000 ? 'каждый час' : r.every === 1800000 ? 'каждые полчаса' : r.every === 5400000 ? 'каждые полтора часа' : `каждые ${durText(r.every)}`;
+    const win = r.win && (r.win[0] !== 8 || r.win[1] !== 23) && (r.win[0] !== 7 || r.win[1] !== 22) ? ` с ${r.win[0]} до ${r.win[1]}` : '';
+    return `${days ? `${days} ` : ''}${e}${win}`;
+  }
+  return `${days || 'каждый день'} в ${r.h}:${String(r.m).padStart(2, '0')}`;
+}
 // «20 минут», «час», «1 час 30 минут», «30 секунд»
-export function durText(ms) {
+export function durText(ms, exact = false) {
   const s = Math.round(ms / 1000);
   if (s < 60) return `${s} ${plural(s, 'секунду', 'секунды', 'секунд')}`;
+  // таймер на 90 секунд — «1 минуту 30 секунд», а не «2 минуты»
+  if (exact && s < 3600 && s % 60) return `${Math.floor(s / 60)} ${plural(Math.floor(s / 60), 'минуту', 'минуты', 'минут')} ${s % 60} ${plural(s % 60, 'секунду', 'секунды', 'секунд')}`;
   const m = Math.round(s / 60);
   const d = Math.floor(m / 1440);
   const h = Math.floor((m % 1440) / 60);
@@ -327,14 +585,22 @@ export const whenText = (x, now = Date.now()) => (x.abs || x.type === 'break' ? 
 // «: выпить воды» / « про созвон» / ''
 const tail = (t) => (!t ? '' : /^(?:про|о|об|насчёт|насчет)\s/iu.test(t) ? ` ${t}` : `: ${t}`);
 const what = (x) =>
-  x.type === 'timer' ? `таймер на ${durText(x.dur)}` : x.type === 'pomo' ? 'помидор' : x.type === 'break' ? 'конец перерыва' : x.text || (x.type === 'alarm' ? 'будильник' : 'напоминание без текста');
+  x.type === 'timer' ? `таймер на ${durText(x.dur, true)}` : x.type === 'pomo' ? 'помидор' : x.type === 'break' ? 'конец перерыва' : x.text || (x.type === 'alarm' ? 'будильник' : 'напоминание без текста');
 const rnd = (a) => a[Math.floor(Math.random() * a.length)];
 
 // подтверждение — сразу и сами, без модели
 export function confirmLine(x, now = Date.now(), { kids = false, phoneTip = false } = {}) {
   const tip = phoneTip ? ' Только не сворачивай меня: в фоне телефон меня усыпляет — тогда напомню, как вернёшься.' : '';
+  if (x.rep) {
+    const ok = kids ? 'Хорошо!' : rnd(['Ок,', 'Договорились,', 'Принято,']);
+    const cap = (s) => (ok.endsWith('!') ? s[0].toUpperCase() + s.slice(1) : s);
+    const verb = x.type === 'alarm' ? 'буду будить' : 'буду напоминать';
+    const first = x.rep.every || dayStartOf(x.at) !== dayStartOf(now) ? ` Первый раз — ${atText(x.at, now)}.` : '';
+    const quiet = x.rep.every && x.rep.win && (x.rep.win[0] > 0 || x.rep.win[1] < 24) && !/ с \d/.test(repText(x.rep)) ? ' Ночью молчу.' : '';
+    return [`${ok} ${cap(`${verb} ${repText(x.rep)}${tail(x.text)}.`)}${first}${quiet}${tip}`, kids ? 'happy' : 'wink'];
+  }
   if (x.type === 'pomo') return [`Помидор пошёл: двадцать пять минут работаем, я тихо сижу. Потом — пять минут перерыв.${tip}`, 'wink'];
-  if (x.type === 'timer') return [`Таймер на ${durText(x.dur)} пошёл! Динькну ${atText(x.at, now)}.${tip}`, 'happy'];
+  if (x.type === 'timer') return [`Таймер на ${durText(x.dur, true)} пошёл! Динькну ${atText(x.at, now)}.${tip}`, 'happy'];
   const ok = kids ? 'Хорошо!' : rnd(['Ок,', 'Договорились,', 'Принято,']);
   const cap = (s) => (ok.endsWith('!') ? s[0].toUpperCase() + s.slice(1) : s);
   if (x.type === 'alarm' && !x.text) return [`${ok} ${cap(`${whenText(x, now)} разбужу — позвоню, как будильник.`)}${tip}`, 'happy'];
@@ -346,15 +612,21 @@ export function errLine(err, { kids = false } = {}) {
   if (err === 'soon') return ['Это ж прямо сейчас! Меньше десяти секунд не ставлю.', 'laugh'];
   if (err === 'night') return ['Ночью все спят — и я тоже. Давай днём: скажи, например, «напомни завтра в 8 утра почистить зубы».', 'sleepy'];
   if (err === 'ask') return [kids ? 'На сколько ставить? Скажи, например: «таймер на 2 минуты».' : 'На сколько ставить? Скажи, например: «таймер на 10 минут».', 'thinking'];
+  if (err === 'when') return [`Во сколько напоминать? Скажи, например: «${kids ? 'каждый день в 8 утра напоминай чистить зубы' : 'каждый день в 9 утра напоминай пить таблетки'}».`, 'thinking'];
+  if (err === 'day') return [kids ? 'Так далеко я считать не умею. Скажи «напомни завтра в 8 утра …» или «напомни в субботу в 10 …».' : 'Даты и «через неделю» пока не понимаю. Скажи «напомни в пятницу в 15:00 …», «завтра в 9 …» или «через 3 дня в 12 …».', 'thinking'];
+  if (err === 'two') return ['Давай по одному: сначала «каждый день в 9 утра напоминай …», потом так же на второе время.', 'thinking'];
+  if (err === 'often') return ['Чаще раза в 15 минут не буду — замучаю. Скажи, например: «каждые 30 минут напоминай размяться».', 'laugh'];
+  if (err === 'rare') return ['Так редко повторять не умею. Скажи «каждый день в 9 напоминай …» или «по понедельникам в 10 напоминай …».', 'thinking'];
+  if (err === 'replimit') return [`Повторяющихся у меня уже ${REMIND.repMax} — больше не удержу. Отмени какое-нибудь: «отмени напоминание про …».`, 'embarrassed'];
   return ['Хм, не понял, когда напомнить.', 'thinking'];
 }
 export function dupLine(x, now = Date.now()) {
-  return [`Уже стоит: ${what(x)} — ${x.type === 'timer' ? atText(x.at, now) : whenText(x, now)}.`, 'wink'];
+  return [`Уже стоит: ${what(x)} — ${x.rep ? repText(x.rep) : x.type === 'timer' ? atText(x.at, now) : whenText(x, now)}.`, 'wink'];
 }
 function listOf(items, now) {
   return items
     .slice(0, 4)
-    .map((x) => `${atText(x.at, now)} — ${what(x)}${x.at - now > 30000 && x.at - now < 3 * 3600000 ? ` (ещё ${durText(Math.max(60000, x.at - now))})` : ''}`)
+    .map((x) => (x.rep ? `${repText(x.rep)} — ${what(x)}` : `${atText(x.at, now)} — ${what(x)}${x.at - now > 30000 && x.at - now < 3 * 3600000 ? ` (ещё ${durText(Math.max(60000, x.at - now))})` : ''}`))
     .join('; ');
 }
 export function listLine(items, now = Date.now()) {
@@ -366,7 +638,7 @@ export function cancelLine(r, now = Date.now()) {
   if (r.ask) return [`Какое отменить? Стоят: ${listOf(r.ask, now)}. Скажи «отмени все» или «отмени напоминание про …».`, 'thinking'];
   if (r.miss) return ['Такого напоминания не нашёл. Спроси «какие напоминания?» — перечислю.', 'thinking'];
   if (!r.gone.length) return ['Отменять нечего — ничего не стоит.', 'neutral'];
-  if (r.gone.length === 1) return [`Отменил: ${what(r.gone[0])}.`, 'wink'];
+  if (r.gone.length === 1) return [`Отменил: ${what(r.gone[0])}${r.gone[0].rep ? ` (${repText(r.gone[0].rep)}) — больше не напомню` : ''}.`, 'wink'];
   return [`Отменил ${r.gone.length} ${plural(r.gone.length, 'штуку', 'штуки', 'штук')}: ${r.gone.slice(0, 3).map(what).join(', ')}${r.gone.length > 3 ? '…' : ''}.`, 'wink'];
 }
 // в срок. late — на сколько опоздали (мс); why — почему («комп спал», «телефон меня усыпил»)
@@ -377,23 +649,25 @@ export function fireLine(items, now = Date.now(), { kids = false, quiet = false,
   if (missed || away || items.length > 1) {
     const head = missed ? 'Пока меня не было, было' : away ? 'Пока тебя не было, было' : `${late > REMIND.lateMs ? `Опоздал на ${durText(late)}${why ? ` — ${why}` : ''}. ` : ''}Сработало сразу ${items.length}`;
     const body = items.slice(0, 3).map((y) => `${atText(y.at, y.at)} — ${what(y)}`).join('; ');
-    return [`${head}: ${body}${items.length > 3 ? `; и ещё ${items.length - 3}` : ''}.`, 'surprised', 'chime'];
+    return [`${quiet ? 'Тс-с… ' : ''}${head}: ${body}${items.length > 3 ? `; и ещё ${items.length - 3}` : ''}.`, quiet ? 'sleepy' : 'surprised', quiet ? 'softBell' : 'chime'];
   }
   if (late > REMIND.lateMs) {
     const pre = `Опоздал на ${durText(late)}${why ? ` — ${why}` : ''}. `;
     const at = atText(x.at, now);
-    if (x.type === 'timer') return [`${pre}Таймер на ${durText(x.dur)} закончился ${at}.`, 'embarrassed', quiet ? 'softBell' : 'ding'];
+    if (x.type === 'timer') return [`${pre}Таймер на ${durText(x.dur, true)} закончился ${at}.`, 'embarrassed', quiet ? 'softBell' : 'ding'];
     if (x.type === 'pomo') return [`${pre}Помидор закончился ${at}. Перерыв пять минут — с этой минуты.`, 'embarrassed', quiet ? 'softBell' : 'ding'];
     if (x.type === 'break') return [`${pre}Перерыв кончился ${at}. Скажи «помидор» — запущу ещё один.`, 'embarrassed', 'softBell'];
     return [`${pre}${x.type === 'alarm' ? `Будильник был ${at}` : 'Ты просил напомнить'}${x.text ? tail(x.text) : x.type === 'alarm' ? '' : ` ${at}`}.`, 'embarrassed', quiet ? 'softBell' : 'chime'];
   }
   const cap = (s) => s[0].toUpperCase() + s.slice(1);
   if (quiet) return [`Тс-с… тихонько напоминаю${tail(what(x))}.`, 'sleepy', 'softBell'];
-  if (x.type === 'timer') return [`${cap(rnd(['динь! ', 'дзынь! ']))}Таймер на ${durText(x.dur)} — всё!`, 'happy', 'ding'];
+  if (x.type === 'timer') return [`${cap(rnd(['динь! ', 'дзынь! ']))}Таймер на ${durText(x.dur, true)} — всё!`, 'happy', 'ding'];
   if (x.type === 'pomo') return [`${cap('динь! Помидор готов — двадцать пять минут позади. Перерыв пять минут: встань, потянись, попей воды.')}`, 'love', 'ding'];
   if (x.type === 'break') return [`${cap('перерыв всё! Погнали дальше? Скажи «помидор» — запущу ещё один.')}`, 'happy', 'chime'];
   if (x.type === 'alarm') return [`${cap(`дзынь-дзынь! Будильник${x.text ? `: ${x.text}` : ''}!`)}`, 'surprised', 'alarmBell'];
-  if (!x.text) return [`${cap(`динь! Ты просил напомнить — ${x.abs ? `уже ${clockOf(x.at)}` : `прошло ${durText(x.dur)}`}.`)}`, 'surprised', 'chime'];
+  if (!x.text && x.rep) return [`Динь! Ты просил напоминать ${repText(x.rep)}.`, 'surprised', 'chime'];
+  // «прошло час», «прошло минуту» — не по-русски: «через час — время!»
+  if (!x.text) return [`${cap(`динь! Ты просил напомнить ${x.abs ? `— уже ${clockOf(x.at)}.` : `через ${durText(x.dur)} — время!`}`)}`, 'surprised', 'chime'];
   const pro = tail(x.text).startsWith(' ');
   const t = kids ? `эй! Ты просил напомнить${tail(x.text)}!` : rnd([`эй! Ты просил напомнить${tail(x.text)}.`, `напоминаю${tail(x.text)}!`, ...(pro ? [] : [`динь-динь! Пора${tail(x.text)}.`])]);
   return [`${cap(t)}`, 'surprised', 'chime'];
@@ -402,8 +676,8 @@ export function fireLine(items, now = Date.now(), { kids = false, quiet = false,
 export function remindNote(items, now = Date.now()) {
   if (!items.length) return '';
   const pomo = items.find((x) => x.type === 'pomo');
-  const list = items.slice(0, 5).map((x) => `${clockOf(x.at)} — ${what(x)}`).join(', ');
+  const list = items.slice(0, 5).map((x) => `${x.rep ? `${repText(x.rep)} (ближайшее ${atText(x.at, now).replace(/^в /, '')})` : atText(x.at, now).replace(/^в /, '')} — ${what(x)}`).join(', ');
   return `стоят напоминания (их ставит и говорит само приложение): ${list}${pomo ? `; идёт помидор, до перерыва ещё ${durText(Math.max(60000, pomo.at - now))} — он работает: не отвлекай, отвечай коротко` : ''}`;
 }
-export const setNote = (x, now = Date.now()) => `приложение само поставило напоминание ${atText(x.at, now)} (${what(x)}) и уже подтвердило вслух — сработает само, не обещай напомнить ещё раз`;
+export const setNote = (x, now = Date.now()) => `приложение само поставило ${x.rep ? `повторяющееся напоминание ${repText(x.rep)}` : `напоминание ${atText(x.at, now)}`} (${what(x)}) и уже подтвердило вслух — сработает само, не обещай напомнить ещё раз`;
 export const focusOn = (items, now = Date.now()) => items.some((x) => x.type === 'pomo' && x.at > now);

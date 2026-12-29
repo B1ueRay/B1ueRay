@@ -79,9 +79,19 @@ export const EXPLAINER_PROMPT =
   'Сцены и загадку мультик озвучит сам: до вызова — одно слово («Смотри!»), после — только 2–4 слова («Ну что, отгадаешь?»).';
 
 const KINDS = new Set(['sphere', 'box', 'cylinder', 'cone', 'torus', 'ring', 'emoji', 'text', 'arrow']);
-const clampN = (v, lo, hi, d) => (typeof v === 'number' && Number.isFinite(v) ? Math.min(hi, Math.max(lo, v)) : d);
+// модель иногда пишет свою фигуру («Sphere», «cube», «heart», «volcano») — не выкидываем объект (а с ним и всю сцену:
+// «нет годных объектов» → ошибка → второй заход на 5–15 с JSON), а подбираем ближайшее: синоним, эмодзи или шарик с подписью
+const KIND_ALIAS = { ball: 'sphere', circle: 'sphere', planet: 'sphere', dot: 'sphere', point: 'sphere', cube: 'box', square: 'box', rect: 'box', rectangle: 'box', block: 'box', tube: 'cylinder', pipe: 'cylinder', pyramid: 'cone', triangle: 'cone', donut: 'torus', orbit: 'ring', path: 'ring', line: 'arrow', vector: 'arrow', label: 'text', word: 'text', icon: 'emoji', image: 'emoji', picture: 'emoji', sprite: 'emoji' };
+const KIND_EMOJI = { heart: '❤️', sun: '☀️', moon: '🌙', star: '⭐', cloud: '☁️', rain: '🌧️', drop: '💧', water: '💧', wave: '🌊', sea: '🌊', fire: '🔥', flame: '🔥', volcano: '🌋', mountain: '⛰️', tree: '🌳', plant: '🌱', flower: '🌸', seed: '🌰', leaf: '🍃', earth: '🌍', globe: '🌍', airplane: '✈️', rocket: '🚀', car: '🚗', ship: '🚢', boat: '⛵', fish: '🐟', bird: '🐦', bee: '🐝', cat: '🐱', dog: '🐶', house: '🏠', person: '🧍', eye: '👀', lightning: '⚡', magnet: '🧲', battery: '🔋', bulb: '💡', lamp: '💡', ice: '🧊', snow: '❄️', snowflake: '❄️', wind: '💨', smoke: '💨', rock: '🪨', stone: '🪨', bone: '🦴', tooth: '🦷', brain: '🧠', lungs: '🫁', clock: '⏰', bell: '🔔', book: '📖', apple: '🍎', pizza: '🍕', cell: '🦠', microbe: '🦠', atom: '⚛️', dna: '🧬' };
+const num = (v) => (typeof v === 'string' && /^\s*-?\d+(?:\.\d+)?\s*$/.test(v) ? Number(v) : v); // «3», «-1.5» — тоже числа
+const clampN = (v, lo, hi, d) => ((v = num(v)), typeof v === 'number' && Number.isFinite(v) ? Math.min(hi, Math.max(lo, v)) : d);
 const str = (v, n) => (typeof v === 'string' ? v.replace(/[\u0000-\u001f<>]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, n) : '');
-const vec = (v, d) => (Array.isArray(v) && v.length === 3 && v.every((x) => typeof x === 'number' && Number.isFinite(x)) ? v.map((x) => clampN(x, -6, 6, 0)) : d);
+// [x, y] — z = 0; лишние координаты отбрасываем; «1» — число
+const vec = (v, d) => {
+  if (!Array.isArray(v) || v.length < 2) return d;
+  const a = [...v.slice(0, 3).map(num), 0].slice(0, 3);
+  return a.every((x) => typeof x === 'number' && Number.isFinite(x)) ? a.map((x) => clampN(x, -6, 6, 0)) : d;
+};
 // цвет — только безопасные формы: #rgb/#rrggbb или слово
 const color = (v) => (typeof v === 'string' && /^(#[0-9a-f]{3}|#[0-9a-f]{6}|[a-z]{3,20})$/i.test(v.trim()) ? v.trim() : '');
 // один эмодзи-«символ»: до 16 кодовых точек, без букв и цифр
@@ -101,14 +111,19 @@ export function explainerSpec(input, mask = (t) => t) {
   const title = m(str(input.title, 48)) || 'Смотри';
   const objs = [];
   const ids = new Set();
+  const unplaced = [];
   for (const o of Array.isArray(input.objects) ? input.objects.slice(0, 64) : []) {
     if (objs.length >= 16) break;
-    if (!o || typeof o !== 'object' || !KINDS.has(o.kind)) continue;
+    if (!o || typeof o !== 'object') continue;
+    const k0 = typeof o.kind === 'string' ? o.kind.trim().toLowerCase() : '';
+    const k1 = KINDS.has(k0) ? k0 : KIND_ALIAS[k0];
+    const guess = KIND_EMOJI[k0] || KIND_EMOJI[str(o.emoji, 24).toLowerCase()] || KIND_EMOJI[str(o.id, 24).toLowerCase()];
+    const kind = k1 === 'emoji' && !emoji(o.emoji) ? (guess ? 'emoji' : 'sphere') : k1 || (emoji(o.emoji) || guess ? 'emoji' : 'sphere');
     let id = str(o.id, 24) || `o${objs.length}`;
     while (ids.has(id)) id += '_';
     const x = {
       id,
-      kind: o.kind,
+      kind,
       color: color(o.color),
       size: clampN(o.size, 0.2, 4, 1),
       pos: vec(o.pos, [0, 0, 0]),
@@ -119,12 +134,12 @@ export function explainerSpec(input, mask = (t) => t) {
       glow: o.glow === true,
       grow: o.grow === true,
     };
-    if (o.kind === 'arrow') x.to = vec(o.to, [x.pos[0] + 1, x.pos[1], x.pos[2]]);
-    if (o.kind === 'emoji') {
-      x.emoji = emoji(o.emoji);
+    if (kind === 'arrow') x.to = vec(o.to, [x.pos[0] + 1, x.pos[1], x.pos[2]]);
+    if (kind === 'emoji') {
+      x.emoji = emoji(o.emoji) || guess || '';
       if (!x.emoji) continue;
     }
-    if (o.kind === 'text') {
+    if (kind === 'text') {
       x.text = m(str(o.text, 40));
       if (!x.text) continue;
     }
@@ -134,9 +149,15 @@ export function explainerSpec(input, mask = (t) => t) {
       x.orbit = { around: str(o.orbit.around, 24), radius: clampN(o.orbit.radius, 0.3, 6, 2), speed: clampN(o.orbit.speed, -1, 1, 0.15) };
     }
     ids.add(id); // только годные: ссылки orbit/focus/show на отсеянный объект иначе роняют окошко
+    if (!vec(o.pos, null) && kind !== 'arrow' && kind !== 'ring' && !x.orbit) unplaced.push(x); // кольцо-орбита — вокруг центра, ему и место в центре
     objs.push(x);
   }
   if (!objs.length) throw new Error('в сцене нет ни одного годного объекта (kind: sphere/box/…/emoji/text/arrow)');
+  // без pos все стояли бы в одной точке кашей — раскладываем рядком (центр — первый)
+  if (unplaced.length > 1) {
+    const step = Math.min(2.4, 10 / unplaced.length);
+    unplaced.forEach((x, i) => (x.pos = [(i - (unplaced.length - 1) / 2) * step, 0, 0]));
+  }
   for (const o of objs) if (o.orbit && (!ids.has(o.orbit.around) || o.orbit.around === o.id)) delete o.orbit;
   // цепочка орбит не должна замыкаться (Земля вокруг Луны, Луна вокруг Земли — улетят в бесконечность)
   const byId = new Map(objs.map((o) => [o.id, o]));
@@ -151,8 +172,10 @@ export function explainerSpec(input, mask = (t) => t) {
     }
   }
   const steps = [];
-  for (const s of Array.isArray(input.steps) ? input.steps.slice(0, 6) : []) {
-    const text = m(str(s?.text, 160));
+  for (const s0 of Array.isArray(input.steps) ? input.steps.slice(0, 6) : []) {
+    // подпись не в text («caption», «title») или шаг строкой — тоже подпись
+    const s = typeof s0 === 'string' ? { text: s0 } : s0 && typeof s0 === 'object' ? s0 : {};
+    const text = m(str(s.text ?? s.caption ?? s.title ?? s.label ?? s.say, 160));
     if (!text) continue;
     const show = Array.isArray(s.show) ? s.show.map((v) => str(v, 24)).filter((v) => ids.has(v)) : null;
     const focus = ids.has(str(s.focus, 24)) ? str(s.focus, 24) : '';

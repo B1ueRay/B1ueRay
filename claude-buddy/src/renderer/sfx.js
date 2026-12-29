@@ -13,6 +13,8 @@ export class Sfx {
 
   setMuted(m) {
     this.muted = Boolean(m);
+    this.forced = false; // переключили сами — будильник глушилку не вернёт
+    clearTimeout(this.forceT);
     // глушим и то, что уже звучит (например, вжух джетпака)
     if (this.ctx && this.master) this.master.gain.setTargetAtTime(this.muted ? 0 : this.volume, this.ctx.currentTime, 0.02);
   }
@@ -104,6 +106,20 @@ export class Sfx {
   ding() {
     this.bell(1318.5, 0, 0.8, 0.3);
     this.bell(1760, 0.17, 1, 0.26);
+  }
+
+  // будильник ставили ради звука — звенит и при «Без звука» (на 3,5 с снимаем глушилку, потом возвращаем)
+  force(name) {
+    if (!this.muted) return this[name]?.();
+    this.muted = false;
+    this.forced = true;
+    if (this.ctx && this.master) {
+      this.master.gain.cancelScheduledValues(this.ctx.currentTime);
+      this.master.gain.setValueAtTime(this.volume, this.ctx.currentTime);
+    }
+    this[name]?.();
+    clearTimeout(this.forceT);
+    this.forceT = setTimeout(() => this.forced && this.setMuted(true), 3500);
   }
 
   // ребёнку ночью — один тихий звоночек

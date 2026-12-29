@@ -58,9 +58,9 @@ export function makeQuality(dpr = 1, Q = QUALITY) {
     if (q.ema > slow) {
       q.slow += gap;
       q.fast = 0;
-    } else if (q.ema < fast) {
-      q.fast += gap;
-      q.slow = 0;
+    } else {
+      q.slow = 0; // «медленно 2,5 с подряд» — подряд: редкие рывки между порогами не копятся
+      if (q.ema < fast) q.fast += gap;
     }
     if (q.upAt > -Infinity && now - q.upAt > Q.upOkMs) {
       q.wait = Q.waitMs; // шаг вверх прижился — в следующий раз снова пробуем быстро

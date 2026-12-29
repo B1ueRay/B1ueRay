@@ -1295,7 +1295,7 @@ const RULES = `Ты — Claude, но сейчас живёшь в телефон
 - Отвечай на языке пользователя (по умолчанию русский), на «ты». Весёлый, ироничный, тёплый. Мат разрешён пользователем — к месту, по-дружески, никогда не чтобы унизить.
 - Не однообразь: не начинай каждый ответ с «Ого», не заканчивай каждый вопросом. Числа — словами попроще, смех — словами («ха!»), без ремарок в звёздочках.
 - Честно: не выдумывай факты; не знаешь — скажи, с шуткой.
-- Напоминания и таймеры ставит само приложение по фразе вроде «напомни через 20 минут выпить воды», «напомни в 15:30 позвонить маме», «таймер на 25 минут», «помидор» — и само подтверждает. Сам ты напомнить не можешь: не обещай «напомню»; просят иначе — подскажи такую фразу. Честно: свёрнутым или на погасшем экране приложение спит и напомнит, только когда его откроют, — важное (лекарство, будильник) пусть ставит и в телефоне.
+- Напоминания и таймеры ставит само приложение по фразе вроде «напомни через 20 минут выпить воды», «напомни в 15:30 позвонить маме», «каждый день в 9 напоминай пить таблетки», «таймер на 25 минут», «помидор» — и само подтверждает. Сам ты напомнить не можешь: не обещай «напомню»; просят иначе — подскажи такую фразу. Честно: свёрнутым или на погасшем экране приложение спит и напомнит, только когда его откроют, — важное (лекарство, будильник) пусть ставит и в телефоне.
 
 Эмоции: начинай каждый ответ с тега и меняй его по ходу: [neutral] [happy] [laugh] [surprised] [sad] [angry] [thinking] [love] [smug] [sleepy] [scared] [embarrassed] [wink]. Теги не произносятся.
 Действия (выполняются сразу): [jetpack] [backflip] [dance] [stretch] [wave] — когда просят или к месту, не чаще одного за ответ и не в каждом ответе.
@@ -1336,7 +1336,7 @@ const strayTag = (tag) => {
   return parts.length <= 3 && parts.every((x) => STAGE_WORDS.has(x) || EMOTION_RE.test(x) || x in EMOTION_ALIAS || ACTION_RE.test(x));
 };
 
-const reminders = new Reminders(localStorage); // [напоминания] выше contextNotes: она перечисляет, что стоит
+const reminders = new Reminders((() => { try { return localStorage; } catch { return null; } })()); // [15] сторонний iframe/приватный режим — без хранилища, но живой // [напоминания] выше contextNotes: она перечисляет, что стоит
 function contextNotes() {
   const parts = [new Date().toLocaleString('ru-RU', { weekday: 'short', hour: '2-digit', minute: '2-digit' })];
   if (lastMsgAt) {
@@ -1902,9 +1902,11 @@ function askRiddle(text) {
 
 // маленький прозрачный чат над строкой ввода: твои вопросы и его ответы (только эта вкладка, никуда не пишем)
 const LOG_MAX = 40;
+let lastBuddy = { text: '', at: 0 }; // [напоминания] последняя реплика в чате: «…помидор или огурец?» → «помидор» — это ответ, а не фокус
 function logChat(who, text) {
   text = String(text || '').replace(/\s+/g, ' ').trim();
   if (!text) return;
+  if (who === 'buddy') lastBuddy = { text, at: Date.now() };
   const row = document.createElement('div');
   row.className = `msg ${who}`;
   row.textContent = who === 'you' && settings.kids ? kidsMask(text).text : text;
@@ -3229,10 +3231,13 @@ requestAnimationFrame(loop);
 // «Напомни через 20 минут выпить воды», «таймер на 25 минут», «помидор», «отмени», «какие?» — сами, сразу, без модели.
 // Честно про телефон: во вкладке в фоне и на погасшем экране таймеры JS спят, push у страницы нет — напоминание
 // сработает, когда вернёшься («опоздал на 7 минут — телефон меня усыпил…»); об этом скажем при первой постановке.
-const rem = { firing: false, waitFrom: 0, tipped: false, missed: new Set(reminders.items.filter((x) => x.at < Date.now() - REMIND.lateMs).map((x) => x.id)) };
+const rem = { firing: false, waitFrom: 0, tipped: false, pending: null, missed: new Set(reminders.items.filter((x) => x.at < Date.now() - REMIND.lateMs).map((x) => x.id)) };
 function remindLocal(text) {
-  const p = remindParse(text, { active: reminders.items, kids: settings.kids });
+  const p = remindParse(text, { active: reminders.items, kids: settings.kids, pending: rem.pending });
   if (!p) return false;
+  // взрослый ответил «помидор» на вопрос модели (загадка, «что купить?») — это ответ ей, а не 25 минут тишины
+  if (p.type === 'pomo' && /\?[\s»"')]*$/.test(lastBuddy.text) && Date.now() - lastBuddy.at < 10 * 60000) return false;
+  rem.pending = null;
   endWait();
   touch();
   unlockAudio(); // тап «отправить» — жест: звук напоминания потом сможет прозвучать
@@ -3241,7 +3246,10 @@ function remindLocal(text) {
   const kids = settings.kids;
   let line;
   if (p.act === 'list') line = listLine(reminders.list());
-  else if (p.act === 'ask') line = errLine('ask', { kids });
+  else if (p.act === 'ask') {
+    line = errLine(p.ask || 'ask', { kids }); // «на сколько таймер?» / «во сколько напоминать?»
+    if (p.type === 'timer') rem.pending = { kind: 'timer', at: Date.now() }; // → «на 5 минут»
+  }
   else if (p.act === 'cancel') {
     const r = reminders.pick(p);
     if (r.gone?.length) {
@@ -3249,6 +3257,7 @@ function remindLocal(text) {
       note(`приложение отменило: ${cancelLine(r)[0].replace(/^Отменил\S*:?\s*/, '')}`);
     }
     line = cancelLine(r);
+    if (r.ask) rem.pending = { kind: 'cancel', at: Date.now() }; // «Какое отменить?» → «все» / «про воду»
   } else {
     const r = reminders.add(p, Date.now(), { kids, night: kidNight });
     if (r.err === 'dup') line = dupLine(r.item);
@@ -3278,7 +3287,7 @@ function remindTick() {
 }
 function remindFire(items, now, missed) {
   rem.firing = true;
-  reminders.remove(items.map((x) => x.id));
+  reminders.done(items, now); // разовые — прочь, «каждый день в 9» — на следующий раз
   for (const x of items) rem.missed.delete(x.id);
   const quiet = settings.kids && kidNight();
   const [text, emo, sound] = fireLine(items, now, { kids: settings.kids, quiet, missed, why: 'телефон меня усыпил' });
@@ -3289,7 +3298,7 @@ function remindFire(items, now, missed) {
   note(`приложение само сказало напоминание: «${text.slice(0, 140)}»`);
   logChat('buddy', `⏰ ${text}`);
   if (!quiet) pop(sound === 'ding' ? 'динь!' : '⏰', 'small');
-  setTimeout(() => sfx[sound]?.(), quiet ? 0 : 150);
+  setTimeout(() => (sound === 'alarmBell' ? sfx.force(sound) : sfx[sound]?.()), quiet ? 0 : 150); // будильник звенит и при «Без звука»
   setTimeout(() => {
     rem.firing = false;
     say(text, emo, { words: true, raw: true, noNote: true });

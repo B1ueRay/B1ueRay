@@ -121,6 +121,18 @@ const CSS = `
 .explainer.rec .ex-cap, .explainer.rec .ex-card { visibility: hidden; }
 .explainer.rec canvas { object-fit: contain; pointer-events: none; }
 .explainer.rec .ex-nav button { opacity: 0.35; pointer-events: none; }
+/* низкое окошко (телефон SE, ноутбук 125–150 %): поджимаем шапку, подпись и кнопки — каждый пиксель сцене */
+@media (max-height: 700px) {
+  .explainer .ex-head { padding: 5px 6px 0 12px; }
+  .explainer .ex-title { font-size: 14px; }
+  .explainer .ex-cap { padding: 4px 12px 2px; min-height: 2.6em; font-size: 14px; line-height: 1.3; }
+  .explainer.cartoon .ex-cap { font-size: 15px; }
+  .explainer .ex-nav { padding: 2px 8px 7px; }
+  .explainer button { min-width: 30px; height: 30px; }
+}
+/* облачко легло поверх окошка (мало места над головой) — подпись шага наверх, под заголовок: облачко закроет низ сцены, а не текст */
+.explainer.tight .ex-head { order: -2; }
+.explainer.tight .ex-cap { order: -1; padding-top: 0; }
 `;
 
 function injectCss() {

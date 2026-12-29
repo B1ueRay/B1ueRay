@@ -81,9 +81,11 @@ els.voiceMode.addEventListener('click', async (e) => {
 });
 // маленький прозрачный чат поверх экрана: твои вопросы и его ответы (только эта сессия, на диск не пишем)
 const LOG_MAX = 40;
+let lastBuddy = { text: '', at: 0 }; // [напоминания] последняя реплика в чате: «…помидор или огурец?» → «помидор» — это ответ, а не фокус
 function logChat(who, text) {
   text = String(text || '').replace(/\s+/g, ' ').trim();
   if (!text) return;
+  if (who === 'buddy') lastBuddy = { text, at: Date.now() };
   const row = document.createElement('div');
   row.className = `msg ${who}`;
   row.textContent = who === 'you' && cfg.kidsMode ? kidsMask(text).text : text;
@@ -186,7 +188,7 @@ scene.onImpact = () => sfx.boing();
 scene.onSnap = () => sfx.tink();
 scene.onThrust = (sec) => sfx.whoosh(sec);
 scene.onIdleAct = (name) => {
-  if (name === 'hum') {
+  if (name === 'hum' && !focusOn(reminders.items)) { // помидор — не мурлычет
     noteOnce();
     sfx.blip();
     setTimeout(() => sfx.blip(), 220);
@@ -3169,7 +3171,7 @@ api.onPresence?.(({ idle }) => {
   startWorkday(); // [13] первая активность за день — отсюда «ты за компом с 9:12»
   if (state.sleeping) userBack();
   const free = state.visible && !state.seq && !state.sleeping && !state.chatOpen && !voice.active && !(reply && !reply.done);
-  if (free && now - pres.activeSince > 90 * 60000 && now > pres.nextNag) {
+  if (free && !focusOn(reminders.items) && now - pres.activeSince > 90 * 60000 && now > pres.nextNag) {
     pres.nextNag = now + 60 * 60000;
     note('ты предложил размяться: пользователь полтора часа без перерыва');
     say(...pick(STRETCH_LINES));
@@ -3318,11 +3320,18 @@ function positionBubble() {
   if (explainer.open && h.visible) {
     // мультик — окошко повыше: сцена не теряется под субтитрами
     const big = explainer.cartoon ? 1.25 : 1;
-    const eh = `${Math.round(Math.max(270, Math.min(340 * big, window.innerHeight * 0.36 * big, h.y - 140)))}px`;
+    // нижняя граница 250 (была 270): в окне 680 px (ноутбук 125–150 %) окошко иначе наезжало на макушку; сцене хватает — шапка и кнопки поджаты
+    const eh = `${Math.round(Math.max(250, Math.min(340 * big, window.innerHeight * 0.36 * big, h.y - 140)))}px`;
     if (explainer.root.style.height !== eh) explainer.root.style.height = eh;
   }
   // совсем мало места (голова у самого окошка) — облачко с ответом поверх окошка, а не под ним
-  els.bubble.classList.toggle('over', explainer.open && h.visible && h.y - 140 < 270);
+  const over = explainer.open && h.visible && h.y - 140 < 270;
+  els.bubble.classList.toggle('over', over);
+  // облачко поверх окошка — подпись шага уезжает наверх, облачко закроет низ сцены, а не текст (запас 20 px — чтобы
+  // покачивание головы не дёргало раскладку). Пока идёт мультик, облачка нет — субтитры внизу, как в кино
+  const tight = explainer.root.classList.contains('tight');
+  const want = explainer.open && h.visible && !explainer.cartoon?.playing && h.y - 140 < (tight ? 290 : 270);
+  if (want !== tight) explainer.root.classList.toggle('tight', want);
   // пока идёт мультик, его слова — субтитры в окошке; облачко (там уже «Ну что, отгадаешь?») ждёт конца мультика
   const show = h.visible && !explainer.cartoon?.playing && (state.visible || scene.mode === 'peeking' || scene.mode === 'hanging' || scene.mode === 'descending');
   els.bubble.classList.toggle('hidden', !show);
@@ -3440,10 +3449,13 @@ setTimeout(() => appear({ kuku: true }), 600);
 // (contextNotes). В срок он вылезает, если спрятан, просыпается, звенит и говорит; ответ модели и голос ждут до 30 с.
 // Экран заблокирован — системное уведомление сразу (ляжет в центр уведомлений), голосом — когда вернёшься.
 // Сработали, пока бадди был выключен, — один раз после запуска: «пока меня не было, было: …»
-const rem = { firing: false, waitFrom: 0, missed: new Set(reminders.items.filter((x) => x.at < Date.now() - REMIND.lateMs).map((x) => x.id)) };
+const rem = { firing: false, waitFrom: 0, pending: null, missed: new Set(reminders.items.filter((x) => x.at < Date.now() - REMIND.lateMs).map((x) => x.id)) };
 function remindLocal(text) {
-  const p = remindParse(text, { active: reminders.items, kids: cfg.kidsMode });
+  const p = remindParse(text, { active: reminders.items, kids: cfg.kidsMode, pending: rem.pending });
   if (!p) return false;
+  // взрослый ответил «помидор» на вопрос модели (загадка, «что купить?») — это ответ ей, а не 25 минут тишины
+  if (p.type === 'pomo' && /\?[\s»"')]*$/.test(lastBuddy.text) && Date.now() - lastBuddy.at < 10 * 60000) return false;
+  rem.pending = null;
   endWait();
   touch();
   hushReply(); // спрятан — вылезет; ответ модели, если шёл, — гасим, как у местных ответов про загадки
@@ -3452,7 +3464,10 @@ function remindLocal(text) {
   const kids = cfg.kidsMode;
   let line;
   if (p.act === 'list') line = listLine(reminders.list());
-  else if (p.act === 'ask') line = errLine('ask', { kids });
+  else if (p.act === 'ask') {
+    line = errLine(p.ask || 'ask', { kids }); // «на сколько таймер?» / «во сколько напоминать?»
+    if (p.type === 'timer') rem.pending = { kind: 'timer', at: Date.now() }; // → «на 5 минут»
+  }
   else if (p.act === 'cancel') {
     const r = reminders.pick(p);
     if (r.gone?.length) {
@@ -3460,6 +3475,7 @@ function remindLocal(text) {
       note(`приложение отменило: ${cancelLine(r)[0].replace(/^Отменил\S*:?\s*/, '')}`);
     }
     line = cancelLine(r);
+    if (r.ask) rem.pending = { kind: 'cancel', at: Date.now() }; // «Какое отменить?» → «все» / «про воду»
   } else {
     const r = reminders.add(p, Date.now(), { kids, night: kidNight });
     if (r.err === 'dup') line = dupLine(r.item);
@@ -3512,7 +3528,7 @@ function remindTick() {
 }
 function remindFire(items, now, missed) {
   rem.firing = true;
-  reminders.remove(items.map((x) => x.id));
+  reminders.done(items, now); // разовые — прочь, «каждый день в 9» — на следующий раз
   for (const x of items) rem.missed.delete(x.id);
   const away = !missed && items.some((x) => x.told);
   const quiet = cfg.kidsMode && kidNight(); // ребёнку ночью — тихо, сонно, без трюков
@@ -3527,7 +3543,7 @@ function remindFire(items, now, missed) {
   // ты не у экрана (минуту без мыши и клавиатуры) — ещё и системное уведомление: оно дождётся в центре уведомлений
   if (!away && !missed && performance.now() - state.userSeenAt > 60000) osNotify(text);
   if (!quiet) pop(sound === 'ding' ? 'динь!' : '⏰', 'small');
-  setTimeout(() => sfx[sound]?.(), quiet ? 0 : 150);
+  setTimeout(() => (sound === 'alarmBell' ? sfx.force(sound) : sfx[sound]?.()), quiet ? 0 : 150); // будильник звенит и при «Без звука»
   setTimeout(() => {
     rem.firing = false;
     say(text, emo, { words: true, raw: true, noNote: true });
