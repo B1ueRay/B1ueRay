@@ -4,6 +4,63 @@ import { SkyDome } from "./skyDome";
 import type { MapData, AreaKind } from "../data/mapTypes";
 import type { Weather } from "../data/world";
 import * as T from "./textures";
+import { Headlights } from "./effects";
+import { atmosphereFor, type Atmosphere } from "./fx/atmosphere";
+import { patchGround, groundUniforms } from "./fx/groundMaterial";
+import { PlanarReflection } from "./fx/planarReflection";
+import { LampFx } from "./fx/lampFx";
+import { ShadowFit } from "./fx/shadowFit";
+import { activePreset, fxUniforms, LAYER_GROUND, type PreRenderHook } from "./fx/globals";
+
+/** Размер ячейки пространственного разбиения при слиянии геометрии (м): работает frustum culling, в т.ч. для теней. */
+const CHUNK = 250;
+function chunkKey(x: number, z: number): string {
+  return `${Math.floor(x / CHUNK)},${Math.floor(z / CHUNK)}`;
+}
+
+/** Добавляет промежуточные точки, чтобы сегменты были не длиннее step. */
+function densify(pts: [number, number][], step: number): [number, number][] {
+  const out: [number, number][] = [pts[0]];
+  for (let i = 1; i < pts.length; i++) {
+    const [ax, az] = pts[i - 1];
+    const [bx, bz] = pts[i];
+    const n = Math.max(1, Math.ceil(Math.hypot(bx - ax, bz - az) / step));
+    for (let k = 1; k <= n; k++) out.push([ax + ((bx - ax) * k) / n, az + ((bz - az) * k) / n]);
+  }
+  return out;
+}
+
+/** Делит ломаную на диапазоны индексов длиной ≤ maxLen (с общей точкой на стыке); start — пройденная длина (для UV). */
+function splitRanges(pts: [number, number][], maxLen: number): { from: number; to: number; start: number }[] {
+  const out: { from: number; to: number; start: number }[] = [];
+  let from = 0;
+  let len = 0;
+  let total = 0;
+  for (let i = 1; i < pts.length; i++) {
+    const d = Math.hypot(pts[i][0] - pts[i - 1][0], pts[i][1] - pts[i - 1][1]);
+    len += d;
+    if (len >= maxLen || i === pts.length - 1) {
+      out.push({ from, to: i, start: total });
+      total += len;
+      from = i;
+      len = 0;
+    }
+  }
+  return out;
+}
+
+/** Материал земли с PBR-набором (альбедо+нормали+шероховатость) и патчем мокрой дороги. */
+function groundMat(set: T.SurfaceSet, o: { roughness?: number; color?: THREE.ColorRepresentation; macro?: number; water?: number; offset?: boolean; normal?: number } = {}): THREE.MeshStandardMaterial {
+  const m = new THREE.MeshStandardMaterial({
+    map: set.map, normalMap: set.normalMap, roughnessMap: set.roughnessMap, roughness: o.roughness ?? 1, color: o.color ?? "#ffffff",
+    normalScale: new THREE.Vector2(o.normal ?? 0.9, o.normal ?? 0.9),
+  });
+  if (o.offset) {
+    m.polygonOffset = true;
+    m.polygonOffsetFactor = -1;
+  }
+  return patchGround(m, { macro: o.macro, water: o.water });
+}
 
 export interface Segment { ax: number; az: number; bx: number; bz: number }
 
@@ -37,12 +94,22 @@ export class World {
   private windowMats: THREE.MeshStandardMaterial[] = [];
   private roadMats: THREE.MeshStandardMaterial[] = [];
   private grassMat: THREE.MeshStandardMaterial;
-  private puddles: THREE.Group = new THREE.Group();
+  private groundBaseColor = new Map<THREE.MeshStandardMaterial, THREE.Color>();
+  private lampFx: LampFx | null = null;
+  private reflection: PlanarReflection | null = null;
+  private shadowFit: ShadowFit;
+  private atm: Atmosphere | null = null;
+  private nearLamps: { p: THREE.Vector3; d: number }[] = [];
+  private lampTimer = 0;
+  private time0 = performance.now();
+  /** Фары (по умолчанию — в мире, двигаются через follow; можно прицепить к машине attachHeadlights). */
+  readonly headlights: Headlights;
   private cell = 20;
   private hash = new Map<string, Segment[]>();
   private gripGrid: Uint8Array;
   private gridRes = 2;
   private gridN: number;
+  /** Совместимость: первый прожектор фар. */
   readonly headlight: THREE.SpotLight;
   weather!: Weather;
 
@@ -51,33 +118,32 @@ export class World {
     this.gridN = Math.ceil(s / this.gridRes);
     this.gripGrid = new Uint8Array(this.gridN * this.gridN); // 0 = грунт
 
+    const preset = activePreset();
     this.hemi = new THREE.HemisphereLight("#cfe3ff", "#4a4036", 0.6);
     this.scene.add(this.hemi);
     this.sun = new THREE.DirectionalLight("#fff3e0", 3);
     this.sun.castShadow = true;
-    this.sun.shadow.mapSize.set(shadowMapSize, shadowMapSize);
-    const sc = this.sun.shadow.camera;
-    sc.left = sc.bottom = -70;
-    sc.right = sc.top = 70;
-    sc.near = 1;
-    sc.far = 400;
-    this.sun.shadow.bias = -0.0004;
-    this.sun.shadow.normalBias = 0.03;
+    this.shadowFit = new ShadowFit(this.sun);
+    this.shadowFit.configure(preset.shadowDistance, Math.min(shadowMapSize, preset.shadowMap), preset.shadowRadius);
     this.scene.add(this.sun, this.sun.target);
 
     this.sky = new SkyDome();
     this.scene.add(this.sky.mesh);
 
-    this.headlight = new THREE.SpotLight("#fff2d6", 0, 90, 0.55, 0.45, 1.4);
-    this.scene.add(this.headlight, this.headlight.target);
+    this.headlights = new Headlights(preset.lampLights <= 2 ? 1 : 2);
+    this.headlight = this.headlights.lights[0];
+    this.scene.add(this.headlights.group);
 
     // земля
-    const groundTex = T.dirtTexture();
-    groundTex.repeat.set(s / 8, s / 8);
-    this.grassMat = new THREE.MeshStandardMaterial({ map: groundTex, roughness: 1 });
+    const dirt = T.dirtSet();
+    for (const t of [dirt.map, dirt.normalMap, dirt.roughnessMap]) t.repeat.set(s / 8, s / 8);
+    this.grassMat = groundMat(dirt, { macro: 0.5, water: 0.6 });
+    this.groundBaseColor.set(this.grassMat, new THREE.Color("#ffffff"));
     const ground = new THREE.Mesh(new THREE.PlaneGeometry(s * 2.5, s * 2.5), this.grassMat);
     ground.rotation.x = -Math.PI / 2;
+    ground.position.y = -0.05; // запас по глубине под площадками и дорогами
     ground.receiveShadow = true;
+    ground.layers.set(LAYER_GROUND);
     this.scene.add(ground);
 
     this.buildAreas();
@@ -86,16 +152,19 @@ export class World {
     this.buildBarriers();
     this.buildMarkers();
     this.buildSkyline();
-    this.scene.add(this.puddles);
 
-    // фонари: делаем пул из 8 реальных источников, двигаем к ближайшим к машине
+    // фонари: световые пятна/ореолы на ВСЕ фонари (3 draw call), плюс пул настоящих PointLight у машины
     this.lampHeadMat = new THREE.MeshStandardMaterial({ color: "#fff", emissive: "#ffd9a0", emissiveIntensity: 0 });
     this.buildLamps();
-    for (let i = 0; i < 8; i++) {
-      const l = new THREE.PointLight("#ffcf8a", 0, 45, 1.6);
+    this.lampFx = new LampFx(this.lampPositions);
+    this.scene.add(this.lampFx.group);
+    for (let i = 0; i < preset.lampLights; i++) {
+      const l = new THREE.PointLight("#ffcf8a", 0, 38, 1.5);
       this.lampLights.push(l);
       this.scene.add(l);
     }
+    if (preset.reflection > 0) this.reflection = new PlanarReflection();
+    this.scene.userData.preRender = this.preRender;
     // граница карты
     const h = s / 2;
     for (const seg of [[-h, -h, h, -h], [h, -h, h, h], [h, h, -h, h], [-h, h, -h, -h]] as const) this.addSeg({ ax: seg[0], az: seg[1], bx: seg[2], bz: seg[3] });
@@ -213,20 +282,26 @@ export class World {
 
   private buildAreas(): void {
     const mats: Record<AreaKind, THREE.MeshStandardMaterial> = {
-      parking: new THREE.MeshStandardMaterial({ map: T.parkingTexture(), roughness: 0.85 }),
-      industrial: new THREE.MeshStandardMaterial({ map: T.concreteTexture(), roughness: 0.9 }),
-      garages: new THREE.MeshStandardMaterial({ map: T.asphaltTexture(), roughness: 0.92, color: "#a9a59c" }),
-      plaza: new THREE.MeshStandardMaterial({ map: T.concreteTexture(), roughness: 0.8 }),
-      grass: new THREE.MeshStandardMaterial({ map: T.grassTexture(), roughness: 1 }),
-      water: new THREE.MeshStandardMaterial({ color: "#1d3346", roughness: 0.05, metalness: 0.6 }),
+      parking: groundMat(T.parkingSet(), { macro: 0.35, normal: 0.7 }),
+      industrial: groundMat(T.concreteSet(), { macro: 0.45 }),
+      garages: groundMat(T.asphaltSet(), { color: "#bdb9b0", macro: 0.4, normal: 0.7 }),
+      plaza: groundMat(T.concreteSet(), { roughness: 0.92, macro: 0.3 }),
+      grass: groundMat(T.grassSet(), { macro: 0.55, water: 0.3, normal: 0.6 }),
+      water: patchGround(new THREE.MeshStandardMaterial({ color: "#1a2a36", roughness: 0.04, metalness: 0 }), { macro: 0, water: 0 }),
     };
     this.roadMats.push(mats.parking, mats.industrial, mats.garages, mats.plaza);
-    const groups: Partial<Record<AreaKind, THREE.BufferGeometry[]>> = {};
+    for (const m of [mats.parking, mats.industrial, mats.garages, mats.plaza, mats.grass]) this.groundBaseColor.set(m, m.color.clone());
+    const groups: Partial<Record<AreaKind, Map<string, THREE.BufferGeometry[]>>> = {};
     const order: AreaKind[] = ["grass", "industrial", "garages", "plaza", "parking", "water"];
     for (const kind of order) {
       for (const a of this.map.areas.filter((x) => x.kind === kind)) {
         const y = kind === "water" ? -0.4 : 0.004 + order.indexOf(kind) * 0.002;
-        (groups[kind] ??= []).push(this.polyGeo(a.pts, y, kind === "parking" ? 24 : 12));
+        const cx = a.pts.reduce((q, p) => q + p[0], 0) / a.pts.length;
+        const cz = a.pts.reduce((q, p) => q + p[1], 0) / a.pts.length;
+        const byCell = (groups[kind] ??= new Map());
+        const key = chunkKey(cx, cz);
+        if (!byCell.has(key)) byCell.set(key, []);
+        byCell.get(key)!.push(this.polyGeo(a.pts, y, kind === "parking" ? 24 : 12));
         const id = kind === "grass" ? 3 : kind === "industrial" || kind === "plaza" ? 2 : kind === "water" ? 0 : 1;
         this.rasterize(a.pts, id);
         if (kind === "water") for (let i = 0; i < a.pts.length; i++) {
@@ -236,62 +311,69 @@ export class World {
         }
       }
     }
-    for (const [k, gs] of Object.entries(groups)) {
-      if (!gs?.length) continue;
-      const m = new THREE.Mesh(mergeGeometries(gs), mats[k as AreaKind]);
-      m.receiveShadow = true;
-      this.scene.add(m);
+    for (const [k, cells] of Object.entries(groups)) {
+      for (const gs of cells?.values() ?? []) {
+        const m = new THREE.Mesh(mergeGeometries(gs), mats[k as AreaKind]);
+        m.receiveShadow = true;
+        m.layers.set(LAYER_GROUND);
+        this.scene.add(m);
+      }
     }
   }
 
   private buildRoads(): void {
-    const mat = new THREE.MeshStandardMaterial({ map: T.roadTexture(), roughness: 0.82, polygonOffset: true, polygonOffsetFactor: -1 });
-    const serviceMat = new THREE.MeshStandardMaterial({ map: T.asphaltTexture(), roughness: 0.88, polygonOffset: true, polygonOffsetFactor: -1 });
-    const trackMat = new THREE.MeshStandardMaterial({ map: T.dirtTexture(), roughness: 1, polygonOffset: true, polygonOffsetFactor: -1 });
+    const mat = groundMat(T.roadSet(), { offset: true, macro: 0.3, normal: 0.7 });
+    const serviceMat = groundMat(T.asphaltSet(), { offset: true, macro: 0.4, normal: 0.7 });
+    const trackMat = groundMat(T.dirtSet(), { offset: true, macro: 0.5, water: 0.7 });
     this.roadMats.push(mat, serviceMat);
-    const buckets = new Map<THREE.Material, THREE.BufferGeometry[]>();
-    for (const r of this.map.roads) {
-      const m = r.kind === "track" ? trackMat : r.kind === "service" || r.kind === "residential" ? serviceMat : mat;
-      const pos: number[] = [];
-      const uv: number[] = [];
-      const idx: number[] = [];
-      let acc = 0;
-      for (let i = 0; i < r.pts.length; i++) {
-        const [x, z] = r.pts[i];
-        const prev = r.pts[Math.max(0, i - 1)];
-        const next = r.pts[Math.min(r.pts.length - 1, i + 1)];
-        let dx = next[0] - prev[0];
-        let dz = next[1] - prev[1];
-        const l = Math.hypot(dx, dz) || 1;
-        dx /= l;
-        dz /= l;
-        if (i > 0) acc += Math.hypot(x - r.pts[i - 1][0], z - r.pts[i - 1][1]);
-        const nx = -dz * (r.width / 2);
-        const nz = dx * (r.width / 2);
-        pos.push(x + nx, 0.02, z + nz, x - nx, 0.02, z - nz);
-        const v = acc / (r.width * 1.6);
-        uv.push(0, v, 1, v);
-        if (i > 0) {
-          const b = (i - 1) * 2;
-          idx.push(b, b + 1, b + 2, b + 1, b + 3, b + 2);
+    for (const m of [mat, serviceMat, trackMat]) this.groundBaseColor.set(m, m.color.clone());
+    const buckets = new Map<string, { m: THREE.Material; gs: THREE.BufferGeometry[] }>();
+    for (const road of this.map.roads) {
+      const m = road.kind === "track" ? trackMat : road.kind === "service" || road.kind === "residential" ? serviceMat : mat;
+      if (road.kind !== "track") this.rasterRoad(road.pts, road.width);
+      // режем длинные дороги на куски ≤120 м (с общими вершинами) — для frustum culling
+      const full = densify(road.pts, 40);
+      for (const piece of splitRanges(full, 120)) {
+        const pos: number[] = [];
+        const uv: number[] = [];
+        const idx: number[] = [];
+        let acc = piece.start;
+        for (let i = piece.from; i <= piece.to; i++) {
+          const [x, z] = full[i];
+          const prev = full[Math.max(0, i - 1)];
+          const next = full[Math.min(full.length - 1, i + 1)];
+          let dx = next[0] - prev[0];
+          let dz = next[1] - prev[1];
+          const l = Math.hypot(dx, dz) || 1;
+          dx /= l;
+          dz /= l;
+          if (i > piece.from) acc += Math.hypot(x - full[i - 1][0], z - full[i - 1][1]);
+          const nx = -dz * (road.width / 2);
+          const nz = dx * (road.width / 2);
+          pos.push(x + nx, 0.02, z + nz, x - nx, 0.02, z - nz);
+          const v = acc / (road.width * 1.6);
+          uv.push(0, v, 1, v);
+          if (i > piece.from) {
+            const k = (i - piece.from - 1) * 2;
+            idx.push(k, k + 1, k + 2, k + 1, k + 3, k + 2);
+          }
         }
+        const g = new THREE.BufferGeometry();
+        g.setAttribute("position", new THREE.Float32BufferAttribute(pos, 3));
+        g.setAttribute("uv", new THREE.Float32BufferAttribute(uv, 2));
+        g.setAttribute("normal", new THREE.Float32BufferAttribute(new Float32Array(pos.length).map((_, j) => (j % 3 === 1 ? 1 : 0)), 3));
+        g.setIndex(idx);
+        const mid = full[(piece.from + piece.to) >> 1];
+        const key = `${m.uuid}|${chunkKey(mid[0], mid[1])}`;
+        let bk = buckets.get(key);
+        if (!bk) buckets.set(key, (bk = { m, gs: [] }));
+        bk.gs.push(g);
       }
-      const g = new THREE.BufferGeometry();
-      g.setAttribute("position", new THREE.Float32BufferAttribute(pos, 3));
-      g.setAttribute("uv", new THREE.Float32BufferAttribute(uv, 2));
-      g.setIndex(idx);
-      g.computeVertexNormals();
-      // нормали могут смотреть вниз — выравниваем
-      const n = g.attributes.normal;
-      for (let i = 0; i < n.count; i++) n.setXYZ(i, 0, 1, 0);
-      let arr = buckets.get(m);
-      if (!arr) buckets.set(m, (arr = []));
-      arr.push(g);
-      if (r.kind !== "track") this.rasterRoad(r.pts, r.width);
     }
-    for (const [m, gs] of buckets) {
+    for (const { m, gs } of buckets.values()) {
       const mesh = new THREE.Mesh(mergeGeometries(gs), m);
       mesh.receiveShadow = true;
+      mesh.layers.set(LAYER_GROUND);
       this.scene.add(mesh);
     }
   }
@@ -308,8 +390,9 @@ export class World {
       const uv = g.attributes.uv as THREE.BufferAttribute;
       for (let i = 0; i < pos.count; i++) uv.setXY(i, (pos.getX(i) + pos.getZ(i)) / 12, pos.getY(i) / 12);
       const k = b.kind ?? "industrial";
-      let arr = byKind.get(k);
-      if (!arr) byKind.set(k, (arr = []));
+      const ck = `${k}|${chunkKey(b.pts[0][0], b.pts[0][1])}`;
+      let arr = byKind.get(ck);
+      if (!arr) byKind.set(ck, (arr = []));
       arr.push(g);
       for (let i = 0; i < b.pts.length; i++) {
         const p = b.pts[i];
@@ -317,10 +400,16 @@ export class World {
         this.addSeg({ ax: p[0], az: p[1], bx: q[0], bz: q[1] });
       }
     }
-    for (const [k, gs] of byKind) {
-      const f = T.facadeTexture(k);
-      const mat = new THREE.MeshStandardMaterial({ map: f.map, emissiveMap: f.emissive, emissive: "#ffffff", emissiveIntensity: 0, roughness: 0.85 });
-      this.windowMats.push(mat);
+    const kindMats = new Map<string, THREE.MeshStandardMaterial>();
+    for (const [ck, gs] of byKind) {
+      const k = ck.split("|")[0];
+      let mat = kindMats.get(k);
+      if (!mat) {
+        const f = T.facadeTexture(k);
+        mat = new THREE.MeshStandardMaterial({ map: f.map, emissiveMap: f.emissive, roughnessMap: f.roughness, emissive: "#ffffff", emissiveIntensity: 0, roughness: 1, envMapIntensity: 1.2 });
+        kindMats.set(k, mat);
+        this.windowMats.push(mat);
+      }
       for (let i = 0; i < gs.length; i += 400) {
         const mesh = new THREE.Mesh(mergeGeometries(gs.slice(i, i + 400)), mat);
         mesh.castShadow = true;
@@ -345,7 +434,7 @@ export class World {
       }
     }
     if (geos.length) {
-      const m = new THREE.Mesh(mergeGeometries(geos), new THREE.MeshStandardMaterial({ map: T.concreteTexture(), roughness: 0.9 }));
+      const m = new THREE.Mesh(mergeGeometries(geos), new THREE.MeshStandardMaterial({ ...(({ map, normalMap }) => ({ map, normalMap }))(T.concreteSet()), roughness: 0.9 }));
       m.castShadow = m.receiveShadow = true;
       this.scene.add(m);
     }
@@ -453,6 +542,7 @@ export class World {
   /** Освобождает GPU-ресурсы при смене карты. */
   dispose(): void {
     const mats = new Set<THREE.Material>();
+    this.headlights.dispose();
     this.scene.traverse((o) => {
       const m = o as THREE.Mesh;
       m.geometry?.dispose();
@@ -466,79 +556,136 @@ export class World {
       for (const v of Object.values(m)) if (v instanceof THREE.Texture) v.dispose();
       m.dispose();
     }
+    this.lampFx?.dispose();
+    this.reflection?.dispose();
+    if (groundUniforms.uRefl.value === this.reflection?.target.texture) {
+      groundUniforms.uRefl.value = null;
+      groundUniforms.uReflOn.value = 0;
+    }
+    delete this.scene.userData.preRender;
     this.scene.clear();
   }
+
+  /**
+   * Прицепить фары к машине (вызывать из сессии после buildCarVisual):
+   * `world.attachHeadlights(car.root, car.headPos)`. Свет повторяет курс/крен кузова без задержки.
+   */
+  attachHeadlights(carRoot: THREE.Object3D, headLocal: THREE.Vector3): Headlights {
+    this.headlights.attachTo(carRoot, headLocal);
+    return this.headlights;
+  }
+
+  /** Отвязать фары от машины перед её удалением (иначе уйдут вместе с ней). */
+  detachHeadlights(): void {
+    if (!this.headlights.isAttached) return;
+    this.headlights.group.removeFromParent();
+    this.scene.add(this.headlights.group);
+    (this.headlights as unknown as { attached: boolean }).attached = false;
+  }
+
+  /** Подготовительный проход перед кадром (вызывает Renderer): планарное отражение мокрой земли. */
+  private preRender: PreRenderHook = (gl, camera, info) => {
+    const t = (performance.now() - this.time0) / 1000;
+    groundUniforms.uTime.value = t;
+    fxUniforms.time.value = t;
+    this.sky.tick(t);
+    const refl = this.reflection;
+    const want = !!refl && info.preset.reflection > 0 && (this.atm?.wetness ?? 0) > 0.05;
+    if (!refl || !want) {
+      groundUniforms.uReflOn.value = 0;
+      return;
+    }
+    refl.setSize(info.w * info.preset.reflection, info.h * info.preset.reflection);
+    // ореолы фонарей и фар меряют размер в пикселях буфера — подменяем на время прохода
+    const vp = fxUniforms.viewport.value;
+    const sw = vp.x;
+    const sh = vp.y;
+    vp.set(refl.target.width, refl.target.height);
+    refl.render(gl, this.scene, camera);
+    vp.set(sw, sh);
+    groundUniforms.uRefl.value = refl.target.texture;
+    groundUniforms.uReflMat.value.copy(refl.textureMatrix);
+    groundUniforms.uReflOn.value = 1;
+  };
 
   // ---------- погода ----------
   applyWeather(w: Weather): void {
     this.weather = w;
-    const elev = w.night ? -8 : w.id === "overcast" || w.id === "rain" ? 25 : 35;
-    const sunDir = new THREE.Vector3().setFromSphericalCoords(1, THREE.MathUtils.degToRad(90 - elev), THREE.MathUtils.degToRad(140));
-    const sky = new THREE.Color(w.sky);
-    const grey = w.rain || w.id === "fog" || w.id === "overcast" || w.snow;
+    const a = atmosphereFor(w);
+    this.atm = a;
+    const preset = activePreset();
     this.sky.set({
-      top: w.night ? "#020308" : grey ? sky.clone().multiplyScalar(0.8) : "#3a73c4",
-      horizon: w.night ? "#0b0e18" : grey ? sky.clone().lerp(new THREE.Color("#ffffff"), 0.25) : "#cde0f2",
-      ground: w.night ? "#020203" : "#4a4f55",
-      sunDir,
-      sunPower: w.night ? 0 : grey ? 0.15 : 3,
-      haze: w.night ? 0 : grey ? 0.05 : 0.35,
+      top: a.skyTop, horizon: a.skyHorizon, ground: a.skyGround, sunDir: a.sunDir, sunColor: a.night ? new THREE.Color("#c8d6ff") : a.sunColor,
+      sunPower: a.sunPower, haze: a.haze, clouds: a.clouds, stars: a.stars, moon: a.night && a.stars > 0 ? 1 : 0,
     });
-    this.scene.background = new THREE.Color(w.sky);
-    this.scene.fog = new THREE.FogExp2(w.night ? new THREE.Color("#05070d") : grey ? sky.clone().lerp(new THREE.Color("#808890"), 0.3) : new THREE.Color("#c4d6e8"), w.fog);
-    this.sun.intensity = w.sun;
-    this.sun.color.set(w.night ? "#8fa8ff" : "#fff1dc");
-    this.sun.position.copy(sunDir).multiplyScalar(200);
-    this.hemi.intensity = w.night ? 0.12 : w.id === "clear" ? 0.7 : 0.9;
-    this.hemi.color.set(w.night ? "#334466" : w.sky);
-    const wet = w.surface === "wet";
+    this.scene.background = a.skyHorizon.clone();
+    this.scene.fog = new THREE.FogExp2(a.fogColor, w.fog);
+    this.scene.environmentIntensity = a.envIntensity;
+    this.scene.userData.exposure = a.exposure;
+    this.sun.intensity = a.sunIntensity;
+    this.sun.color.copy(a.sunColor);
+    this.sun.shadow.intensity = a.shadowIntensity;
+    this.sun.position.copy(a.sunDir).multiplyScalar(200);
+    // пасмурно — тени мягче
+    this.shadowFit.configure(preset.shadowDistance, this.sun.shadow.mapSize.x, preset.shadowRadius * (a.shadowIntensity < 0.6 ? 2 : 1));
+    this.hemi.color.copy(a.hemiSky);
+    this.hemi.groundColor.copy(a.hemiGround);
+    this.hemi.intensity = a.hemiIntensity;
+    // земля: цвет (снег), мокрота, лужи
     const snow = w.surface === "snow";
-    for (const m of this.roadMats) {
-      m.roughness = wet ? 0.18 : snow ? 0.75 : 0.85;
-      m.color.set(snow ? "#e8edf2" : wet ? "#7d8186" : "#ffffff");
-      m.metalness = wet ? 0.15 : 0;
-    }
-    this.grassMat.color.set(snow ? "#f2f6fa" : "#ffffff");
-    for (const m of this.windowMats) m.emissiveIntensity = w.night ? 1.4 : 0;
-    this.lampHeadMat.emissiveIntensity = w.night || w.id === "fog" ? 4 : 0;
-    this.headlight.intensity = w.night ? 260 : w.id === "fog" || w.rain ? 70 : 0;
-    // лужи
-    this.puddles.clear();
-    if (wet) {
-      const mat = new THREE.MeshStandardMaterial({ color: "#20242a", roughness: 0.02, metalness: 0.9, transparent: true, opacity: 0.8, polygonOffset: true, polygonOffsetFactor: -4 });
-      const g = new THREE.CircleGeometry(1, 20);
-      g.rotateX(-Math.PI / 2);
-      for (let i = 0; i < 160; i++) {
-        const r = this.map.roads[Math.floor(Math.random() * this.map.roads.length)];
-        const p = r.pts[Math.floor(Math.random() * r.pts.length)];
-        const m = new THREE.Mesh(g, mat);
-        m.position.set(p[0] + (Math.random() - 0.5) * r.width * 0.7, 0.03, p[1] + (Math.random() - 0.5) * 6);
-        m.scale.set(1 + Math.random() * 3, 1, 1 + Math.random() * 2);
-        this.puddles.add(m);
-      }
-    }
+    for (const [m, base] of this.groundBaseColor) m.color.copy(base).lerp(new THREE.Color("#e8edf2"), snow ? 0.85 : 0);
+    groundUniforms.uWet.value = a.wetness;
+    groundUniforms.uPuddle.value = a.puddles;
+    groundUniforms.uRain.value = w.rain ? 1 : 0;
+    // фонари
+    const lampK = a.lamps;
+    for (const m of this.windowMats) m.emissiveIntensity = a.night ? 1.6 : w.rain || w.id === "fog" ? 0.25 : 0;
+    this.lampHeadMat.emissiveIntensity = lampK > 0.3 ? 6 * lampK : 0;
+    this.lampFx?.set(lampK, w.rain ? 1 : w.id === "fog" ? 1.4 : 0.35, preset.lightShafts);
+    this.headlights.set(a.night ? 1 : w.id === "fog" || w.rain ? 0.35 : 0);
+    // общие униформы частиц/эффектов
+    fxUniforms.sunDir.value.copy(a.sunDir);
+    fxUniforms.sunColor.value.copy(a.sunColor).multiplyScalar(a.sunIntensity * 0.45);
+    fxUniforms.ambient.value.copy(a.hemiSky).multiplyScalar(a.hemiIntensity * 0.55).add(a.skyHorizon.clone().multiplyScalar(a.envIntensity * 0.35));
+    fxUniforms.fogColor.value.copy(a.fogColor);
+    fxUniforms.fogDensity.value = w.fog;
+    fxUniforms.lampColor.value.set("#ffb46b");
+    this.lampTimer = 0;
   }
 
   /** Тени и фонари следуют за машиной. */
   follow(pos: THREE.Vector3, yaw: number, headWorld: THREE.Vector3): void {
     this.sky.follow(pos);
-    const off = this.sun.position.clone().normalize().multiplyScalar(150);
-    this.sun.position.copy(pos).add(off);
-    this.sun.target.position.copy(pos);
-    if (this.weather?.night || this.weather?.id === "fog") {
-      const near = this.lampPositions
-        .map((p) => ({ p, d: p.distanceToSquared(pos) }))
-        .sort((a, b) => a.d - b.d)
-        .slice(0, this.lampLights.length);
+    this.shadowFit.update(pos, yaw, this.atm?.sunDir ?? this.sun.position.clone().normalize());
+    const lampK = this.atm?.lamps ?? 0;
+    if (lampK > 0.01 && this.lampLights.length) {
+      // ближайшие фонари пересчитываем не каждый кадр (сортировка всех фонарей карты)
+      if (this.lampTimer-- <= 0) {
+        this.lampTimer = 6;
+        this.nearLamps = this.lampPositions
+          .map((p) => ({ p, d: p.distanceToSquared(pos) }))
+          .sort((x, y) => x.d - y.d)
+          .slice(0, Math.max(4, this.lampLights.length));
+      }
       this.lampLights.forEach((l, i) => {
-        const n = near[i];
+        const n = this.nearLamps[i];
         if (!n) { l.intensity = 0; return; }
         l.position.set(n.p.x, 7.6, n.p.z);
-        l.intensity = this.weather.night ? 220 : 60;
+        // дальние из пула плавно гаснут, чтобы смена ближайших не «щёлкала»
+        const fade = 1 - THREE.MathUtils.smoothstep(Math.sqrt(n.d), 45, 70);
+        l.intensity = 170 * lampK * fade;
       });
-    } else this.lampLights.forEach((l) => (l.intensity = 0));
-    this.headlight.position.copy(headWorld);
-    this.headlight.target.position.set(pos.x + Math.sin(yaw) * 30, 0, pos.z + Math.cos(yaw) * 30);
+      for (let i = 0; i < 4; i++) {
+        const n = this.nearLamps[i];
+        const v = fxUniforms.lamps.value[i];
+        if (n) v.set(n.p.x, 7.4, n.p.z, 6 * lampK);
+        else v.set(0, -1000, 0, 0);
+      }
+    } else {
+      this.lampLights.forEach((l) => (l.intensity = 0));
+      for (const v of fxUniforms.lamps.value) v.w = 0;
+    }
+    this.headlights.place(headWorld, yaw);
   }
 
   nearestSpot(x: number, z: number, r = 14): MapData["spots"][number] | null {
