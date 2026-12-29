@@ -38,16 +38,152 @@ export interface VehicleParams {
   spoolRpm: number;
   popcorn: boolean;
   pops: number; // склонность к хлопкам 0..1
+  /** @deprecated v1: в v2 инерция рыскания постоянна, отклик — из переноса веса и схождения. */
   yawResponse: number;
-  selfAlign: number; // помощь кастора
+  /** @deprecated v1: в v2 самоподрулка считается из кастора (caster) и SAT. */
+  selfAlign: number;
+  /** @deprecated v1: в v2 см. rollShareF. */
   rollStiffness: number;
   bottomOut: number;
   hp: number;
   steerPull?: number;
+
+  // ---- physics v2 (см. docs/PHYSICS_RESEARCH.md, «Changelog: physics v2») ----
+  /** Модель шины по осям (компаунд + поправки развала/поверхности). */
+  tireF: TireSpec;
+  tireR: TireSpec;
+  /** Холодное давление (бар избыточного), выставленное в гараже при T_SET_C. */
+  pressF: number;
+  pressR: number;
+  /** μ-множитель давления при номинальной рабочей температуре — уже включён в muF/muR. */
+  gripPressNomF: number;
+  gripPressNomR: number;
+  /** Температура воздуха, °C. */
+  ambientC: number;
+  /** Инерция мотора (коленвал + маховик + корзина), кг·м². */
+  engineInertia: number;
+  /** Диф: преднатяг (Н·м) + коэффициенты рамп на газу / на сбросе. */
+  diffPreload: number;
+  diffKPower: number;
+  diffKCoast: number;
+  diffWelded: boolean;
+  /** Доля Аккермана: 1 = 100 %, 0 = параллель, < 0 = анти. */
+  ackermann: number;
+  /** Статическое схождение на колесо, рад (+ = toe-in). */
+  toeF: number;
+  toeR: number;
+  /** Кастор, рад. */
+  caster: number;
+  /** Высоты центров крена, м (могут уйти под землю при занижении). */
+  rcF: number;
+  rcR: number;
+  /** Доля упругого поперечного переноса на передней оси (TLLTD). */
+  rollShareF: number;
+  /** Скорость переноса веса (1/с) — от демпферов. */
+  transferRate: number;
+  /** Зона схватывания сцепления по ходу отпускания педали. */
+  clutchBite0: number;
+  clutchBite1: number;
+  /** Максимальная скорость поворота передних колёс от руля, рад/с (быстрая рейка у угол-китов). */
+  steerRate: number;
+}
+
+/** Параметры шины (нормированная Magic Formula с чувствительностью к нагрузке). */
+export interface TireSpec {
+  /** Номинальная нагрузка, Н. */
+  Fz0: number;
+  /** Чувствительность μ к нагрузке (Pacejka pDy2, < 0). */
+  pDy2: number;
+  /** Cα/Fz0 при Fz0, 1/рад. */
+  kyN: number;
+  /** Нагрузка (в Fz0), при которой Cα максимальна. */
+  pKy2: number;
+  /** Cκ/Fz, 1/ед. проскальзывания. */
+  kxN: number;
+  /** μx/μy — эллипс трения. */
+  muXY: number;
+  /** μ_скольж/μ_пик. */
+  slide: number;
+  /** Форма кривой: C из slide, B — пик при s = 1, CB — начальный наклон. */
+  C: number;
+  B: number;
+  CB: number;
+  /** Падение μ скольжения со скоростью скольжения, 1/(м/с). */
+  vSlideK: number;
+  /** Длины релаксации при Fz0, м. */
+  sigY0: number;
+  sigX0: number;
+  /** Температурное окно поверхности протектора. */
+  Topt: number;
+  kCold: number;
+  kHot: number;
+  muTMin: number;
+  /** Оптимальное горячее давление, бар; потеря μ на бар². */
+  pOpt: number;
+  kp: number;
+}
+
+type TireBase = Pick<TireSpec, "pDy2" | "kyN" | "kxN" | "slide" | "sigY0" | "Topt" | "kCold" | "kHot" | "muTMin" | "pOpt">;
+
+/** Таблица компаундов: PHYSICS_RESEARCH §3 P0-1, P1-2, P1-3. */
+const TIRE_BASE: Record<Compound, TireBase> = {
+  street: { pDy2: -0.15, kyN: 22, kxN: 20, slide: 0.75, sigY0: 0.45, Topt: 65, kCold: 0.00004, kHot: 0.00006, muTMin: 0.85, pOpt: 2.35 },
+  sport: { pDy2: -0.14, kyN: 26, kxN: 24, slide: 0.78, sigY0: 0.42, Topt: 85, kCold: 0.00006, kHot: 0.00006, muTMin: 0.8, pOpt: 2.25 },
+  drift: { pDy2: -0.12, kyN: 19, kxN: 20, slide: 0.82, sigY0: 0.55, Topt: 100, kCold: 0.00005, kHot: 0.00004, muTMin: 0.82, pOpt: 2.4 },
+  slick: { pDy2: -0.18, kyN: 31, kxN: 29, slide: 0.72, sigY0: 0.38, Topt: 95, kCold: 0.0001, kHot: 0.00008, muTMin: 0.7, pOpt: 1.85 },
+  rain: { pDy2: -0.15, kyN: 20, kxN: 18, slide: 0.75, sigY0: 0.45, Topt: 45, kCold: 0.00004, kHot: 0.0001, muTMin: 0.75, pOpt: 2.3 },
+  snow: { pDy2: -0.12, kyN: 16, kxN: 14, slide: 0.85, sigY0: 0.5, Topt: 5, kCold: 0.00002, kHot: 0.00012, muTMin: 0.7, pOpt: 2.3 },
+};
+
+/** Температура, при которой выставлено холодное давление (гараж), °C. */
+export const T_SET_C = 20;
+export const P_ATM = 1.013;
+/** Опорное давление для жёсткости/релаксации, бар. */
+export const P_REF = 2.2;
+
+export function tireSpec(c: Compound, slideMul = 1, kyMul = 1, kxMul = 1): TireSpec {
+  const t = TIRE_BASE[c];
+  const slide = Math.min(0.97, Math.max(0.5, t.slide * slideMul));
+  const C = 2 - (2 / Math.PI) * Math.asin(slide);
+  const B = Math.tan(Math.PI / (2 * C));
+  return {
+    Fz0: 3500, pDy2: t.pDy2, kyN: t.kyN * kyMul, pKy2: 2.3, kxN: t.kxN * kxMul, muXY: 1.07,
+    slide, C, B, CB: C * B, vSlideK: 0.006, sigY0: t.sigY0, sigX0: 0.15,
+    Topt: t.Topt, kCold: t.kCold, kHot: t.kHot, muTMin: t.muTMin, pOpt: t.pOpt, kp: 0.12,
+  };
+}
+
+/** Горячее давление по температуре каркаса (идеальный газ, ×0.75 на расширение шины). */
+export function hotPressure(pCold: number, coreC: number): number {
+  const pa = pCold + P_ATM;
+  return pa * (1 + 0.75 * ((coreC + 273.15) / (T_SET_C + 273.15) - 1)) - P_ATM;
+}
+
+/** Множитель μ от отклонения горячего давления от оптимума. */
+export function pressureGrip(t: TireSpec, pHot: number): number {
+  const d = pHot - t.pOpt;
+  return Math.max(0.7, 1 - t.kp * d * d);
+}
+
+/** Множитель μ от температуры поверхности протектора. */
+export function tempGrip(t: TireSpec, surfC: number): number {
+  const d = surfC - t.Topt;
+  return Math.max(t.muTMin, 1 - (d < 0 ? t.kCold : t.kHot) * d * d);
+}
+
+const AMBIENT_C: Record<string, number> = { clear: 24, overcast: 17, rain: 13, snow: -4, fog: 11, night: 14, nightRain: 10 };
+
+/** Инерция мотора по архитектуре (§3 P0-8), кг·м². */
+export function engineInertiaOf(car: CarSpec, b: Build): number {
+  const base = car.rotary ? 0.1 : car.cylinders >= 12 ? 0.24 : car.cylinders >= 8 ? 0.26 : car.cylinders >= 6 ? 0.18 : 0.15;
+  // twin-plate корзины легче и обычно идут с облегчённым маховиком; Stage 3 — облегчённый маховик
+  const clutch = { stock: 1, sport: 0.9, twin: 0.72 }[b.clutch];
+  return base * clutch * (b.engine === 3 ? 0.88 : 1);
 }
 
 const DEG = Math.PI / 180;
 
+/** @deprecated v1: форма кривой; в v2 C считается из TireSpec.slide. */
 function compoundShape(c: Compound): number {
   // Чем ниже C, тем пологое падение зацепа после пика
   switch (c) {
@@ -102,48 +238,67 @@ export function deriveParams(car: CarSpec, b: Build, t: Tune, weather: Weather):
 
   const surface = SURFACE_GRIP[weather.surface];
   const wheelGrip = { stock: 1, wide: 1.05, xwide: 1.09 }[b.wheels];
+  // Качество демпфирования на неровностях (дорожная текстура пока не моделируется) — оставлено как малый множитель.
   const susGrip = { stock: 0.97, coilover: 1.0, pro: 1.02 }[b.suspension];
 
-  // Пружины/стабилизаторы: перераспределение баланса
+  // ---- Подвеска → угловые жёсткости осей → распределение поперечного переноса (§3 P0-3) ----
+  // Баланс теперь получается из переноса веса + чувствительности шины к нагрузке, а не из множителей μ.
   const adjustable = b.suspension !== "stock";
   const sF = adjustable ? t.springF : 0.4;
   const sR = adjustable ? t.springR : 0.4;
   const arbF = b.suspension === "pro" ? t.arbF : 0.4;
   const arbR = b.suspension === "pro" ? t.arbR : 0.4;
-  const balance = (sF - sR) * 0.04 + (arbF - arbR) * 0.06; // + = перед теряет, зад получает
-  const stiffLoss = 1 - 0.05 * ((sF + sR) / 2 - 0.4);
+  // жёсткость колеса, Н/м: перед strut MR 0.95, зад многорычажка MR 0.7; сток — мягкие заводские пружины
+  const kwF = adjustable ? (4 + 10 * sF) * 9810 * 0.9 : 24000;
+  const kwR = adjustable ? (3 + 9 * sR) * 9810 * 0.49 : 20000;
+  const RAD_PER_DEG = 180 / Math.PI;
+  const KarbF = (b.suspension === "pro" ? arbF * 1800 : 600) * RAD_PER_DEG; // Н·м/рад
+  const KarbR = (b.suspension === "pro" ? arbR * 900 : 300) * RAD_PER_DEG;
+  const Kf = (kwF * track * track) / 2 + KarbF;
+  const Kr = (kwR * track * track) / 2 + KarbR;
+  const rollShareF = Kf / (Kf + Kr);
+  // центры крена: strut при занижении опускается ≈ 1.7·X, многорычажка ≈ 1.0·X
+  const rcF = Math.max(-0.08, 0.06 - 1.7 * Math.max(0, -t.heightF / 1000));
+  const rcR = Math.max(-0.05, 0.1 - 1.0 * Math.max(0, -t.heightR / 1000));
+  const transferRate = adjustable ? 8 + 14 * t.damper : 10;
 
-  // Развал
+  // Развал (P1-1 пока упрощённо — множители μ/жёсткости)
   const camF = b.suspension === "pro" ? t.camberF : -1;
   const camR = b.suspension === "pro" ? t.camberR : -0.5;
   const camberFrontGain = 1 + 0.035 * Math.exp(-Math.pow((camF + 4.5) / 2.5, 2)) - 0.012 * Math.max(0, -camF - 6);
   const camberRearLat = 1 + 0.01 * -camR;
   const camberRearLong = 1 - 0.035 * -camR;
 
-  // Высота: рейк
-  const rake = adjustable ? t.heightR - t.heightF : 0;
-  const rakeF = rake * 0.0006;
-  const rakeR = -rake * 0.0008;
+  // Шины: компаунд + поверхность (мокро — кривая за пиком падает сильнее)
+  const slideMul = weather.surface === "wet" ? 0.9 : weather.surface === "snow" ? 1.08 : 1;
+  const tireF = tireSpec(b.tireF, slideMul);
+  const tireR = tireSpec(b.tireR, slideMul, 1, camberRearLong);
 
-  // Давление: ниже давление → больше зацепа, мягче отклик
+  // Давление: μ при номинальной рабочей температуре каркаса — для UI/PI; в физике множитель динамический.
   const pF = t.pressureF;
   const pR = t.pressureR;
-  const pressGripF = 1 + (2.2 - pF) * 0.05;
-  const pressGripR = 1 + (2.2 - pR) * 0.06;
+  const gripPressNomF = pressureGrip(tireF, hotPressure(pF, tireF.Topt - 15));
+  const gripPressNomR = pressureGrip(tireR, hotPressure(pR, tireR.Topt - 15));
 
   const wideBodyR = b.widebody ? 1.03 : 1;
-  const toeStability = t.toeR * 0.05; // схождение зада → стабильность
-  const muF = surface[b.tireF] * wheelGrip * susGrip * stiffLoss * camberFrontGain * pressGripF * (1 - balance + rakeF) * (1 - bottomOut * 0.06);
-  const muR = surface[b.tireR] * wheelGrip * susGrip * stiffLoss * camberRearLat * pressGripR * wideBodyR * (1 + balance + rakeR + toeStability) * (1 - bottomOut * 0.06);
+  const bottom = 1 - bottomOut * 0.06;
+  const muF = surface[b.tireF] * wheelGrip * susGrip * camberFrontGain * gripPressNomF * bottom;
+  const muR = surface[b.tireR] * wheelGrip * susGrip * camberRearLat * gripPressNomR * wideBodyR * bottom;
 
+  /** @deprecated v1: B-коэффициенты; физика v2 берёт жёсткость из tireF/tireR. */
   const stiffF = 9.5 * (1 + (pF - 2.2) * 0.12) * (1 - t.toeF * 0.15);
   const stiffR = 10 * (1 + (pR - 2.2) * 0.12) * camberRearLong;
 
+  // Диф: преднатяг + рампы (§3 P0-6). diffLock/diffCoast оставлены для совместимости (UI/старый код).
   const diffLock = { open: 0.1, oneHalf: 0.6, twoWay: 0.75, welded: 1 }[b.diff];
   const diffCoastBase = { open: 0.05, oneHalf: 0.3, twoWay: 0.75, welded: 1 }[b.diff];
   const diffCoast = Math.min(1, diffCoastBase + t.diffPreload * 0.25);
+  const diffPreload = b.diff === "open" ? 8 : 20 + 180 * t.diffPreload;
+  const diffKPower = { open: 0, oneHalf: 0.65, twoWay: 0.75, welded: 0 }[b.diff];
+  const diffKCoast = { open: 0, oneHalf: 0.3, twoWay: 0.75, welded: 0 }[b.diff];
 
   const clutchCap = peakTorque * { stock: 1.3, sport: 1.8, twin: 2.4 }[b.clutch];
+  const [clutchBite0, clutchBite1] = { stock: [0.25, 0.65], sport: [0.35, 0.6], twin: [0.42, 0.55] }[b.clutch];
 
   const lock = lockDegrees(car, b);
   const turbo = car.turbo || b.turbo > 0;
@@ -172,6 +327,15 @@ export function deriveParams(car: CarSpec, b: Build, t: Tune, weather: Weather):
     rollStiffness: 0.4 + (sF + sR) * 0.3 + (arbF + arbR) * 0.2,
     bottomOut,
     hp,
+    tireF, tireR, pressF: pF, pressR: pR, gripPressNomF, gripPressNomR,
+    ambientC: AMBIENT_C[weather.id] ?? 20,
+    engineInertia: engineInertiaOf(car, b),
+    diffPreload, diffKPower, diffKCoast, diffWelded: b.diff === "welded",
+    ackermann: -0.3 + 1.3 * t.ackermann,
+    toeF: t.toeF * DEG, toeR: t.toeR * DEG, caster: t.caster * DEG,
+    rcF, rcR, rollShareF, transferRate,
+    clutchBite0, clutchBite1,
+    steerRate: { stock: 9.5, street: 11, pro: 12 }[b.angleKit],
   };
 }
 
