@@ -683,7 +683,7 @@ voice.onSentenceStart = (item) => {
   }
 };
 voice.onNoVoice = () => {
-  toast('Нет русского голоса — говорю молча. Добавь: Параметры → Время и язык → Язык → Русский → Речь.', 9000);
+  toast('Нет русского голоса — пока говорю «бла-бла». Добавь: Параметры → Время и язык → Язык → Русский → Речь, потом перезапусти меня.', 9000);
 };
 voice.onIdle = () => {
   // «Смотри!» договорил, а окошко ещё рисуется (5–15 с JSON) — задумчиво «рисует», а не сидит истуканом.
@@ -2585,6 +2585,12 @@ function ttsSunsetNotice() {
     /* без памяти — подскажем */
   }
   if (!state.visible || state.seq || els.toast.classList.contains('on')) return void setTimeout(ttsSunsetNotice, 5000);
+  // [живость] голос стал другим — пусть он сам это заметит, смущённо и в образе (а не только тост мелким шрифтом).
+  // Не поверх ответа и не в микрофон: ждём, пока освободится
+  if (cfg.ttsGone && !cfg.muted) {
+    if (voice.active || (reply && !reply.done) || mic.recording) return void setTimeout(ttsSunsetNotice, 5000);
+    say(cfg.kidsMode ? 'Кхм-кхм… Ой, у меня голос немножко другой стал. Как будто охрип! Но я всё равно тут.' : 'Кхм. Слышишь? Голос сел — OpenAI забрал мой нейроголос. Пока говорю своим, домашним.', 'embarrassed', { noNote: true });
+  }
   toast(
     cfg.ttsGone
       ? 'OpenAI выключил этот нейроголос 6 января — пока говорю системным. Вернуть живой голос: Настройки → Голос → Нейроголос → Яндекс или ElevenLabs.'
@@ -3452,10 +3458,10 @@ setTimeout(() => appear({ kuku: true }), 600);
 const rem = { firing: false, waitFrom: 0, pending: null, missed: new Set(reminders.items.filter((x) => x.at < Date.now() - REMIND.lateMs).map((x) => x.id)) };
 function remindLocal(text) {
   const p = remindParse(text, { active: reminders.items, kids: cfg.kidsMode, pending: rem.pending });
+  rem.pending = null; // ушло модели — окно «Какое отменить?» закрыто
   if (!p) return false;
   // взрослый ответил «помидор» на вопрос модели (загадка, «что купить?») — это ответ ей, а не 25 минут тишины
-  if (p.type === 'pomo' && /\?[\s»"')]*$/.test(lastBuddy.text) && Date.now() - lastBuddy.at < 10 * 60000) return false;
-  rem.pending = null;
+  if (p.type === 'pomo' && /\?/.test(lastBuddy.text) && Date.now() - lastBuddy.at < 10 * 60000) return false; // «…помидор или огурец? 🍅» — тоже вопрос
   endWait();
   touch();
   hushReply(); // спрятан — вылезет; ответ модели, если шёл, — гасим, как у местных ответов про загадки
@@ -3470,7 +3476,13 @@ function remindLocal(text) {
   }
   else if (p.act === 'cancel') {
     const r = reminders.pick(p);
-    if (r.gone?.length) {
+    if (p.once && r.gone?.length && r.gone.every((x) => x.rep)) {
+      // «сегодня не напоминай про таблетки» — пропуск, правило остаётся
+      r.skipped = reminders.skip(r.gone, p.once);
+      r.once = p.once;
+      r.gone = [];
+      note(`приложение пропустило ${p.once === 'один раз' || p.once === 'разок' ? 'один раз' : p.once}: ${r.skipped.map((x) => x.text || 'напоминание').join(', ')} — правило осталось`);
+    } else if (r.gone?.length) {
       reminders.remove(r.gone.map((x) => x.id));
       note(`приложение отменило: ${cancelLine(r)[0].replace(/^Отменил\S*:?\s*/, '')}`);
     }

@@ -55,6 +55,39 @@ function pauseAfter(text, emotion) {
   return emotion === 'sleepy' || emotion === 'sad' ? ms * 1.5 : ms;
 }
 
+// [голос] что системный синтезатор прочитал бы вслух мусором: эмодзи (iPhone говорит «улыбающееся лицо», «праздничная хлопушка»),
+// стрелки («стрелка вправо»), остатки markdown (**), маркеры списков. Нейроголос чистит то же в main (tts.clean)
+function speakable(text) {
+  return String(text || '')
+    .replace(/[\p{Extended_Pictographic}\u{FE0F}\u{200D}\u{20E3}\u{1F1E6}-\u{1F1FF}\u{1F3FB}-\u{1F3FF}]/gu, '')
+    .replace(/\s*[\u2190-\u21FF\u27F0-\u27FF\u2900-\u297F]+\s*/g, ' — ')
+    .replace(/[*•]+/g, '')
+    .replace(/^\s*—\s*/, '')
+    .replace(/\s+([,.!?…])/g, '$1')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+// [голос] длинная фраза — кусками до ~120 знаков (≈ 8–10 с): Chrome обрывает сетевой «Google русский» на ~15 с и не шлёт end,
+// SAPI и iOS на длинных тоже подвисают. Режем по запятой/точке с запятой/двоеточию/тире, иначе по пробелу
+function splitLong(text, max = 120) {
+  const out = [];
+  let rest = text.trim();
+  while (rest.length > max) {
+    const win = rest.slice(0, max + 1);
+    let cut = -1;
+    for (const [s, o] of [[', ', 0], ['; ', 0], [': ', 0], [' — ', 1], [' – ', 1]]) {
+      const i = win.lastIndexOf(s);
+      if (i >= 0) cut = Math.max(cut, i + o);
+    }
+    if (cut < max * 0.4) cut = win.lastIndexOf(' ');
+    if (cut < 20) cut = max;
+    out.push(rest.slice(0, cut + 1).trim());
+    rest = rest.slice(cut + 1).trim();
+  }
+  if (rest) out.push(rest);
+  return out;
+}
+
 // ---------- выбор системного голоса ----------
 // живые выше: премиум/улучшенные (iOS/macOS), нейросетевые, Google; «компактные» и голоса-шутки/Eloquence — в самый низ.
 // Только ранжирование внутри языка: если других нет, берём и компактный
@@ -148,6 +181,7 @@ export class Voice {
     this.onIdle = null;
     this.gen = 0; // растёт на каждом stop(): старые таймеры очереди узнают, что они устарели
     this.nextTimer = 0;
+    this.born = performance.now(); // [голос] пустой список голосов в первые секунды — ещё грузятся, а не «их нет»
     if (this.synth) {
       const load = () => {
         this.voices = this.synth.getVoices();
@@ -456,12 +490,17 @@ export class Voice {
   }
 
   speakSystem(item, text, finish) {
+    text = speakable(text); // [голос] эмодзи, стрелки и ** не читаем вслух
     const voice = this.pickVoice(text);
     const estimate = 0.4 + text.length * 0.075;
     if (!voice && this.synth && !this.cfg.muted && text && !this.warnedNoVoice && this.voices.length) {
       this.warnedNoVoice = true;
       this.onNoVoice?.();
     }
+    // [голос] русского голоса нет (английская Windows без речи, Linux без speech-dispatcher), а звук включён —
+    // «бла-бла», а не немой рот: после 06.01.2027 у многих это был бы полностью молчащий колобок.
+    // Пустой список в первые 3 с — голоса ещё грузятся (Chrome, Safari): там как раньше
+    if (!voice && !this.cfg.muted && text && (!this.synth || this.voices.length || performance.now() - this.born > 3000)) return this.babble(item, text, finish);
     if (voice && !this.cfg.muted && !this.warnedPoor && voiceScore(voice) < POOR_SCORE && this.onPoorVoice) {
       this.warnedPoor = true;
       this.onPoorVoice(voice);
@@ -478,9 +517,6 @@ export class Voice {
       return;
     }
 
-    const u = new SpeechSynthesisUtterance(text);
-    u.voice = voice;
-    u.lang = voice.lang;
     const micro = item.micro;
     const P = PROSODY[item.emotion] || PROSODY.neutral;
     // лёгкий разброс высоты и чуть выше на вопросах — чтобы не звучать роботом
@@ -492,48 +528,74 @@ export class Voice {
     const basePitch = this.cfg.speechPitch ?? 1 + ((this.cfg.voicePitch ?? 1.3) - 1.3);
     // детям чуть медленнее; на Windows SAPI шагает по ~20 % — там оставляем как есть
     const baseRate = (this.cfg.speechRate ?? (this.cfg.voiceRate ?? 1.08) / 1.08) * (this.cfg.kidsMode && !WIN ? 0.94 : 1);
-    const pv = Math.round((basePitch + P.p + jit + q) * 10) / 10;
+    // [голос] детям эмоции голосом вполовину и без крайностей: «удивлённый вопрос» на 1.5 — писк,
+    // «сонный» на 0.6 и темпе 0.6 — бас из фильма ужасов. Остаётся 0.9–1.2 по высоте; темп — не быстрее обычного, медленнее — на шаг
+    const kids = this.cfg.kidsMode && !micro;
+    const shift = kids ? Math.min(0.2, Math.max(-0.1, (P.p + jit + q) / 2)) : P.p + jit + q;
+    const pv = Math.round((basePitch + shift) * 10) / 10;
     const pitch = Math.min(2, Math.max(0.5, pv + (pv < 1 ? -0.005 : 0.005)));
-    u.pitch = micro ? Math.min(1.5, basePitch + 0.3) : pitch; // было 2 — писк, детей пугает
-    u.rate = micro ? Math.min(2, baseRate * 1.15) : stepRate(baseRate, P.r);
-    u.volume = micro ? Math.min(1, this.cfg.voiceVolume * 0.75) : Math.min(1, this.cfg.voiceVolume * P.v);
+    const uPitch = micro ? Math.min(1.5, basePitch + 0.3) : pitch; // было 2 — писк, детей пугает
+    const uRate = micro ? Math.min(2, baseRate * 1.15) : stepRate(baseRate, kids ? Math.min(0, Math.max(-1, P.r)) : P.r);
+    const uVol = micro ? Math.min(1, this.cfg.voiceVolume * 0.75) : Math.min(1, this.cfg.voiceVolume * P.v);
     this.mouthGain = micro ? 1 : P.v; // тихий/сонный голос — и рот открывается меньше
-    this.utt = u; // держим ссылку: иначе сборщик мусора съедает utterance и onend теряется (Chromium)
-    u.onstart = () => {
-      clearTimeout(this.startTimer);
-      this.speaking = true;
-      this.uttStart = performance.now() / 1000;
-      this.gotBoundary = false;
-      this.timeline = [];
+    // [голос] длинное — кусками (splitLong); облачко и шаг объяснялки — по фразе целиком (onSentenceStart уже был)
+    const parts = micro ? [text] : splitLong(text);
+    const sayPart = (k) => {
+      const part = parts[k];
+      const u = new SpeechSynthesisUtterance(part);
+      u.voice = voice;
+      u.lang = voice.lang;
+      u.pitch = uPitch;
+      u.rate = uRate;
+      u.volume = uVol;
+      this.utt = u; // держим ссылку: иначе сборщик мусора съедает utterance и onend теряется (Chromium)
+      const done = () => {
+        clearTimeout(this.safety);
+        if (this.current !== item || this.utt !== u) return;
+        if (k + 1 < parts.length && !this.cfg.muted) sayPart(k + 1); // выключили звук посреди — остаток не договариваем
+        else finish();
+      };
+      u.onstart = () => {
+        clearTimeout(this.startTimer);
+        this.speaking = true;
+        if (k === 0) {
+          this.uttStart = performance.now() / 1000;
+          this.gotBoundary = false;
+        }
+        this.timeline = [];
+      };
+      u.onboundary = (ev) => {
+        if (ev.name && ev.name !== 'word') return;
+        this.gotBoundary = true;
+        const rest = part.slice(ev.charIndex);
+        const word = (ev.charLength ? rest.slice(0, ev.charLength) : rest.match(/^[\p{L}\p{N}'-]+/u)?.[0]) || '';
+        const vis = visemesFor(word);
+        const now = performance.now() / 1000;
+        const per = 0.072 / u.rate;
+        const g = 0.55 + 0.45 * (this.mouthGain ?? 1);
+        this.timeline = vis.map(([open, round], i) => ({ t: now + i * per, open: open * g, round }));
+        this.timeline.push({ t: now + vis.length * per, open: 0.05, round: 0 });
+      };
+      u.onend = done;
+      u.onerror = done;
+      // движок завис посреди куска — отменяем и идём дальше, а не ждём следующую в очереди
+      this.safety = setTimeout(() => {
+        u.onend = null;
+        u.onerror = null;
+        this.synth.cancel();
+        done();
+      }, ((0.4 + part.length * 0.075) / u.rate) * 1000 * 1.8 + 2500);
+      this.synth.speak(u);
     };
-    u.onboundary = (ev) => {
-      if (ev.name && ev.name !== 'word') return;
-      this.gotBoundary = true;
-      const rest = text.slice(ev.charIndex);
-      const word = (ev.charLength ? rest.slice(0, ev.charLength) : rest.match(/^[\p{L}\p{N}'-]+/u)?.[0]) || '';
-      const vis = visemesFor(word);
-      const now = performance.now() / 1000;
-      const per = 0.072 / u.rate;
-      const g = 0.55 + 0.45 * (this.mouthGain ?? 1);
-      this.timeline = vis.map(([open, round], i) => ({ t: now + i * per, open: open * g, round }));
-      this.timeline.push({ t: now + vis.length * per, open: 0.05, round: 0 });
-    };
-    u.onend = finish;
-    u.onerror = finish;
-    // движок завис посреди фразы — отменяем и идём дальше, а не ждём следующую в очереди
-    this.safety = setTimeout(() => {
-      u.onend = null;
-      u.onerror = null;
-      this.synth.cancel();
-      finish();
-    }, (estimate / u.rate) * 1000 * 1.8 + 2500);
     // движок так и не начал говорить — переходим на "немой" рот, чтобы бадди не застыл
     this.startTimer = setTimeout(() => {
-      if (this.current !== item || this.speaking) return;
+      const u = this.utt;
+      if (this.current !== item || this.speaking || !u) return;
       u.onend = null;
       u.onerror = null;
       u.onstart = null; // отменённая фраза, стартовавшая с опозданием, не должна дёргать рот следующей
       u.onboundary = null;
+      this.utt = null;
       this.synth.cancel();
       this.speaking = true;
       this.uttStart = performance.now() / 1000;
@@ -541,7 +603,7 @@ export class Voice {
       clearTimeout(this.safety);
       this.safety = setTimeout(finish, Math.min(12, estimate * 0.85) * 1000);
     }, 2000);
-    this.synth.speak(u);
+    sayPart(0);
   }
 
   // «бла-бла»: на каждый слог — короткий писк нужной высоты и открытие рта в такт

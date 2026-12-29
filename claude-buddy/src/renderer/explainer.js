@@ -557,6 +557,7 @@ export class Explainer {
       this.center.z + Math.cos(this.yaw) * cp * this.dist
     );
     this.camera.lookAt(this.center);
+    this.declutter(dt); // [ярлыки] подписи не наезжают друг на друга
     if (this.rec) {
       // кадр видео: сцена на фоне-градиенте + субтитры/заставка поверх, тем же WebGL-контекстом (без второго холста и readPixels)
       const R = this.renderer;
@@ -568,6 +569,72 @@ export class Explainer {
       R.autoClear = true;
     } else this.renderer.render(this.scene, this.camera);
     this.raf = requestAnimationFrame((t) => this.frame(t));
+  }
+
+  // [ярлыки] подписи — экранные прямоугольники (проекция камеры). Пары, что пересекаются, расходятся по вертикали
+  // (верхняя — вверх, нижняя — вниз, не дальше 2,5 высоты подписи), вылезшие за край окошка — внутрь. Сдвиг — плавный, без дрожи.
+  // ≤ 16 подписей × 8 проходов — копейки на кадр, без аллокаций в цикле (кроме массива L)
+  declutter(dt) {
+    const W = this.w;
+    const H = this.h;
+    const cam = this.camera;
+    if (!W || !H || !this.byId) return;
+    cam.updateMatrixWorld();
+    const k = 2 * Math.tan(THREE.MathUtils.degToRad(cam.fov / 2));
+    const v = (this.lv ||= new THREE.Vector3());
+    const L = [];
+    for (const g of this.byId.values()) {
+      if (!g.visible) continue;
+      for (const c of g.children) {
+        if (!c.userData.label) continue;
+        const b = (c.userData.base ||= c.position.clone());
+        v.copy(b).multiplyScalar(g.scale.x).add(g.position).applyMatrix4(cam.matrixWorldInverse);
+        if (v.z > -0.05) continue;
+        const ppw = H / (k * -v.z); // пикселей на единицу мира на этой глубине
+        v.applyMatrix4(cam.projectionMatrix);
+        L.push({ c, s: g.scale.x, ppw, x: ((v.x + 1) / 2) * W, y: ((1 - v.y) / 2) * H, w: c.scale.x * g.scale.x * ppw, h: c.scale.y * g.scale.x * ppw, dx: 0, dy: 0 });
+      }
+    }
+    // край окошка и предел сдвига (2,5 высоты подписи)
+    const edge = (l) => {
+      l.dy = Math.max(-2.5 * l.h, Math.min(2.5 * l.h, l.dy));
+      const x = l.x + l.dx;
+      const y = l.y + l.dy;
+      if (l.w < W - 8) l.dx += Math.max(0, 4 - (x - l.w / 2)) - Math.max(0, x + l.w / 2 - (W - 4));
+      if (l.h < H - 4) l.dy += Math.max(0, 2 - (y - l.h / 2)) - Math.max(0, y + l.h / 2 - (H - 2));
+    };
+    L.forEach(edge);
+    // порядок сверху вниз — по тому, как подписи стоят на экране сейчас (со сдвигом прошлых кадров): у края и при равной
+    // высоте пары не меняются местами каждый кадр (иначе верхняя упирается в край, нижняя скачет туда-сюда и наезд остаётся)
+    for (const l of L) l.key = l.y - (l.c.userData.off?.y || 0) * l.ppw;
+    L.sort((a, b) => a.key - b.key);
+    for (let it = 0; it < 10; it++) {
+      let moved = false;
+      for (let i = 0; i < L.length; i++) {
+        for (let j = i + 1; j < L.length; j++) {
+          const a = L[i]; // a — выше b
+          const b = L[j];
+          const ox = (a.w + b.w) / 2 + 3 - Math.abs(a.x + a.dx - b.x - b.dx);
+          const oy = (a.h + b.h) / 2 + 2 - (b.y + b.dy - (a.y + a.dy));
+          if (ox <= 0 || oy <= 0) continue;
+          a.dy -= oy / 2;
+          b.dy += oy / 2;
+          moved = true;
+        }
+      }
+      L.forEach(edge);
+      if (!moved) break;
+    }
+    const right = (this.lr ||= new THREE.Vector3()).setFromMatrixColumn(cam.matrixWorld, 0);
+    const up = (this.lu ||= new THREE.Vector3()).setFromMatrixColumn(cam.matrixWorld, 1);
+    const f = 1 - Math.exp(-dt * 10);
+    for (const l of L) {
+      const o = (l.c.userData.off ||= { x: 0, y: 0 }); // в единицах мира: масштаб группы (пружинка, пульс) его не дёргает
+      o.x += (l.dx / l.ppw - o.x) * f;
+      o.y += (-l.dy / l.ppw - o.y) * f;
+      if (l.s < 0.05) continue;
+      l.c.position.copy(l.c.userData.base).addScaledVector(right, o.x / l.s).addScaledVector(up, o.y / l.s);
+    }
   }
 
   animate(g, dt) {

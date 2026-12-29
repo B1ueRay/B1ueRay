@@ -114,8 +114,11 @@ export function explainerSpec(input, mask = (t) => t) {
   const unplaced = [];
   for (const o of Array.isArray(input.objects) ? input.objects.slice(0, 64) : []) {
     if (objs.length >= 16) break;
-    if (!o || typeof o !== 'object') continue;
+    if (!o || typeof o !== 'object' || Array.isArray(o)) continue;
     const k0 = typeof o.kind === 'string' ? o.kind.trim().toLowerCase() : '';
+    // фон/пол/небо-подложка — не объект: иначе огромный шар закрывает сцену. {} без ничего — мусор
+    if (/^(?:background|backdrop|bg|ground|floor|plane|scene|фон|пол|земля-фон)$/.test(k0)) continue;
+    if (!k0 && !o.emoji && !o.label && !o.id) continue;
     const k1 = KINDS.has(k0) ? k0 : KIND_ALIAS[k0];
     const guess = KIND_EMOJI[k0] || KIND_EMOJI[str(o.emoji, 24).toLowerCase()] || KIND_EMOJI[str(o.id, 24).toLowerCase()];
     const kind = k1 === 'emoji' && !emoji(o.emoji) ? (guess ? 'emoji' : 'sphere') : k1 || (emoji(o.emoji) || guess ? 'emoji' : 'sphere');
@@ -125,7 +128,7 @@ export function explainerSpec(input, mask = (t) => t) {
       id,
       kind,
       color: color(o.color),
-      size: clampN(o.size, 0.2, 4, 1),
+      size: clampN(o.size, 0.2, k1 || KIND_EMOJI[k0] ? 4 : 1.5, 1), // незнакомая фигура-шар — не больше полутора
       pos: vec(o.pos, [0, 0, 0]),
       label: m(str(o.label, 28)),
       spin: clampN(o.spin, -2, 2, 0),
@@ -175,7 +178,8 @@ export function explainerSpec(input, mask = (t) => t) {
   for (const s0 of Array.isArray(input.steps) ? input.steps.slice(0, 6) : []) {
     // подпись не в text («caption», «title») или шаг строкой — тоже подпись
     const s = typeof s0 === 'string' ? { text: s0 } : s0 && typeof s0 === 'object' ? s0 : {};
-    const text = m(str(s.text ?? s.caption ?? s.title ?? s.label ?? s.say, 160));
+    // первое непустое: {text:'', caption:'…'} — подпись в caption; число — тоже текст
+    const text = m([s.text, s.caption, s.title, s.label, s.say].map((v) => str(typeof v === 'number' ? String(v) : v, 160)).find(Boolean) || '');
     if (!text) continue;
     const show = Array.isArray(s.show) ? s.show.map((v) => str(v, 24)).filter((v) => ids.has(v)) : null;
     const focus = ids.has(str(s.focus, 24)) ? str(s.focus, 24) : '';

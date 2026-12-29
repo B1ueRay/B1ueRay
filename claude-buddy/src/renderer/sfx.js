@@ -110,8 +110,8 @@ export class Sfx {
 
   // будильник ставили ради звука — звенит и при «Без звука» (на 3,5 с снимаем глушилку, потом возвращаем)
   force(name) {
-    if (!this.muted) return this[name]?.();
-    this.muted = false;
+    if (!this.muted && !this.forced) return this[name]?.();
+    this.muted = false; // второй будильник в эти 3,5 с — продлеваем окно, а не обрываем его звон
     this.forced = true;
     if (this.ctx && this.master) {
       this.master.gain.cancelScheduledValues(this.ctx.currentTime);

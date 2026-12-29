@@ -200,7 +200,7 @@ async function speak(rawText, opts, cfg) {
       } catch {
         /* кривой адрес */
       }
-      const gone = oa && (res.status === 404 || (res.status === 400 && /model/i.test(t)));
+      const gone = oa && (res.status === 404 || res.status === 410 || (res.status === 400 && /model/i.test(t))); // 410 Gone — тоже «выключили»
       // у ElevenLabs 404 — нет такого голоса (voice_id), а не выключенная модель
       const noVoice = cfg.ttsProvider === 'elevenlabs' && (res.status === 404 || ((res.status === 400 || res.status === 422) && /voice_id|voice_not_found|voice.{0,20}not.{0,10}(found|exist)/i.test(t)));
       throw fail(res.status === 401 || res.status === 403 ? 'tts_auth' : noVoice ? 'tts_voice' : gone ? 'tts_model' : res.status === 429 ? 'tts_rate' : 'tts_http', `TTS ${res.status}: ${t.slice(0, 160)}`);

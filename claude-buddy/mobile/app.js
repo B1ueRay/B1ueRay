@@ -44,6 +44,8 @@ voice.onPoorVoice = () => {
   const how = 'Настройки → Универсальный доступ → Устный контент (в iOS 26 — Read & Speak) → Голоса → Русский → Milena или Yuri (улучшенный) — скачать';
   setTimeout(() => toast(`Родителям: голос звучит как робот? Живой голос бесплатно: ${how}. Потом перезагрузи страницу.`, 12000), 1500);
 };
+// [голос] на устройстве нет русского голоса (режим «словами») — voice.js говорит «бла-бла»; один раз объясняем почему
+voice.onNoVoice = () => setTimeout(() => toast('Тут нет русского голоса — говорю «бла-бла». Добавь русский голос в настройках синтеза речи устройства.', 9000), 1200);
 voice.babbler = (freq, dur, off, vol) => sfx.blipVoice(freq, dur, off, vol);
 voice.hush = () => sfx.hushVoice();
 sfx.setMuted(settings.muted);
@@ -3234,10 +3236,10 @@ requestAnimationFrame(loop);
 const rem = { firing: false, waitFrom: 0, tipped: false, pending: null, missed: new Set(reminders.items.filter((x) => x.at < Date.now() - REMIND.lateMs).map((x) => x.id)) };
 function remindLocal(text) {
   const p = remindParse(text, { active: reminders.items, kids: settings.kids, pending: rem.pending });
+  rem.pending = null; // ушло модели — окно «Какое отменить?» закрыто
   if (!p) return false;
   // взрослый ответил «помидор» на вопрос модели (загадка, «что купить?») — это ответ ей, а не 25 минут тишины
-  if (p.type === 'pomo' && /\?[\s»"')]*$/.test(lastBuddy.text) && Date.now() - lastBuddy.at < 10 * 60000) return false;
-  rem.pending = null;
+  if (p.type === 'pomo' && /\?/.test(lastBuddy.text) && Date.now() - lastBuddy.at < 10 * 60000) return false; // «…помидор или огурец? 🍅» — тоже вопрос
   endWait();
   touch();
   unlockAudio(); // тап «отправить» — жест: звук напоминания потом сможет прозвучать
@@ -3252,7 +3254,13 @@ function remindLocal(text) {
   }
   else if (p.act === 'cancel') {
     const r = reminders.pick(p);
-    if (r.gone?.length) {
+    if (p.once && r.gone?.length && r.gone.every((x) => x.rep)) {
+      // «сегодня не напоминай про таблетки» — пропуск, правило остаётся
+      r.skipped = reminders.skip(r.gone, p.once);
+      r.once = p.once;
+      r.gone = [];
+      note(`приложение пропустило ${p.once === 'один раз' || p.once === 'разок' ? 'один раз' : p.once}: ${r.skipped.map((x) => x.text || 'напоминание').join(', ')} — правило осталось`);
+    } else if (r.gone?.length) {
       reminders.remove(r.gone.map((x) => x.id));
       note(`приложение отменило: ${cancelLine(r)[0].replace(/^Отменил\S*:?\s*/, '')}`);
     }
