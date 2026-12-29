@@ -59,3 +59,52 @@ jobs:
           path: drift/dist
           retention-days: 7
           if-no-files-found: warn
+
+  e2e:
+    name: e2e · Playwright (Chromium + SwiftShader WebGL)
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    defaults:
+      run:
+        working-directory: drift
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - name: Setup Node 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: drift/package-lock.json
+
+      - name: Install
+        run: npm ci
+
+      # В CI браузеры ставим штатно (локально/в агентах — предустановленные, без `playwright install`).
+      # chromium = Chromium + headless shell; --with-deps тянет системные библиотеки для Ubuntu.
+      - name: Install Playwright Chromium
+        run: npx playwright install --with-deps chromium
+
+      - name: Typecheck e2e
+        run: npm run typecheck:e2e
+
+      # Headless WebGL2 без GPU: ANGLE + SwiftShader (флаги в e2e/playwright.config.ts → GL_ARGS).
+      # test:e2e сам делает `vite build` и поднимает `vite preview --port 4190 --strictPort`.
+      - name: E2E smoke
+        run: npm run test:e2e
+        env:
+          CI: "true"
+
+      - name: Upload Playwright report and failure screenshots
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: drift-e2e-report
+          path: |
+            drift/e2e/playwright-report
+            drift/e2e/test-results
+          retention-days: 14
+          if-no-files-found: ignore
