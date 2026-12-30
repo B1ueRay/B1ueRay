@@ -28,7 +28,7 @@ test("sign up, publish, moderate, find, buy promotion, withdraw @phone", async (
   await expect(guest.locator("h1")).toContainText(tag);
   await guest.goto(`/coches?q=${tag}`); await expect(guest.locator("article")).toHaveCount(1);
   // Promotion through the labelled demo checkout
-  await page.goto(`/cuenta/promocionar/${id}`); await noOverflow(page);
+  await page.goto(`/cuenta/promocionar?anuncio=${id}`); await noOverflow(page);
   await page.locator('input[type="radio"]').nth(1).check(); await page.locator('main form input[type="checkbox"]').last().check();
   await page.getByRole("button", { name: /^Pagar/ }).click(); await page.waitForURL("**/pago/**");
   await page.locator("main form button.btn").first().click();

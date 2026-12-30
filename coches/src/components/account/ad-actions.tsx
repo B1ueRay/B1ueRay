@@ -16,7 +16,7 @@ export function AdActions({ id, status, renewable, viewHref }: { id: number; sta
   return (
     <div className="grid gap-2">
       <div className="flex flex-wrap gap-2">
-        {status === "active" && <Link href={`/cuenta/promocionar/${id}`} className="btn btn-obra">{t.promote}</Link>}
+        {status === "active" && <Link href={`/cuenta/promocionar?anuncio=${id}`} className="btn btn-obra">{t.promote}</Link>}
         {renewable && b(t.renew, () => run("renew"), status === "active" ? "btn-line" : "btn-main")}
         {status === "paused" && !renewable && b(t.resume, () => run("resume"), "btn-main")}
         {status !== "sold" && status !== "removed" && edit}

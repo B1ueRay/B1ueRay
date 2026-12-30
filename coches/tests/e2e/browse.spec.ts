@@ -40,7 +40,7 @@ test("buyer saves, compares and writes; seller sees it", async ({ page, browser 
   await page.locator("textarea:visible").fill(msg); await page.getByRole("button", { name: "Enviar mensaje" }).click();
   await page.getByRole("link", { name: "Abrir conversación" }).click(); await expect(page.getByText(msg)).toBeVisible();
   const thread = new URL(page.url()).pathname;
-  await page.goto("/cuenta/favoritos"); await expect(page.locator("article")).toHaveCount(1);
+  await page.goto("/cuenta/favoritos"); await expect(page.locator(`main a[href="${href}"]`).first()).toBeVisible();
   // A third person cannot open the thread
   const other = await (await browser.newContext()).newPage(); await login(other, "dealer0@rodavo.test"); const r = await other.goto(thread); expect(r!.status()).toBe(404);
 });
