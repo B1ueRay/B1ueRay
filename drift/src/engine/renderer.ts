@@ -133,7 +133,7 @@ export class Renderer {
     if (weather) {
       const a = atmosphereFor(weather);
       const dome = new SkyDome(50);
-      dome.set({ top: a.skyTop, horizon: a.skyHorizon, ground: a.skyGround, sunDir: a.sunDir, sunPower: a.night ? 0 : Math.min(a.sunPower, 1.5), haze: a.haze, sunColor: a.sunColor, clouds: a.clouds * 0.6, stars: 0, moon: 0 });
+      dome.set({ top: a.skyTop, horizon: a.skyHorizon, ground: a.skyGround, sunDir: a.sunDir, sunPower: a.night ? 0 : Math.min(a.sunPower, 1.5), haze: a.haze, sunColor: a.sunColor, clouds: a.clouds * 0.6, stars: 0, moon: 0, phys: a.phys, physGain: a.physGain, mie: a.mie });
       env.add(dome.mesh);
       disposables.push(dome.mesh.geometry, dome.mesh.material as THREE.Material);
       if (!a.night) {

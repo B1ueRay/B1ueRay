@@ -317,9 +317,9 @@ export function concreteSet(): SurfaceSet {
     const stain = fbm(w, w, 6, 3, 43, 0.5);
     for (let i = 0; i < w * w; i++) {
       const v = (macro[i] - 0.5) * 26 + (fine[i] - 0.5) * 14 - Math.max(0, stain[i] - 0.6) * 90;
-      L.r[i] = 132 + v;
-      L.g[i] = 129 + v;
-      L.b[i] = 122 + v;
+      L.r[i] = 128 + v;
+      L.g[i] = 128 + v;
+      L.b[i] = 126 + v;
       L.height[i] = fine[i] * 0.25;
       L.rough[i] = 0.86 - Math.max(0, stain[i] - 0.6) * 0.6;
     }

@@ -1,6 +1,6 @@
 import type { Compound } from "./parts";
 
-export type WeatherId = "clear" | "overcast" | "rain" | "snow" | "fog" | "night" | "nightRain";
+export type WeatherId = "clear" | "sunset" | "overcast" | "rain" | "snow" | "fog" | "night" | "nightRain";
 
 export interface Weather {
   id: WeatherId;
@@ -18,6 +18,7 @@ export interface Weather {
 
 export const WEATHERS: Weather[] = [
   { id: "clear", name: "Ясно", surface: "dry", scoreMul: 1, fog: 0.0012, rain: false, snow: false, night: false, sun: 3.2, sky: "#9cc8ff", desc: "Сухо и солнечно. Максимум зацепа." },
+  { id: "sunset", name: "Закат", surface: "dry", scoreMul: 1.1, fog: 0.0018, rain: false, snow: false, night: false, sun: 2.6, sky: "#f0a26a", desc: "Солнце у горизонта: длинные тени, всё в золоте, слепит на выходе из поворота." },
   { id: "overcast", name: "Облачно", surface: "dry", scoreMul: 1.05, fog: 0.002, rain: false, snow: false, night: false, sun: 1.3, sky: "#9aa3ad", desc: "Асфальт прохладный, зацеп чуть ниже." },
   { id: "rain", name: "Дождь", surface: "wet", scoreMul: 1.3, fog: 0.006, rain: true, snow: false, night: false, sun: 0.8, sky: "#5f6a75", desc: "Лужи, брызги, зацеп −28%. Rain-резина спасает." },
   { id: "snow", name: "Снег", surface: "snow", scoreMul: 1.5, fog: 0.008, rain: false, snow: true, night: false, sun: 1.0, sky: "#c9d2dc", desc: "Укатанный снег. Нужны шипы или стальные нервы." },

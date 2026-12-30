@@ -1,4 +1,5 @@
 import * as THREE from "three";
+import { SKY_GLSL } from "./fx/skyModel";
 
 /**
  * Небо-градиент с ограниченной яркостью солнца.
@@ -26,6 +27,10 @@ export class SkyDome {
       stars: { value: 0 },
       moon: { value: 0 },
       time: { value: 0 },
+      /** 0 — градиент по таблице погоды (пасмурно/дождь/ночь), 1 — физическое рассеяние (ясно, закат) */
+      phys: { value: 0 },
+      physGain: { value: 1 },
+      mie: { value: 1 },
     };
     const mat = new THREE.ShaderMaterial({
       uniforms: this.u,
@@ -36,7 +41,9 @@ export class SkyDome {
       fragmentShader: /* glsl */ `
         uniform vec3 top; uniform vec3 horizon; uniform vec3 ground; uniform vec3 sunDir; uniform vec3 sunColor;
         uniform float sunPower; uniform float haze; uniform float clouds; uniform float stars; uniform float moon; uniform float time;
+        uniform float phys; uniform float physGain; uniform float mie;
         varying vec3 vDir;
+        ${SKY_GLSL}
         float h21(vec2 p){ p = fract(p * vec2(123.34, 456.21)); p += dot(p, p + 45.32); return fract(p.x * p.y); }
         float vnoise(vec2 p){ vec2 i = floor(p); vec2 f = fract(p); f = f*f*(3.0-2.0*f);
           return mix(mix(h21(i), h21(i+vec2(1,0)), f.x), mix(h21(i+vec2(0,1)), h21(i+vec2(1,1)), f.x), f.y); }
@@ -45,6 +52,15 @@ export class SkyDome {
           float h = d.y;
           vec3 col = h > 0.0 ? mix(horizon, top, pow(clamp(h, 0.0, 1.0), 0.55)) : mix(horizon, ground, clamp(-h * 6.0, 0.0, 1.0));
           vec3 sd = normalize(sunDir);
+          if (phys > 0.0) {
+            // рассеяние: над горизонтом — модель, ниже — её горизонт уходит в цвет земли (как туман над полем)
+            vec3 pd = normalize(vec3(d.x, max(h, 0.012), d.z));
+            vec3 pc = skyPhys(pd, sd, mie) * physGain;
+            pc = h > 0.0 ? pc : mix(pc, ground, clamp(-h * 6.0, 0.0, 1.0));
+            // у самого горизонта — к цвету тумана, чтобы дальние дома растворялись без шва
+            pc = mix(pc, horizon, (1.0 - smoothstep(0.0, 0.07, abs(h))) * 0.55);
+            col = mix(col, pc, phys);
+          }
           float s = max(dot(d, sd), 0.0);
           vec3 sun = sunColor * (pow(s, 900.0) * sunPower + pow(s, 12.0) * haze * 0.6 + pow(s, 3.0) * haze * 0.15);
           // облака: проекция на плоскость неба, 2 октавы шума, дрейф по ветру
@@ -52,7 +68,9 @@ export class SkyDome {
             vec2 cp = d.xz / (h + 0.12) * 1.6 + vec2(time * 0.004, time * 0.0015);
             float n = vnoise(cp) * 0.62 + vnoise(cp * 2.7 + 3.1) * 0.28 + vnoise(cp * 7.3) * 0.1;
             float cov = smoothstep(1.0 - clouds * 0.85, 1.12 - clouds * 0.55, n) * smoothstep(0.0, 0.18, h);
-            vec3 cloudLit = mix(horizon * 0.92, vec3(1.0) * (0.55 + 0.45 * sunPower / 3.0), 0.5) + sunColor * pow(s, 6.0) * 0.35 * min(sunPower, 1.0);
+            // облака светит небо (днём — почти белые, ночью — городская засветка снизу), плюс солнце сбоку
+            float skyL = max(max(horizon.r, horizon.g), horizon.b);
+            vec3 cloudLit = mix(horizon * 0.92, vec3(min(1.0, skyL * 1.25)) + sunColor * 0.2 * min(sunPower, 1.0), 0.5) + sunColor * pow(s, 6.0) * 0.35 * min(sunPower, 1.0);
             col = mix(col, mix(cloudLit, horizon, 0.25 * (1.0 - h)), cov * 0.9);
             sun *= 1.0 - cov * 0.85;
           }
@@ -75,8 +93,11 @@ export class SkyDome {
 
   set(o: {
     top: THREE.ColorRepresentation; horizon: THREE.ColorRepresentation; ground?: THREE.ColorRepresentation; sunDir: THREE.Vector3; sunPower: number; haze: number;
-    sunColor?: THREE.ColorRepresentation; clouds?: number; stars?: number; moon?: number;
+    sunColor?: THREE.ColorRepresentation; clouds?: number; stars?: number; moon?: number; phys?: number; physGain?: number; mie?: number;
   }): void {
+    this.u.phys.value = o.phys ?? 0;
+    this.u.physGain.value = o.physGain ?? 1;
+    this.u.mie.value = o.mie ?? 1;
     (this.u.top.value as THREE.Color).set(o.top);
     (this.u.horizon.value as THREE.Color).set(o.horizon);
     if (o.ground) (this.u.ground.value as THREE.Color).set(o.ground);

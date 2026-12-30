@@ -620,7 +620,7 @@ export class World {
     const preset = activePreset();
     this.sky.set({
       top: a.skyTop, horizon: a.skyHorizon, ground: a.skyGround, sunDir: a.sunDir, sunColor: a.night ? new THREE.Color("#c8d6ff") : a.sunColor,
-      sunPower: a.sunPower, haze: a.haze, clouds: a.clouds, stars: a.stars, moon: a.night && a.stars > 0 ? 1 : 0,
+      sunPower: a.sunPower, haze: a.haze, clouds: a.clouds, stars: a.stars, moon: a.night && a.stars > 0 ? 1 : 0, phys: a.phys, physGain: a.physGain, mie: a.mie,
     });
     this.scene.background = a.skyHorizon.clone();
     this.scene.fog = new THREE.FogExp2(a.fogColor, w.fog);
@@ -643,10 +643,10 @@ export class World {
     groundUniforms.uRain.value = w.rain ? 1 : 0;
     // фонари
     const lampK = a.lamps;
-    for (const m of this.windowMats) m.emissiveIntensity = a.night ? 1.6 : w.rain || w.id === "fog" ? 0.25 : 0;
+    for (const m of this.windowMats) m.emissiveIntensity = a.night ? 1.6 : w.id === "sunset" ? 0.55 : w.rain || w.id === "fog" ? 0.25 : 0;
     this.lampHeadMat.emissiveIntensity = lampK > 0.3 ? 6 * lampK : 0;
     this.lampFx?.set(lampK, w.rain ? 1 : w.id === "fog" ? 1.4 : 0.35, preset.lightShafts);
-    this.headlights.set(a.night ? 1 : w.id === "fog" || w.rain ? 0.35 : 0);
+    this.headlights.set(a.night ? 1 : w.id === "fog" || w.rain ? 0.35 : w.id === "sunset" ? 0.25 : 0);
     // общие униформы частиц/эффектов
     fxUniforms.sunDir.value.copy(a.sunDir);
     fxUniforms.sunColor.value.copy(a.sunColor).multiplyScalar(a.sunIntensity * 0.45);
