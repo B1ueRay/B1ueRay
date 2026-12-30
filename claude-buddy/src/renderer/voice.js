@@ -81,11 +81,16 @@ function splitLong(text, max = 120) {
       if (i >= 0) cut = Math.max(cut, i + o);
     }
     if (cut < max * 0.4) {
-      // по пробелу — но не внутри «8 100 000» и не посреди ссылки
+      // по пробелу — но не внутри «8 100 000» (цифра-пробел-три цифры); нет такого — по любому пробелу
       cut = -1;
-      for (let i = win.length - 1; i > 0; i--) if (win[i] === ' ' && !(/\d/.test(win[i - 1]) && /\d/.test(win[i + 1] || '')) && !/\S*:\/\/\S*$/.test(win.slice(0, i))) { cut = i; break; }
+      for (let i = win.length - 1; i > 0; i--) if (win[i] === ' ' && !(/\d$/.test(win.slice(0, i)) && /^\d{3}(?!\d)/.test(rest.slice(i + 1)))) { cut = i; break; }
+      if (cut < 20) cut = win.lastIndexOf(' ');
     }
-    if (cut < 20) cut = max;
+    if (cut < 20) {
+      // пробелов нет (длинная ссылка) — не рвём слово: до ближайшего пробела дальше
+      const sp = rest.indexOf(' ', max);
+      cut = sp > 0 ? sp : rest.length - 1;
+    }
     out.push(rest.slice(0, cut + 1).trim());
     rest = rest.slice(cut + 1).trim();
   }

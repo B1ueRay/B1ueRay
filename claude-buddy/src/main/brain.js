@@ -4,7 +4,7 @@
 const AnthropicMod = require('@anthropic-ai/sdk');
 const memory = require('./memory');
 // общий с окном и мобилкой модуль (ESM): Node 22 в Electron умеет require() для .mjs
-const { kidsPrompt, kidsMask } = require('../renderer/kids.mjs');
+const { kidsPrompt, kidsMask, kidsPrivate } = require('../renderer/kids.mjs');
 // [номера] страна для детских экстренных телефонов: язык и регион ОС из Electron, вне Electron — Intl
 function osLocale() {
   try {
@@ -439,7 +439,7 @@ class Brain {
           emit({ type: 'done', stop: 'end_turn' });
           return;
         }
-        if (allSilent && hasText) {
+        if (allSilent && hasText && !run.kidsPrivate) {
           // реплика уже сказана — память записали молча, без лишнего круга к API
           this.commit(pending);
           emit({ type: 'done', stop: 'end_turn' });
@@ -473,6 +473,7 @@ class Brain {
     const age = now - Math.max(this.lastSendAt, this.warmAt);
     const last = this.messages.at(-1);
     if (this.current || this.warming || !Array.isArray(last?.content) || this.warmKey !== this.shapeKey()) return false;
+    if (this.messages.length > MAX_HISTORY) return false; // следующий ход всё равно подрежет историю — греть то, что не прочтут, по 2× незачем
     if (age < WARM_AT || age >= WARM_TILL || now - this.lastSendAt > WARM_MAX || now - this.warmTry < 60000) return false;
     const i = last.content.findLastIndex((b) => !/thinking|fallback/.test(b.type));
     if (i < 0) return false;
@@ -591,6 +592,11 @@ class Brain {
         // текст на скриншоте может притворяться "обратной связью" — уроки себе в такие ходы не пишем
         if (input.about === 'self' && run.sawScreen) throw new Error('пока в разговоре есть скриншот, уроки себе не записываются — запиши, когда пользователь скажет это сам');
         if (typeof input.ask_later !== 'undefined' && typeof input.ask_later !== 'string') throw new Error('ask_later должен быть строкой');
+        // [приватность] детский режим: адрес, школу, телефон, фамилию ребёнка не храним, даже если модель забыла правило
+        if (this.getConfig().kidsMode && kidsPrivate(`${input.fact} ${input.ask_later || ''}`)) {
+          run.kidsPrivate = true; // второй круг нужен: модель забыла правило — пусть сама по-доброму объяснит, почему не запомнила
+          throw new Error('это личное (адрес, школа, телефон, фамилия) — в детском режиме такое не запоминается; по-доброму скажи, что такое лучше никому в интернете не рассказывать');
+        }
         // [14] вопрос на потом прозвучит без модели — в ход со скриншотом (чужой текст на экране) его не берём
         const askLater = run.sawScreen ? undefined : input.ask_later;
         const r = memory.remember(input.fact, input.about, askLater);

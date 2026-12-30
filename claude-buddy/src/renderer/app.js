@@ -7,7 +7,7 @@ import { IDEA, IDEA_SHRUG, IDEA_TASK, IDEA_NUDGE, KID_IDLE, KID_OPEN, KID_BACK, 
 import { moodOf } from './mood.mjs';
 import { Explainer } from './explainer.js';
 import { makeQuality } from './quality.mjs';
-import { REMIND, Reminders, remindParse, confirmLine, errLine, dupLine, listLine, cancelLine, fireLine, remindNote, setNote, focusOn } from './remind.mjs';
+import { REMIND, Reminders, remindParse, confirmLine, errLine, dupLine, listLine, cancelLine, onceHits, fireLine, remindNote, setNote, focusOn, quickAsk } from './remind.mjs';
 
 const api = window.buddy || (await import('./mock-bridge.js')).createMock();
 const $ = (id) => document.getElementById(id);
@@ -1386,6 +1386,7 @@ function send(text, withScreen = false) {
   const blocked = cfg.kidsMode && text ? kidsInput(text) : null;
   if (blocked) return kidsBlocked(text, blocked);
   if (text && !withScreen && remindLocal(text)) return; // [напоминания] «напомни через 20 минут…», «таймер», «помидор» — сами, без модели
+  if (text && !withScreen && quickLocal(text)) return; // [быстро] «который час», «какое число», «подбрось монетку» — сами, без модели
   // «ещё!», пока он хвалит за отгадку: звезда за ту загадку — уже его, и «ещё» — про новую (повторный starNow ниже — пустой)
   starNow(reply);
   if (cfg.kidsMode && text && !withScreen && STARS_ASK.test(text.trim())) {
@@ -3477,20 +3478,22 @@ function remindLocal(text) {
   }
   else if (p.act === 'cancel') {
     const r = reminders.pick(p);
-    if (p.once && r.gone?.some((x) => x.rep)) {
-      // «сегодня не напоминай про таблетки» — пропуск, правило остаётся; разовые из того же «отмени все на сегодня» — прочь
-      const once1 = r.gone.filter((x) => !x.rep);
-      r.skipped = reminders.skip(r.gone.filter((x) => x.rep), p.once);
+    if (p.once && r.gone?.length) {
+      // «сегодня не напоминай про таблетки» — пропуск, правило остаётся; разовые из «отмени все на сегодня» — только сегодняшние
+      const reps = r.gone.filter((x) => x.rep);
+      const once1 = r.gone.filter((x) => !x.rep && onceHits(x, p.once));
+      r.skipped = reps.length ? reminders.skip(reps, p.once) : [];
       if (once1.length) reminders.remove(once1.map((x) => x.id));
       r.once = p.once;
       r.gone = once1;
+      if (!reps.length && !once1.length) r.none = p.once === 'сегодня' || p.once === 'завтра' ? p.once : 'этот раз';
       note(`приложение пропустило ${p.once === 'один раз' || p.once === 'разок' ? 'один раз' : p.once}: ${r.skipped.map((x) => x.text || 'напоминание').join(', ')} — правило осталось${once1.length ? `; разовые отменило: ${once1.map((x) => x.text || 'напоминание').join(', ')}` : ''}`);
     } else if (r.gone?.length) {
       reminders.remove(r.gone.map((x) => x.id));
       note(`приложение отменило: ${cancelLine(r)[0].replace(/^Отменил\S*:?\s*/, '')}`);
     }
     line = cancelLine(r);
-    if (r.ask) rem.pending = { kind: 'cancel', at: Date.now() }; // «Какое отменить?» → «все» / «про воду»
+    if (r.ask) rem.pending = { kind: 'cancel', at: Date.now(), ...(p.once ? { once: p.once } : {}) }; // «Какое отменить?» → «все» / «про воду»
   } else {
     const r = reminders.add(p, Date.now(), { kids, night: kidNight });
     if (r.err === 'dup') line = dupLine(r.item);
@@ -3502,6 +3505,23 @@ function remindLocal(text) {
   }
   logChat('buddy', line[0]);
   whenShown(() => say(line[0], line[1], { noNote: true, words: true, raw: true }));
+  return true;
+}
+// [быстро] часы, календарь, монетка, кубик (remind.mjs → quickAsk): 0 ₽ и 0 мс, а случай — честный. Модель узнает, что он сказал,
+// из заметки «ты сам сказал: …» (say), — «а ещё раз?» она подхватит
+function quickLocal(text) {
+  const q = quickAsk(text, { kids: cfg.kidsMode, night: cfg.kidsMode && kidNight() });
+  if (!q) return false;
+  endWait();
+  touch();
+  hushReply();
+  els.input.value = '';
+  logChat('you', text);
+  logChat('buddy', q.line[0]);
+  whenShown(() => {
+    if (q.kind === 'coin' || q.kind === 'dice') pop(q.kind === 'coin' ? '🪙' : '🎲', 'small');
+    say(q.line[0], q.line[1], { words: true, raw: true, parts: q.parts });
+  });
   return true;
 }
 // системное уведомление: в Electron Notification из окна работает, если main разрешил 'notifications' (setPermissionCheckHandler)

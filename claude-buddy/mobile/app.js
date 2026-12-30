@@ -3,7 +3,7 @@
 // аккаунта пользователя (capability `sample`), фото с камеры и память в `db`.
 // Собирается в один HTML скриптом scripts/build-mobile.js.
 
-/* global BuddyScene, Voice, Sfx, IDEA, IDEA_SHRUG, IDEA_TASK, IDEA_NUDGE, KID_IDLE, KID_OPEN, KID_BACK, kidNight, kidNightPool, nextBreak, breakShown, ideaPool, starGate, starNote, starRefund, KID_POKES, KID_POKE3, RIDDLES, RIDDLE, RIDDLE_LEAD, RIDDLE_WAIT, RIDDLE_OFFER, FACT_OFFER, factWant, kidFacts, riddleWant, riddleNote, bankNote, kidIdle, nightKind, RIDDLE_AGAIN, riddleAgain, riddleHint, STARS_ASK, starsLine, holidayLines, newYearLines, KIDS_PROMPT, KIDS_NOTICE, kidsPrompt, kidsInput, kidsMask, kidsShown, kidsSoften, kidsWhole, Explainer, EXPLAINER_NAME, EXPLAINER_DESC, EXPLAINER_SCHEMA, EXPLAINER_PROMPT, explainerSpec, cartoonResult, REMIND, Reminders, remindParse, confirmLine, errLine, dupLine, listLine, cancelLine, fireLine, remindNote, setNote, focusOn */
+/* global BuddyScene, Voice, Sfx, IDEA, IDEA_SHRUG, IDEA_TASK, IDEA_NUDGE, KID_IDLE, KID_OPEN, KID_BACK, kidNight, kidNightPool, nextBreak, breakShown, ideaPool, starGate, starNote, starRefund, KID_POKES, KID_POKE3, RIDDLES, RIDDLE, RIDDLE_LEAD, RIDDLE_WAIT, RIDDLE_OFFER, FACT_OFFER, factWant, kidFacts, riddleWant, riddleNote, bankNote, kidIdle, nightKind, RIDDLE_AGAIN, riddleAgain, riddleHint, STARS_ASK, starsLine, holidayLines, newYearLines, KIDS_PROMPT, KIDS_NOTICE, kidsPrompt, kidsInput, kidsMask, kidsShown, kidsSoften, kidsWhole, kidsPrivate, Explainer, EXPLAINER_NAME, EXPLAINER_DESC, EXPLAINER_SCHEMA, EXPLAINER_PROMPT, explainerSpec, cartoonResult, REMIND, Reminders, remindParse, confirmLine, errLine, dupLine, listLine, cancelLine, onceHits, fireLine, remindNote, setNote, focusOn, quickAsk */
 const $ = (id) => document.getElementById(id);
 const els = {
   canvas: $('scene'), bubble: $('bubble'), bubbleText: $('bubbleText'), status: $('status'),
@@ -1503,6 +1503,8 @@ const memoryTools = (photoTurn, epoch = memEpoch) => [
       const kind = input.about === 'self' ? 'self' : 'user';
       if (!fact) throw new Error('пустой факт');
       if (SECRET_RE.test(fact)) throw new Error('похоже на секрет — такое не запоминаю');
+      // [приватность] детский режим: адрес, школу, телефон, фамилию ребёнка не храним (память телефона — в облаке claude.ai)
+      if (settings.kids && kidsPrivate(`${fact} ${input.ask_later || ''}`)) throw new Error('это личное (адрес, школа, телефон, фамилия) — в детском режиме такое не запоминается; по-доброму скажи, что такое лучше никому в интернете не рассказывать');
       if (kind === 'self' && photoTurn) throw new Error('пока в разговоре есть фото, уроки себе не записываются — запиши, когда пользователь скажет это сам');
       if (input.ask_later != null && typeof input.ask_later !== 'string') throw new Error('ask_later должен быть строкой');
       // [15] вопрос на потом прозвучит без модели — только к фактам о пользователе и не пока в разговоре есть фото (текст на снимке чужой)
@@ -1586,6 +1588,14 @@ function trimTurns(list) {
     return c === t.content ? t : { ...t, content: c };
   });
 }
+// [цена] кэша у sample нет: описания remember/forget (~350 токенов) и служебный промпт инструментов едут в КАЖДОМ ходе.
+// В «ага», «ха-ха», «спасибо», «давай», «ещё» запоминать нечего — такой ход идёт без них. Только если перед этим он сам
+// не спрашивал «запомнить?» / «забыть?»: тогда «да» — это команда памяти
+const BARE_W = 'а|да|ага|угу|неа|нет|ок|окей|ok|okay|ладно|хорошо|понятно|ясно|пон|ха|хах|лол|ору|спасибо|спс|пасиб|пасибо|благодарю|класс|круто|супер|клево|прикольно|ого|вау|ух|ты|ура|давай|еще|ну|норм|нормально|точно|конечно|верно|согласен|согласна|пока|привет|ой|мда|хм|угадал|правильно|молодец|отлично|good|nice|cool|thanks|yes|no|lol';
+const BARE_RE = new RegExp(`^(?:(?:${BARE_W})(?![\\p{L}])[\\s,.!?)…]*){1,3}$`, 'iu');
+const bareReply = (t) =>
+  BARE_RE.test(String(t).toLowerCase().replace(/ё/g, 'е').replace(/[\p{Extended_Pictographic}\uFE0F\u200D]/gu, ' ').replace(/(\p{L})\1{2,}/gu, '$1').replace(/(?<![\p{L}])а?(?:х[аеи]-?)+х?(?![\p{L}])/gu, 'ха').trim()) &&
+  !/запомн|запис|забы|забуд|сохран|памят/iu.test(lastBuddy.at > Date.now() - 10 * 60000 ? lastBuddy.text : '');
 const PHOTO_NOW = '[Пользователь прислал фото с камеры телефона — оно приложено.]';
 const PHOTO_OLD = '[Тут пользователь присылал фото — сейчас оно уже не приложено.]';
 let sampleDead = null; // постоянный отказ Claude в этом просмотре: [фраза, эмоция]
@@ -1599,7 +1609,10 @@ async function shrinkPhoto(f, max = 1568) {
     const k = Math.min(1, max / Math.max(bmp.width, bmp.height));
     if (k === 1 && f.size < 1.5e6) return f;
     const c = Object.assign(document.createElement('canvas'), { width: Math.round(bmp.width * k), height: Math.round(bmp.height * k) });
-    c.getContext('2d').drawImage(bmp, 0, 0, c.width, c.height);
+    const g = c.getContext('2d');
+    g.fillStyle = '#fff'; // PNG с прозрачностью → JPEG: без подложки фон чёрный и чёрный рисунок пропадает
+    g.fillRect(0, 0, c.width, c.height);
+    g.drawImage(bmp, 0, 0, c.width, c.height);
     bmp.close?.();
     const type = !els.photo.accept || els.photo.accept.includes('image/jpeg') ? 'image/jpeg' : f.type;
     const b = await new Promise((r) => c.toBlob(r, type, 0.85));
@@ -1614,6 +1627,7 @@ async function send(text, photo) {
   const blocked = settings.kids && text ? kidsInput(text) : null;
   if (blocked) return kidsBlocked(text, blocked);
   if (text && !photo && remindLocal(text)) return; // [напоминания] сами, без модели — работает и без доступа к Claude
+  if (text && !photo && quickLocal(text)) return; // [быстро] «который час», «какое число», «подбрось монетку» — сами, без модели
   // «ещё!», пока он хвалит за отгадку: звезда за ту загадку — уже его, и «ещё» — про новую (повторный starNow ниже — пустой)
   starNow(reply);
   endWait();
@@ -1750,6 +1764,7 @@ async function send(text, photo) {
     // схема объяснялки весит ~1 тыс. токенов на КАЖДЫЙ ход (кэша промпта у sample нет) — шлём её, только когда вопрос похож на «почему/как устроено»
     const wantsExpl = canTools && settings.explainers && (explainer.open || Boolean(photo) || (EXPLAIN_RE.test(text || '') && !NO_EXPLAIN_RE.test(text || '')) || Boolean(idea.sent?.show));
     const base = wantsExpl ? `${RULES}\n\n${EXPLAINER_PROMPT}` : RULES;
+    const memNow = memOk && !(text && !photo && bareReply(text)); // [цена] «ага», «ха-ха», «спасибо» — без инструментов памяти
     // детям строка «мат разрешён» спорила с детскими правилами — убираем её, а не надеемся, что победит KIDS_PROMPT
     const rules = settings.kids ? `${base.replace(SWEAR_OK, '').replace(', «помидор» — и', ' — и')}\n\n${kidsPrompt()}` : base; // детям помидор выключен // [номера] по локали телефона
     const { text: full } = await sample([{ role: 'user', content: `${rules}\n\n${memoryBlock()}` }, ...trimTurns(turns)], {
@@ -1757,7 +1772,7 @@ async function send(text, photo) {
       signal: myCtl.signal,
       modelTier: settings.smart ? 'default' : 'quick',
       images: photo ? [await shrinkPhoto(photo)] : undefined,
-      tools: canTools && (memOk || wantsExpl) ? [...(memOk ? memoryTools(sawPhoto) : []), ...(wantsExpl ? [explainerTool(r)] : [])] : undefined,
+      tools: canTools && (memNow || wantsExpl) ? [...(memNow ? memoryTools(sawPhoto) : []), ...(wantsExpl ? [explainerTool(r)] : [])] : undefined,
       onText: ({ text: t }) => {
         if (reply !== r) return;
         scene.setActivity({ thinking: false, looking: false });
@@ -2039,7 +2054,7 @@ function layoutExplainer() {
   scene.resize();
 }
 // [цена] «почему ты…», «сколько тебе лет», «покажи сальто», «смотрел мультик» — про самого колобка, трюк или быт: схема (~1,7 тыс. токенов) не нужна
-const NO_EXPLAIN_RE = /(?:^|[^\p{L}])(?:почему|зачем|отчего|сколько|расскажи\s+(?:про|о)|что\s+будет\s+если)\s+(?:ты|тебе|тебя|себе|себя|у\s+тебя|я\s+тебя)(?!\p{L})|сколько\s+(?:у\s+меня|времени|время|сейчас)|покажи\s+(?:сальто|трюк|танец|фокус|джетпак|как\s+ты)|(?:смотрел|смотрела|видел|видела|любишь|люблю)\s+мульт/iu;
+const NO_EXPLAIN_RE = /(?:^|[^\p{L}])(?:почему|зачем|отчего|сколько|расскажи\s+(?:про|о)|что\s+будет\s+если)\s+(?:ты|тебе|тебя|себе|себя|у\s+тебя|я\s+тебя)(?!\p{L})|покажи\s+(?:сальто|трюк|танец|фокус|джетпак|как\s+ты)|(?:смотрел|смотрела|видел|видела|любишь|люблю)\s+мульт(?![\s\S]*(?:покажи|нарисуй|объясни))/iu; // «сколько у меня костей», «сколько летит свет» — объяснялка нужна
 const EXPLAIN_RE = /почему|зачем|отчего|откуда|как\s+(?:устро|работа|появ|получа|раст|лета|плава|делают|сделан|выгляд|образ)|объясни|расскажи\s+(?:как|про|о)|что\s+(?:такое|будет|если)|из\s+чего|покажи|нарисуй|мульт|видео|ролик|сколько|где\s+живут|why|how\s|what\s+is|explain|show\s+me/i;
 function explainerTool(r) {
   return {
@@ -3273,20 +3288,22 @@ function remindLocal(text) {
   }
   else if (p.act === 'cancel') {
     const r = reminders.pick(p);
-    if (p.once && r.gone?.some((x) => x.rep)) {
-      // «сегодня не напоминай про таблетки» — пропуск, правило остаётся; разовые из того же «отмени все на сегодня» — прочь
-      const once1 = r.gone.filter((x) => !x.rep);
-      r.skipped = reminders.skip(r.gone.filter((x) => x.rep), p.once);
+    if (p.once && r.gone?.length) {
+      // «сегодня не напоминай про таблетки» — пропуск, правило остаётся; разовые из «отмени все на сегодня» — только сегодняшние
+      const reps = r.gone.filter((x) => x.rep);
+      const once1 = r.gone.filter((x) => !x.rep && onceHits(x, p.once));
+      r.skipped = reps.length ? reminders.skip(reps, p.once) : [];
       if (once1.length) reminders.remove(once1.map((x) => x.id));
       r.once = p.once;
       r.gone = once1;
+      if (!reps.length && !once1.length) r.none = p.once === 'сегодня' || p.once === 'завтра' ? p.once : 'этот раз';
       note(`приложение пропустило ${p.once === 'один раз' || p.once === 'разок' ? 'один раз' : p.once}: ${r.skipped.map((x) => x.text || 'напоминание').join(', ')} — правило осталось${once1.length ? `; разовые отменило: ${once1.map((x) => x.text || 'напоминание').join(', ')}` : ''}`);
     } else if (r.gone?.length) {
       reminders.remove(r.gone.map((x) => x.id));
       note(`приложение отменило: ${cancelLine(r)[0].replace(/^Отменил\S*:?\s*/, '')}`);
     }
     line = cancelLine(r);
-    if (r.ask) rem.pending = { kind: 'cancel', at: Date.now() }; // «Какое отменить?» → «все» / «про воду»
+    if (r.ask) rem.pending = { kind: 'cancel', at: Date.now(), ...(p.once ? { once: p.once } : {}) }; // «Какое отменить?» → «все» / «про воду»
   } else {
     const r = reminders.add(p, Date.now(), { kids, night: kidNight });
     if (r.err === 'dup') line = dupLine(r.item);
@@ -3299,6 +3316,20 @@ function remindLocal(text) {
   }
   logChat('buddy', line[0]);
   say(line[0], line[1], { noNote: true, words: true, raw: true });
+  return true;
+}
+// [быстро] часы, календарь, монетка, кубик (remind.mjs → quickAsk): 0 токенов и 0 мс, работает и без доступа к Claude
+function quickLocal(text) {
+  const q = quickAsk(text, { kids: settings.kids, night: settings.kids && kidNight() });
+  if (!q) return false;
+  endWait();
+  touch();
+  unlockAudio();
+  hushReply();
+  logChat('you', text);
+  logChat('buddy', q.line[0]);
+  if (q.kind === 'coin' || q.kind === 'dice') pop(q.kind === 'coin' ? '🪙' : '🎲', 'small');
+  say(q.line[0], q.line[1], { words: true, raw: true });
   return true;
 }
 function remindTick() {

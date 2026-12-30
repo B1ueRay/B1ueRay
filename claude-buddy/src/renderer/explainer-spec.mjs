@@ -117,7 +117,9 @@ export function explainerSpec(input, mask = (t) => t) {
     if (!o || typeof o !== 'object' || Array.isArray(o)) continue;
     const k0 = typeof o.kind === 'string' ? o.kind.trim().toLowerCase() : '';
     // фон/пол/небо-подложка — не объект: иначе огромный шар закрывает сцену. {} без ничего — мусор
-    if (/^(?:background|backdrop|bg|ground|floor|scene|фон|пол|земля-фон)$/.test(k0) && !o.emoji && !o.label) continue; // фон/пол с эмодзи или подписью — предмет; «plane» — самолёт (✈️), не фон
+    // фон/пол — только с настоящим эмодзи (🟫 земля), и не крупнее полутора; с одной подписью «Небо» вышел бы шар посреди сцены. «plane» — самолёт ✈️
+    const bg = /^(?:background|backdrop|bg|ground|floor|scene|фон|пол|земля-фон)$/.test(k0);
+    if (bg && !emoji(o.emoji)) continue;
     if (!k0 && !o.emoji && !o.label && !o.id) continue;
     const k1 = KINDS.has(k0) ? k0 : KIND_ALIAS[k0];
     const guess = KIND_EMOJI[k0] || KIND_EMOJI[str(o.emoji, 24).toLowerCase()] || KIND_EMOJI[str(o.id, 24).toLowerCase()];
@@ -128,7 +130,7 @@ export function explainerSpec(input, mask = (t) => t) {
       id,
       kind,
       color: color(o.color),
-      size: clampN(o.size, 0.2, k1 || KIND_EMOJI[k0] ? 4 : 1.5, 1), // незнакомая фигура-шар — не больше полутора
+      size: clampN(o.size, 0.2, !bg && (k1 || KIND_EMOJI[k0]) ? 4 : 1.5, 1), // незнакомая фигура-шар — не больше полутора
       pos: vec(o.pos, [0, 0, 0]),
       label: m(str(o.label, 28)),
       spin: clampN(o.spin, -2, 2, 0),
