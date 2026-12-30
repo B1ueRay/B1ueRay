@@ -1,0 +1,41 @@
+name: coches
+on:
+  push:
+    branches: [main]
+    paths: ["coches/**", ".github/workflows/coches.yml"]
+  pull_request:
+    paths: ["coches/**", ".github/workflows/coches.yml"]
+permissions:
+  contents: read
+defaults:
+  run:
+    working-directory: coches
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with: { node-version: 24, cache: npm, cache-dependency-path: coches/package-lock.json }
+      - run: npm ci
+      - run: npm run typecheck
+      - run: npm test
+  e2e:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with: { node-version: 24, cache: npm, cache-dependency-path: coches/package-lock.json }
+      - run: npm ci
+      - run: npx playwright install --with-deps chromium
+      - run: npm run test:e2e
+  mobile:
+    runs-on: ubuntu-latest
+    env: { CI: "1", EXPO_NO_TELEMETRY: "1", EXPO_PUBLIC_API_URL: "https://example.invalid" }
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with: { node-version: 24, cache: npm, cache-dependency-path: coches/**/package-lock.json }
+      - run: npm ci && npm ci --prefix mobile
+      - run: cd mobile && npx tsc --noEmit
+      - run: cd mobile && npx expo export --platform ios --platform android --output-dir "$RUNNER_TEMP/app"

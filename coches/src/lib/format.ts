@@ -1,0 +1,11 @@
+import { INTL, type Locale } from "@/i18n";
+export const eur = (l: Locale, n: number) => new Intl.NumberFormat(INTL[l], { style: "currency", currency: "EUR", maximumFractionDigits: 0, useGrouping: "always" } as Intl.NumberFormatOptions).format(n);
+export const eurCents = (l: Locale, c: number) => new Intl.NumberFormat(INTL[l], { style: "currency", currency: "EUR" }).format(c / 100);
+export const num = (l: Locale, n: number) => new Intl.NumberFormat(INTL[l], { useGrouping: "always", maximumFractionDigits: 1 } as Intl.NumberFormatOptions).format(n);
+export const day = (l: Locale, d: Date | string) => new Intl.DateTimeFormat(INTL[l], { day: "numeric", month: "short", year: "numeric", timeZone: "Europe/Madrid" }).format(new Date(d));
+export const dateTime = (l: Locale, d: Date | string) => new Intl.DateTimeFormat(INTL[l], { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit", timeZone: "Europe/Madrid" }).format(new Date(d));
+import { makeName } from "@/data/catalog";
+import { slugify } from "./slug";
+type T = { id: number; make: string; modelName: string; version: string; year: number };
+export const listingTitle = (l: Omit<T, "id" | "year">) => [makeName(l.make), l.modelName, l.version].filter(Boolean).join(" ");
+export const listingPath = (l: T) => `/anuncio/${slugify(`${listingTitle(l)} ${l.year}`)}-${l.id}`;

@@ -1,0 +1,50 @@
+@import "tailwindcss";
+@source not "../../mobile";
+@font-face { font-family: "Overpass"; src: url("@fontsource-variable/overpass/files/overpass-latin-wght-normal.woff2") format("woff2"); font-weight: 100 900; font-display: swap; unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+2000-206F, U+20AC, U+2122; }
+@font-face { font-family: "Overpass"; src: url("@fontsource-variable/overpass/files/overpass-cyrillic-wght-normal.woff2") format("woff2"); font-weight: 100 900; font-display: swap; unicode-range: U+0301, U+0400-045F, U+0490-0491, U+04B0-04B1, U+2116; }
+
+/* Spanish motorway signage: blue panel, white rule inside the edge, yellow for roadworks (= paid or attention). */
+@theme {
+  --font-sans: "Overpass", "Highway Gothic", system-ui, sans-serif;
+  --color-via: #0a4a9e; --color-via-dark: #07367a; --color-via-soft: #e3ecf8;
+  --color-ink: #17202c; --color-mute: #56616f; --color-line: #d3dae2; --color-field: #eef2f6; --color-paper: #ffffff;
+  --color-obra: #ffc91f; --color-obra-soft: #fff6d6; --color-obra-ink: #5b4300;
+  --color-ok: #0b7a4b; --color-ok-soft: #e0f3ea; --color-bad: #b3261e; --color-bad-soft: #fbe9e7;
+  --radius-sign: 14px; --radius-box: 8px; --radius-ctl: 6px;
+}
+@layer base {
+  html { background: var(--color-field); color: var(--color-ink); scroll-padding-top: 5rem; -webkit-text-size-adjust: 100%; }
+  body { font-family: var(--font-sans); font-size: 1rem; line-height: 1.5; min-height: 100dvh; font-variant-numeric: tabular-nums; }
+  h1, h2, h3 { line-height: 1.15; font-weight: 800; letter-spacing: -0.012em; text-wrap: balance; }
+  h1 { font-size: clamp(1.6rem, 1.2rem + 1.6vw, 2.4rem); }
+  h2 { font-size: clamp(1.25rem, 1.1rem + 0.7vw, 1.6rem); }
+  h3 { font-size: 1.125rem; }
+  a { color: inherit; }
+  button, select, label[for], summary { cursor: pointer; }
+  :focus-visible { outline: 3px solid var(--color-obra); outline-offset: 2px; box-shadow: 0 0 0 2px var(--color-ink); border-radius: 4px; }
+  @media (prefers-reduced-motion: reduce) { *, ::before, ::after { animation: none !important; transition: none !important; scroll-behavior: auto !important; } }
+}
+@layer components {
+  .wrap { width: min(1200px, 100% - 2rem); margin-inline: auto; }
+  .btn { display: inline-flex; align-items: center; justify-content: center; gap: .5rem; min-height: 44px; padding: .5rem 1.1rem .4rem; border-radius: var(--radius-ctl); font-weight: 700; border: 2px solid transparent; text-align: center; line-height: 1.2; }
+  .btn:disabled { opacity: .55; cursor: not-allowed; }
+  .btn-main { background: var(--color-via); color: #fff; } .btn-main:hover { background: var(--color-via-dark); }
+  .btn-obra { background: var(--color-obra); color: var(--color-ink); } .btn-obra:hover { background: #f2bb00; }
+  .btn-line { border-color: var(--color-via); color: var(--color-via); background: #fff; } .btn-line:hover { background: var(--color-via-soft); }
+  .btn-text { color: var(--color-via); padding-inline: .5rem; text-decoration: underline; text-underline-offset: 3px; }
+  .btn-bad { border-color: var(--color-bad); color: var(--color-bad); background: #fff; }
+  .field { display: grid; gap: .3rem; align-content: start; } .field > label, .field > .lbl { font-weight: 700; font-size: .925rem; }
+  .input { width: 100%; min-height: 44px; border: 1.5px solid #8b97a5; border-radius: var(--radius-ctl); background: #fff; color: var(--color-ink); padding: .5rem .7rem .4rem; }
+  .input:hover { border-color: var(--color-via); } .input[aria-invalid="true"] { border-color: var(--color-bad); }
+  .check { display: flex; gap: .6rem; align-items: flex-start; min-height: 32px; } .check input { width: 20px; height: 20px; margin-top: .1rem; accent-color: var(--color-via); flex: none; }
+  .hint { color: var(--color-mute); font-size: .875rem; } .err { color: var(--color-bad); font-size: .9rem; font-weight: 600; }
+  .panel { background: #fff; border: 1px solid var(--color-line); border-radius: var(--radius-box); padding: 1.25rem; }
+  .note { border-left: 5px solid var(--color-via); background: var(--color-via-soft); padding: .75rem 1rem; } .note-obra { border-color: var(--color-obra); background: var(--color-obra-soft); } .note-ok { border-color: var(--color-ok); background: var(--color-ok-soft); } .note-bad { border-color: var(--color-bad); background: var(--color-bad-soft); }
+  .tag { display: inline-flex; align-items: center; gap: .25rem; font-size: .8125rem; font-weight: 700; padding: .2rem .5rem .1rem; border-radius: 4px; background: var(--color-field); white-space: nowrap; }
+  .tag-obra { background: var(--color-obra); } .tag-ok { background: var(--color-ok-soft); color: var(--color-ok); } .tag-bad { background: var(--color-bad-soft); color: var(--color-bad); } .tag-via { background: var(--color-via-soft); color: var(--color-via-dark); }
+  /* The road sign: used once per page at most */
+  .sign { background: var(--color-via); color: #fff; border-radius: var(--radius-sign); padding: 6px; } .sign > .sign-in { border: 3px solid #fff; border-radius: 9px; padding: clamp(1rem, 2.5vw, 1.75rem); }
+  .prose { max-width: 72ch; } .prose > * + * { margin-top: 1rem; } .prose h2 { margin-top: 2.25rem; } .prose h3 { margin-top: 1.5rem; } .prose ul { list-style: disc; padding-left: 1.3rem; } .prose ol { list-style: decimal; padding-left: 1.3rem; } .prose li + li { margin-top: .35rem; } .prose a { color: var(--color-via); text-decoration: underline; text-underline-offset: 3px; } .prose table { width: 100%; border-collapse: collapse; } .prose th, .prose td { text-align: left; padding: .5rem .6rem; border-bottom: 1px solid var(--color-line); vertical-align: top; }
+  .table { width: 100%; border-collapse: collapse; } .table th { text-align: left; font-size: .875rem; color: var(--color-mute); } .table th, .table td { padding: .6rem .7rem; border-bottom: 1px solid var(--color-line); vertical-align: top; }
+}
+@media print { header.site, footer.site, .no-print, .tabbar { display: none !important; } html { background: #fff; } }
