@@ -1,0 +1,27 @@
+import { defineDict } from ".";
+export const common = defineDict({
+  es: {
+    skip: "Saltar al contenido", publish: "Vender mi coche", login: "Entrar", signup: "Crear cuenta", logout: "Salir", account: "Mi cuenta", favorites: "Favoritos", messages: "Mensajes", menu: "Menú", close: "Cerrar", language: "Idioma",
+    nav: { valuation: "Tasar coche", dealers: "Concesionarios", guides: "Guías", reviews: "Opiniones", tools: "Herramientas" },
+    save: "Guardar", saved: "Guardado", cancel: "Cancelar", delete: "Eliminar", edit: "Editar", send: "Enviar", search: "Buscar", all: "Todos", back: "Volver", next: "Siguiente", prev: "Anterior", yes: "Sí", no: "No", required: "obligatorio", sponsored: "Patrocinado", ad: "Publicidad", photo: "Foto", noPhoto: "Sin foto", loading: "Cargando…",
+    addFav: "Guardar en favoritos", removeFav: "Quitar de favoritos", compare: "Comparar", comparing: "En la comparación", perMonth: "al mes", vatIncluded: "IVA incluido", demoCar: "Anuncio de ejemplo",
+    error: "Algo ha fallado. Inténtalo de nuevo.", tooMany: "Demasiados intentos. Espera unos minutos.", loginNeeded: "Entra en tu cuenta para continuar.", invalid: "Revisa los campos marcados.",
+    footer: { buy: "Comprar", sell: "Vender", help: "Ayuda", legal: "Legal", transfer: "Coste de la transferencia", finance: "Calculadora de cuota", contract: "Contrato de compraventa", compare: "Comparar coches", pro: "Para profesionales", ads: "Anúnciate", safety: "Compra segura", contact: "Contacto", report: "Denunciar contenido", ranking: "Cómo ordenamos", priceHow: "Cómo calculamos el precio", notice: "Aviso legal", privacy: "Privacidad", cookies: "Cookies", terms: "Condiciones", proTerms: "Condiciones profesionales", accessibility: "Accesibilidad", withdraw: "Desistir de una compra", tagline: "Compraventa de vehículos en España. No intervenimos en la venta ni cobramos comisión.", demo: "Versión de demostración: los anuncios y concesionarios son ficticios." },
+  },
+  en: {
+    skip: "Skip to content", publish: "Sell my car", login: "Log in", signup: "Sign up", logout: "Log out", account: "My account", favorites: "Favourites", messages: "Messages", menu: "Menu", close: "Close", language: "Language",
+    nav: { valuation: "Value a car", dealers: "Dealers", guides: "Guides", reviews: "Reviews", tools: "Tools" },
+    save: "Save", saved: "Saved", cancel: "Cancel", delete: "Delete", edit: "Edit", send: "Send", search: "Search", all: "All", back: "Back", next: "Next", prev: "Previous", yes: "Yes", no: "No", required: "required", sponsored: "Sponsored", ad: "Advertising", photo: "Photo", noPhoto: "No photo", loading: "Loading…",
+    addFav: "Save to favourites", removeFav: "Remove from favourites", compare: "Compare", comparing: "In comparison", perMonth: "per month", vatIncluded: "VAT included", demoCar: "Sample ad",
+    error: "Something went wrong. Try again.", tooMany: "Too many attempts. Wait a few minutes.", loginNeeded: "Log in to continue.", invalid: "Check the highlighted fields.",
+    footer: { buy: "Buy", sell: "Sell", help: "Help", legal: "Legal", transfer: "Transfer cost", finance: "Instalment calculator", contract: "Sale contract", compare: "Compare cars", pro: "For dealers", ads: "Advertise", safety: "Buy safely", contact: "Contact", report: "Report content", ranking: "How we rank ads", priceHow: "How we estimate prices", notice: "Legal notice", privacy: "Privacy", cookies: "Cookies", terms: "Terms", proTerms: "Dealer terms", accessibility: "Accessibility", withdraw: "Withdraw from a purchase", tagline: "Vehicle classifieds in Spain. We take no part in the sale and charge no commission.", demo: "Demo version: ads and dealers are fictional." },
+  },
+  ru: {
+    skip: "К содержанию", publish: "Продать авто", login: "Войти", signup: "Регистрация", logout: "Выйти", account: "Мой кабинет", favorites: "Избранное", messages: "Сообщения", menu: "Меню", close: "Закрыть", language: "Язык",
+    nav: { valuation: "Оценить авто", dealers: "Дилеры", guides: "Гайды", reviews: "Отзывы", tools: "Инструменты" },
+    save: "Сохранить", saved: "Сохранено", cancel: "Отмена", delete: "Удалить", edit: "Изменить", send: "Отправить", search: "Найти", all: "Все", back: "Назад", next: "Дальше", prev: "Назад", yes: "Да", no: "Нет", required: "обязательно", sponsored: "Реклама", ad: "Реклама", photo: "Фото", noPhoto: "Без фото", loading: "Загрузка…",
+    addFav: "В избранное", removeFav: "Убрать из избранного", compare: "Сравнить", comparing: "В сравнении", perMonth: "в месяц", vatIncluded: "с НДС", demoCar: "Пример объявления",
+    error: "Что-то сломалось. Попробуйте ещё раз.", tooMany: "Слишком много попыток. Подождите пару минут.", loginNeeded: "Войдите, чтобы продолжить.", invalid: "Проверьте отмеченные поля.",
+    footer: { buy: "Купить", sell: "Продать", help: "Помощь", legal: "Документы", transfer: "Стоимость переоформления", finance: "Калькулятор платежа", contract: "Договор купли-продажи", compare: "Сравнить авто", pro: "Для дилеров", ads: "Реклама на сайте", safety: "Безопасная покупка", contact: "Контакты", report: "Пожаловаться", ranking: "Как мы сортируем", priceHow: "Как мы считаем цену", notice: "Правовая информация", privacy: "Конфиденциальность", cookies: "Cookies", terms: "Условия", proTerms: "Условия для дилеров", accessibility: "Доступность", withdraw: "Отказаться от покупки", tagline: "Объявления о продаже авто в Испании. Мы не участвуем в сделке и не берём комиссию.", demo: "Демо-версия: объявления и дилеры вымышленные." },
+  },
+});

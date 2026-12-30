@@ -1,0 +1,51 @@
+import { defineDict } from ".";
+/** Shared vocabulary for vehicle attributes. Keys match src/data/catalog.ts and DB values. */
+export const labels = defineDict({
+  es: {
+    category: { coches: "Coches", motos: "Motos", furgonetas: "Furgonetas", autocaravanas: "Autocaravanas" },
+    fuel: { gasolina: "Gasolina", diesel: "Diésel", hibrido: "Híbrido", phev: "Híbrido enchufable", electrico: "Eléctrico", glp: "GLP", gnc: "GNC" },
+    transmission: { manual: "Manual", automatico: "Automático" },
+    body: { utilitario: "Utilitario", compacto: "Compacto", berlina: "Berlina", familiar: "Familiar", suv: "SUV", monovolumen: "Monovolumen", coupe: "Coupé", cabrio: "Descapotable", pickup: "Pick-up", scooter: "Scooter", naked: "Naked", trail: "Trail", deportiva: "Deportiva", custom: "Custom", touring: "Touring", enduro: "Enduro", furgon: "Furgón", combi: "Combi", chasis: "Chasis", camper: "Camper", perfilada: "Perfilada", capuchina: "Capuchina", integral: "Integral" },
+    drivetrain: { delantera: "Delantera", trasera: "Trasera", "4x4": "4x4" },
+    badge: { "0": "Etiqueta 0", ECO: "Etiqueta ECO", C: "Etiqueta C", B: "Etiqueta B", none: "Sin etiqueta" },
+    color: { blanco: "Blanco", negro: "Negro", gris: "Gris", plata: "Plata", azul: "Azul", rojo: "Rojo", verde: "Verde", amarillo: "Amarillo", naranja: "Naranja", marron: "Marrón", beige: "Beige", otro: "Otro" },
+    condition: { used: "Segunda mano", km0: "Km 0", new: "Nuevo" },
+    seller: { particular: "Particular", profesional: "Profesional" },
+    deal: { great: "Precio muy bueno", good: "Buen precio", fair: "Precio de mercado", high: "Por encima del mercado" },
+    status: { draft: "Borrador", pending: "En revisión", active: "Publicado", paused: "En pausa", sold: "Vendido", rejected: "Rechazado", expired: "Caducado", removed: "Retirado" },
+    equipGroup: { seguridad: "Seguridad", confort: "Confort", tecnologia: "Tecnología", exterior: "Exterior" },
+    equip: { abs: "ABS", esp: "Control de estabilidad", airbags: "Airbags laterales", isofix: "Isofix", frenada_emergencia: "Frenada de emergencia", angulo_muerto: "Aviso de ángulo muerto", aviso_carril: "Aviso de cambio de carril", lectura_senales: "Lectura de señales", climatizador: "Climatizador", aire: "Aire acondicionado", asientos_calefactados: "Asientos calefactados", cuero: "Tapicería de cuero", techo_panoramico: "Techo panorámico", llave_manos_libres: "Llave manos libres", maletero_electrico: "Maletero eléctrico", crucero: "Control de crucero", crucero_adaptativo: "Crucero adaptativo", volante_multifuncion: "Volante multifunción", navegador: "Navegador", carplay: "Apple CarPlay", android_auto: "Android Auto", bluetooth: "Bluetooth", camara_trasera: "Cámara trasera", sensores_aparcamiento: "Sensores de aparcamiento", cuadro_digital: "Cuadro digital", carga_inalambrica: "Carga inalámbrica", sonido_premium: "Sonido prémium", faros_led: "Faros LED", llantas: "Llantas de aleación", bola_remolque: "Bola de remolque", barras_techo: "Barras de techo", lunas_tintadas: "Lunas tintadas" },
+  },
+  en: {
+    category: { coches: "Cars", motos: "Motorbikes", furgonetas: "Vans", autocaravanas: "Motorhomes" },
+    fuel: { gasolina: "Petrol", diesel: "Diesel", hibrido: "Hybrid", phev: "Plug-in hybrid", electrico: "Electric", glp: "LPG", gnc: "CNG" },
+    transmission: { manual: "Manual", automatico: "Automatic" },
+    body: { utilitario: "City car", compacto: "Hatchback", berlina: "Saloon", familiar: "Estate", suv: "SUV", monovolumen: "MPV", coupe: "Coupé", cabrio: "Convertible", pickup: "Pick-up", scooter: "Scooter", naked: "Naked", trail: "Adventure", deportiva: "Sports", custom: "Cruiser", touring: "Touring", enduro: "Enduro", furgon: "Panel van", combi: "Combi", chasis: "Chassis cab", camper: "Camper van", perfilada: "Low profile", capuchina: "Overcab", integral: "A-class" },
+    drivetrain: { delantera: "Front-wheel", trasera: "Rear-wheel", "4x4": "4x4" },
+    badge: { "0": "0 badge", ECO: "ECO badge", C: "C badge", B: "B badge", none: "No badge" },
+    color: { blanco: "White", negro: "Black", gris: "Grey", plata: "Silver", azul: "Blue", rojo: "Red", verde: "Green", amarillo: "Yellow", naranja: "Orange", marron: "Brown", beige: "Beige", otro: "Other" },
+    condition: { used: "Used", km0: "Pre-registered", new: "New" },
+    seller: { particular: "Private seller", profesional: "Dealer" },
+    deal: { great: "Very good price", good: "Good price", fair: "Market price", high: "Above market" },
+    status: { draft: "Draft", pending: "In review", active: "Live", paused: "Paused", sold: "Sold", rejected: "Rejected", expired: "Expired", removed: "Removed" },
+    equipGroup: { seguridad: "Safety", confort: "Comfort", tecnologia: "Technology", exterior: "Exterior" },
+    equip: { abs: "ABS", esp: "Stability control", airbags: "Side airbags", isofix: "Isofix", frenada_emergencia: "Emergency braking", angulo_muerto: "Blind spot warning", aviso_carril: "Lane departure warning", lectura_senales: "Traffic sign recognition", climatizador: "Climate control", aire: "Air conditioning", asientos_calefactados: "Heated seats", cuero: "Leather upholstery", techo_panoramico: "Panoramic roof", llave_manos_libres: "Keyless entry", maletero_electrico: "Power tailgate", crucero: "Cruise control", crucero_adaptativo: "Adaptive cruise control", volante_multifuncion: "Multifunction steering wheel", navegador: "Navigation", carplay: "Apple CarPlay", android_auto: "Android Auto", bluetooth: "Bluetooth", camara_trasera: "Rear camera", sensores_aparcamiento: "Parking sensors", cuadro_digital: "Digital cockpit", carga_inalambrica: "Wireless charging", sonido_premium: "Premium audio", faros_led: "LED headlights", llantas: "Alloy wheels", bola_remolque: "Tow bar", barras_techo: "Roof bars", lunas_tintadas: "Tinted windows" },
+  },
+  ru: {
+    category: { coches: "Легковые", motos: "Мотоциклы", furgonetas: "Фургоны", autocaravanas: "Автодома" },
+    fuel: { gasolina: "Бензин", diesel: "Дизель", hibrido: "Гибрид", phev: "Подключаемый гибрид", electrico: "Электро", glp: "Газ (LPG)", gnc: "Метан (CNG)" },
+    transmission: { manual: "Механика", automatico: "Автомат" },
+    body: { utilitario: "Малолитражка", compacto: "Хэтчбек", berlina: "Седан", familiar: "Универсал", suv: "Кроссовер", monovolumen: "Минивэн", coupe: "Купе", cabrio: "Кабриолет", pickup: "Пикап", scooter: "Скутер", naked: "Нейкед", trail: "Эндуро-турист", deportiva: "Спортбайк", custom: "Круизер", touring: "Турист", enduro: "Эндуро", furgon: "Цельнометаллический", combi: "Комби", chasis: "Шасси", camper: "Кемпер", perfilada: "Полуинтегрированный", capuchina: "С альковом", integral: "Интегрированный" },
+    drivetrain: { delantera: "Передний", trasera: "Задний", "4x4": "Полный" },
+    badge: { "0": "Наклейка 0", ECO: "Наклейка ECO", C: "Наклейка C", B: "Наклейка B", none: "Без наклейки" },
+    color: { blanco: "Белый", negro: "Чёрный", gris: "Серый", plata: "Серебристый", azul: "Синий", rojo: "Красный", verde: "Зелёный", amarillo: "Жёлтый", naranja: "Оранжевый", marron: "Коричневый", beige: "Бежевый", otro: "Другой" },
+    condition: { used: "С пробегом", km0: "Km 0", new: "Новый" },
+    seller: { particular: "Частник", profesional: "Дилер" },
+    deal: { great: "Очень хорошая цена", good: "Хорошая цена", fair: "Рыночная цена", high: "Выше рынка" },
+    status: { draft: "Черновик", pending: "На проверке", active: "Опубликовано", paused: "На паузе", sold: "Продано", rejected: "Отклонено", expired: "Истекло", removed: "Снято" },
+    equipGroup: { seguridad: "Безопасность", confort: "Комфорт", tecnologia: "Технологии", exterior: "Экстерьер" },
+    equip: { abs: "ABS", esp: "Система стабилизации", airbags: "Боковые подушки", isofix: "Isofix", frenada_emergencia: "Экстренное торможение", angulo_muerto: "Контроль слепых зон", aviso_carril: "Контроль полосы", lectura_senales: "Распознавание знаков", climatizador: "Климат-контроль", aire: "Кондиционер", asientos_calefactados: "Подогрев сидений", cuero: "Кожаный салон", techo_panoramico: "Панорамная крыша", llave_manos_libres: "Бесключевой доступ", maletero_electrico: "Электропривод багажника", crucero: "Круиз-контроль", crucero_adaptativo: "Адаптивный круиз", volante_multifuncion: "Мультируль", navegador: "Навигация", carplay: "Apple CarPlay", android_auto: "Android Auto", bluetooth: "Bluetooth", camara_trasera: "Камера заднего вида", sensores_aparcamiento: "Парктроники", cuadro_digital: "Цифровая панель", carga_inalambrica: "Беспроводная зарядка", sonido_premium: "Премиальная акустика", faros_led: "LED-фары", llantas: "Литые диски", bola_remolque: "Фаркоп", barras_techo: "Рейлинги", lunas_tintadas: "Тонировка" },
+  },
+});
+/** Safe lookup for DB strings: label(d.fuel, listing.fuel) */
+export const label = (group: Record<string, string>, key: string | null | undefined) => (key ? (group[key] ?? key) : "");

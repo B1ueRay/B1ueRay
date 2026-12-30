@@ -1,0 +1,39 @@
+/** Original side-view vehicle drawings: icons on the home page and placeholder photos of the demo ads. viewBox 0 0 640 260, ground at y=222. */
+type Shape = { body: string; glass: string; lines?: string; wheels: [number, number, number][] };
+const w = (a: number, b: number, r = 40): [number, number, number][] => [[a, 182, r], [b, 182, r]];
+const S: Record<string, Shape> = {
+  utilitario: { body: "M92 186Q84 150 98 132L128 122Q150 74 184 62Q250 48 330 56Q384 64 432 116L506 130Q540 138 544 186Z", glass: "M150 120Q166 82 194 74Q230 66 262 66V120ZM276 66Q320 64 344 72Q372 82 404 118L276 120Z", lines: "M268 66V184M396 120V170", wheels: w(172, 460) },
+  compacto: { body: "M66 186Q58 150 72 130L104 120Q130 74 172 62Q250 50 338 58Q392 68 440 114L530 130Q568 140 572 186Z", glass: "M128 118Q148 82 182 74Q224 66 262 66V118ZM276 66Q330 64 354 74Q382 86 412 116L276 118Z", lines: "M268 66V184M400 118V170", wheels: w(152, 486) },
+  berlina: { body: "M40 184Q34 148 50 132L132 118Q184 70 236 62Q310 54 368 64Q420 78 462 114L564 130Q600 140 602 184Z", glass: "M166 116Q206 78 242 72Q270 68 294 68V116ZM308 68Q356 68 378 76Q408 88 436 114L308 116Z", lines: "M300 68V184M426 116V170", wheels: w(140, 506) },
+  familiar: { body: "M40 184Q34 130 52 112L86 66Q190 52 360 60Q416 74 460 114L564 130Q600 140 602 184Z", glass: "M76 112L98 76Q140 70 176 69V112ZM190 68Q250 66 294 67V113ZM308 67Q352 66 374 75Q404 88 434 114L308 114Z", lines: "M184 69V130M300 67V184M424 116V170", wheels: w(140, 506) },
+  suv: { body: "M56 178Q48 128 62 112L92 56Q190 38 350 46Q400 56 444 104L546 118Q584 128 588 178Z", glass: "M88 106L112 62Q150 56 184 55V106ZM198 54Q240 52 280 52V107ZM294 52Q340 52 360 60Q388 74 416 106L294 107Z", lines: "M191 55V120M287 52V178M406 108V160", wheels: w(150, 494, 46) },
+  monovolumen: { body: "M58 184Q50 124 64 104L98 50Q220 34 340 44Q400 56 470 116L552 134Q582 144 584 184Z", glass: "M92 102L114 58Q150 52 186 50V104ZM200 49Q250 46 296 47V106ZM310 47Q346 48 366 58Q402 78 440 116L310 108Z", lines: "M193 50V184M303 47V184M416 112V170", wheels: w(150, 490) },
+  coupe: { body: "M44 184Q40 150 54 136L118 124Q190 74 268 66Q334 62 380 74Q430 94 460 120L560 136Q600 146 602 184Z", glass: "M172 120Q222 84 272 78Q330 74 368 84Q402 98 428 120Z", lines: "M296 78V120M280 122V182M424 120V170", wheels: w(142, 504, 43) },
+  cabrio: { body: "M44 184Q40 146 56 134L150 126L390 122L462 124L560 138Q600 148 602 184Z", glass: "M352 122Q372 84 384 78L396 80Q420 100 440 124Z", lines: "M190 126Q196 100 216 102L232 126M262 126Q268 100 288 102L304 126M340 124V180", wheels: w(142, 504, 43) },
+  pickup: { body: "M30 178V110H262L292 54Q340 44 400 52Q440 66 474 106L572 120Q606 130 608 178Z", glass: "M290 104L312 62Q334 58 352 58V104ZM366 58Q392 58 404 66Q426 82 444 106L366 105Z", lines: "M262 110V178M359 58V178M30 122H258", wheels: w(136, 512, 46) },
+  furgon: { body: "M36 186V40Q40 26 60 24H400Q440 26 466 64L506 112L578 128Q604 136 606 186Z", glass: "M416 48Q438 50 452 72L480 112L416 114Z", lines: "M400 26V186M250 26V186M70 100H390", wheels: w(140, 508, 42) },
+  camper: { body: "M36 186V52Q42 26 74 22H400Q440 24 468 64L506 112L578 128Q604 136 606 186Z", glass: "M416 48Q438 50 452 72L480 112L416 114ZM80 56H170V96H80ZM260 56H370V96H260Z", lines: "M400 26V186M215 40V186M60 120H390M90 22V12H330V22", wheels: w(140, 508, 42) },
+  capuchina: { body: "M30 186V24Q32 12 48 10H470Q506 14 508 44L502 66H470L506 112L578 128Q604 136 606 186Z", glass: "M424 74H452L482 112H424ZM70 50H160V92H70ZM260 50H350V92H260Z", lines: "M400 66V186M190 40V180H240V40ZM40 124H390", wheels: w(140, 508, 42) },
+};
+S.combi = { ...S.furgon, glass: "M416 48Q438 50 452 72L480 112L416 114ZM70 50H230V96H70ZM264 50H388V96H264Z" };
+S.chasis = { ...S.pickup }; S.perfilada = S.camper; S.integral = S.capuchina;
+const moto = (scooter: boolean) => (c: string) => `<g fill="none" stroke="#20262e" stroke-width="9"><circle cx="180" cy="172" r="47"/><circle cx="452" cy="172" r="47"/></g><circle cx="180" cy="172" r="14" fill="#8d97a2"/><circle cx="452" cy="172" r="14" fill="#8d97a2"/>${scooter
+  ? `<path d="M118 132Q130 96 190 92H292L306 168H376L410 58L436 60L458 124L440 134L418 120L396 196H206Q200 140 118 146Z" fill="${c}"/><path d="M150 90Q170 72 290 76L296 94H152Z" fill="#20262e"/><path d="M396 48H436" stroke="#20262e" stroke-width="9" stroke-linecap="round"/>`
+  : `<path d="M180 172L286 150M452 172L404 62" stroke="#6d7782" stroke-width="13" stroke-linecap="round"/><path d="M250 130H372L362 192H262Z" fill="#4b5560"/><path d="M286 94Q320 58 384 74L408 96L372 134H272Z" fill="${c}"/><path d="M130 84Q190 80 290 94L278 118H210Z" fill="#20262e"/><path d="M376 54H424M404 66L442 78L430 104L408 98Z" stroke="#20262e" stroke-width="8" fill="${c}" stroke-linecap="round"/><path d="M262 196H150" stroke="#8d97a2" stroke-width="12" stroke-linecap="round"/>`}`;
+const M: Record<string, (c: string) => string> = { scooter: moto(true), ...Object.fromEntries(["naked", "trail", "deportiva", "custom", "touring", "enduro"].map((k) => [k, moto(false)])) };
+export function carInner(body: string, color: string) {
+  if (M[body]) return M[body](color);
+  const s = S[body] ?? S.compacto;
+  const right = body === "furgon" || body === "camper" || body === "combi" || body === "capuchina" || body === "integral" || body === "perfilada" ? 606 : 588;
+  return `<path d="${s.body}" fill="${color}" stroke="${color}" stroke-width="6" stroke-linejoin="round"/><path d="${s.body}" fill="#000" opacity=".12" clip-path="inset(150px 0 0 0)"/><path d="${s.glass}" fill="#26323f"/><path d="${s.glass}" fill="#fff" opacity=".12"/>${s.lines ? `<path d="${s.lines}" fill="none" stroke="#000" stroke-opacity=".28" stroke-width="3"/>` : ""}<rect x="${right - 62}" y="138" width="44" height="13" rx="6" fill="#fdf6d8"/><rect x="${s.wheels[0][0] - 100}" y="136" width="16" height="22" rx="4" fill="#c8322b"/>${s.wheels.map(([x, y, r]) => `<circle cx="${x}" cy="${y}" r="${r + 5}" fill="#12161b"/><circle cx="${x}" cy="${y}" r="${r * 0.62}" fill="#c3cad1"/><circle cx="${x}" cy="${y}" r="${r * 0.16}" fill="#3a424d"/>${[0, 72, 144, 216, 288].map((a) => `<rect x="${x - 3.5}" y="${y - r * 0.6}" width="7" height="${r * 0.5}" fill="#6b7580" transform="rotate(${a} ${x} ${y})"/>`).join("")}`).join("")}`;
+}
+export const carSvg = (body: string, color: string) => `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 640 260">${carInner(body, color)}</svg>`;
+/** Full scene used as a demo photo; variant changes setting and framing. */
+export function sceneSvg(body: string, color: string, variant: number) {
+  const sky = [["#cfe0ee", "#f3efe6"], ["#f0d2b4", "#f7ebdb"], ["#dfe4e8", "#f2f4f5"]][variant % 3];
+  const zoom = variant % 3 === 2 ? "translate(-640 172) scale(2.5)" : "translate(80 300) scale(1.65)";
+  const back = variant % 3 === 2 ? "" : variant % 3 === 1
+    ? `<path d="M0 520L160 380L320 480L520 330L740 490L930 390L1200 520V640H0Z" fill="#b98f76"/><circle cx="940" cy="250" r="56" fill="#fff3d6"/>`
+    : `<g fill="#b8c4ce"><rect y="330" width="190" height="320"/><rect x="210" y="270" width="150" height="380"/><rect x="390" y="360" width="250" height="300"/><rect x="670" y="300" width="170" height="350"/><rect x="870" y="390" width="330" height="260"/></g>`;
+  return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 900" width="1200" height="900"><defs><linearGradient id="s" x2="0" y2="1"><stop stop-color="${sky[0]}"/><stop offset="1" stop-color="${sky[1]}"/></linearGradient></defs><rect width="1200" height="900" fill="url(#s)"/>${back}<rect y="640" width="1200" height="260" fill="#5b646e"/><rect y="640" width="1200" height="10" fill="#d5dade"/><g fill="#f2f4f5"><rect x="60" y="800" width="190" height="12"/><rect x="420" y="800" width="190" height="12"/><rect x="780" y="800" width="190" height="12"/></g><g transform="${zoom}"><ellipse cx="322" cy="228" rx="300" ry="10" fill="#000" opacity=".28"/>${carInner(body, color)}</g></svg>`;
+}
