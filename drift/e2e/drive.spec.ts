@@ -188,14 +188,14 @@ test.describe("тест-драйв: панель настроек", () => {
 
     // погода
     const weathers = await page.locator("#panel h3", { hasText: "Погода" }).locator("xpath=following-sibling::div[1]").getByRole("button").allInnerTexts();
-    expect(weathers.length).toBe(7);
+    expect(weathers.length).toBe(8); // + «Закат» (свет v3)
     const seen = new Set<string>();
     for (const w of weathers) {
       await opt(page, "Погода", w).tap();
       await expect(opt(page, "Погода", w)).toHaveClass(/sel/);
       seen.add((await td(page)).weather);
     }
-    expect(seen.size).toBe(7);
+    expect(seen.size).toBe(8);
 
     // карты: случайная → реальный город (fetch city.json) → портовый район
     await opt(page, "Карта", /^Случайная/).tap();
