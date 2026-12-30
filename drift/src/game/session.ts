@@ -12,7 +12,7 @@ import { Traffic, type DrivingCulture } from "../core/traffic";
 import type { GameEvent } from "../core/events";
 import type { Settings } from "../core/settings";
 import { World } from "../engine/world";
-import { buildCarVisual, updateCarVisual, type CarVisual } from "../engine/carMesh";
+import { buildCarVisual, buildTrafficVisual, fogCullDistance, updateCarVisual, type CarVisual } from "../engine/carMesh";
 import { Flames, Particles, Precipitation, Skidmarks } from "../engine/effects";
 import type { GameAudio } from "../engine/audio";
 import type { Input } from "../engine/input";
@@ -121,9 +121,11 @@ export class Session {
     if (opts.traffic > 0 && opts.mode !== "event") {
       this.traffic = new Traffic(world.map, opts.culture, opts.traffic);
       const pool = CARS.filter((c) => c.availability !== "premium");
+      // дешёвый путь (BUG-14): одна сшитая геометрия на модель, 1–2 draw calls на машину, скрыта дальше тумана/160 м
+      const cullDistance = fogCullDistance(opts.weather.fog);
       for (const tc of this.traffic.cars) {
         const spec = pool[tc.modelIdx % pool.length];
-        const v = buildCarVisual(spec, STOCK_BUILD, STOCK_TUNE, PAINTS[tc.colorIdx % PAINTS.length]);
+        const v = buildTrafficVisual(spec, STOCK_BUILD, STOCK_TUNE, PAINTS[tc.colorIdx % PAINTS.length], { cullDistance });
         v.headMat.emissiveIntensity = opts.weather.night ? 2 : 0.3;
         world.scene.add(v.root);
         this.trafficVis.push(v);

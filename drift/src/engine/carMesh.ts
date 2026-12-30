@@ -7,6 +7,7 @@ import { Holder } from "./car/cache";
 import { buildDetails } from "./car/details";
 import { GeoBuilder, hashString } from "./car/geo";
 import { styleFor } from "./car/styles";
+import { makeTrafficMaterial, Region } from "./car/trafficMaterial";
 import {
   makeContactShadow, makeFlakeNormal, makeLensAtlas, makeSeamTexture, makeTrimAtlas, makeWeatheredPaint, makeWheelAtlas,
   type BodyLayout, type LensAtlas, type PbrAtlas,
@@ -30,13 +31,16 @@ export interface CarVisualOpts {
 
 export interface CarVisual {
   root: THREE.Group;
+  /** true for the merged single-material traffic car (`buildTrafficVisual`) */
+  merged?: boolean;
   body: THREE.Group;
   wheels: { pivot: THREE.Group; spin: THREE.Group; front: boolean; side: number }[];
   exhaustLocal: THREE.Vector3[];
   headPos: THREE.Vector3;
   tailMat: THREE.MeshStandardMaterial;
   headMat: THREE.MeshStandardMaterial;
-  paint: THREE.MeshPhysicalMaterial;
+  /** body paint; for a merged traffic car — its single region material */
+  paint: THREE.MeshStandardMaterial;
   rearWheelLocal: THREE.Vector3[];
   /** render statistics per detail level */
   stats: { high: LevelStats | null; low: LevelStats | null };
@@ -156,6 +160,49 @@ function caliperColor(spec: CarSpec, build: Build): string {
   return "#55575b";
 }
 
+/** Cache key of the body kit: everything in the build that changes body geometry. */
+function kitKeyFor(spec: CarSpec, build: Build, levels: readonly string[]): string {
+  return `kit|${spec.id}|${build.widebody}|${build.wing}|${build.exhaust}|${build.bumperF}|${build.bumperR}|${build.skirts}|${build.face}|${cageFor(build)}|${build.weight >= 1}|${levels.join("+")}`;
+}
+
+interface WheelMount {
+  x: number;
+  z: number;
+  front: boolean;
+  side: number;
+  /** pivot rotation.z, rad */
+  rotZ: number;
+}
+
+function wheelMounts(c: BodyCtx, spec: CarSpec, build: Build, tune: Tune): WheelMount[] {
+  const wide = build.widebody ? 0.16 : 0;
+  const wheelW = 0.21 + { stock: 0, wide: 0.03, xwide: 0.06 }[build.wheels];
+  const trackHalf = (spec.track + wide + { stock: 0, wide: 0.06, xwide: 0.12 }[build.wheels]) / 2;
+  const out: WheelMount[] = [];
+  for (const [z, front] of [[c.axleF, true], [c.axleR, false]] as const) {
+    for (const side of [1, -1]) {
+      const camber = (front ? tune.camberF : tune.camberR) * (build.suspension === "pro" ? 1 : 0.3);
+      out.push({ x: side * (trackHalf - wheelW / 2 + 0.04), z, front, side, rotZ: -side * THREE.MathUtils.degToRad(camber) });
+    }
+  }
+  return out;
+}
+
+/** Ride height / rake of the body relative to the wheels. */
+function bodyPose(spec: CarSpec, build: Build, tune: Tune): { y: number; pitch: number } {
+  const hF = tune.heightF / 1000;
+  const hR = tune.heightR / 1000;
+  const adjustable = build.suspension !== "stock";
+  return { y: adjustable ? (hF + hR) / 2 : 0, pitch: adjustable ? Math.atan2(hR - hF, spec.wheelbase) : 0 };
+}
+
+/** Paint colour clamp: real paint never exceeds ~0.8 albedo; brighter values blow out under the garage spots + bloom. */
+function clampPaint(c: THREE.Color): THREE.Color {
+  const lum = 0.2126 * c.r + 0.7152 * c.g + 0.0722 * c.b;
+  if (lum > 0.62) c.multiplyScalar(0.62 / lum);
+  return c;
+}
+
 /* ------------------------------------------------------------------ build */
 
 export function buildCarVisual(spec: CarSpec, build: Build, tune: Tune, color: string, bodyCond = 100, opts: CarVisualOpts = {}): CarVisual {
@@ -165,8 +212,7 @@ export function buildCarVisual(spec: CarSpec, build: Build, tune: Tune, color: s
   const own: { dispose(): void }[] = [];
   const style = styleFor(spec, build);
   const c = makeBodyCtx(spec, build, style);
-  const cage = cageFor(build);
-  const kitKey = `kit|${spec.id}|${build.widebody}|${build.wing}|${build.exhaust}|${build.bumperF}|${build.bumperR}|${build.skirts}|${build.face}|${cage}|${build.weight >= 1}|${levels.join("+")}`;
+  const kitKey = kitKeyFor(spec, build, levels);
   const kit = hold.get(kitKey, () => buildKit(c, build, levels), (k) => {
     disposeLevel(k.high);
     disposeLevel(k.low);
@@ -205,11 +251,7 @@ export function buildCarVisual(spec: CarSpec, build: Build, tune: Tune, color: s
     color, metalness: baseMetal, roughness: baseRough, clearcoat: 1, clearcoatRoughness: 0.035, side: THREE.DoubleSide, envMapIntensity: 1.1,
   });
   own.push(paint);
-  // real paint never exceeds ~0.8 albedo; brighter values blow out under the garage spots + bloom
-  {
-    const lum = 0.2126 * paint.color.r + 0.7152 * paint.color.g + 0.0722 * paint.color.b;
-    if (lum > 0.62) paint.color.multiplyScalar(0.62 / lum);
-  }
+  clampPaint(paint.color);
   if (bodyCond < 95) {
     const w = makeWeatheredPaint(kit.layout, paint.color.clone(), bodyCond, hashString(spec.id + color) ^ Math.round(bodyCond), baseMetal, baseRough);
     own.push(w);
@@ -292,11 +334,8 @@ export function buildCarVisual(spec: CarSpec, build: Build, tune: Tune, color: s
   root.add(blob);
 
   // ---- wheels
-  const wide = build.widebody ? 0.16 : 0;
   const wheels: CarVisual["wheels"] = [];
   const rearWheelLocal: THREE.Vector3[] = [];
-  const wheelW = 0.21 + { stock: 0, wide: 0.03, xwide: 0.06 }[build.wheels];
-  const trackHalf = (spec.track + wide + { stock: 0, wide: 0.06, xwide: 0.12 }[build.wheels]) / 2;
   const calCol = caliperColor(spec, build);
   const wheelGeo = (front: boolean, lod: "high" | "low") => {
     const ws = wheelSpecFor(spec, build, front, lod);
@@ -308,47 +347,42 @@ export function buildCarVisual(spec: CarSpec, build: Build, tune: Tune, color: s
     const key = `caliper|${ws.rimR}|${ws.width}|${calCol}|${front}`;
     return hold.get(key, () => buildCaliperGeometry(ws, calCol, front), (g) => g.dispose());
   };
-  for (const [z, front] of [[c.axleF, true], [c.axleR, false]] as const) {
-    for (const side of [1, -1]) {
-      const pivot = new THREE.Group();
-      pivot.position.set(side * (trackHalf - wheelW / 2 + 0.04), WHEEL_R, z);
-      const camber = (front ? tune.camberF : tune.camberR) * (build.suspension === "pro" ? 1 : 0.3);
-      pivot.rotation.z = -side * THREE.MathUtils.degToRad(camber);
-      const spin = new THREE.Group();
-      const mk = (g: THREE.BufferGeometry) => {
-        const m = new THREE.Mesh(g, wheelMat);
-        m.scale.x = side;
-        m.castShadow = true;
-        m.receiveShadow = true;
-        return m;
-      };
-      const hiW = levels.includes("high") ? mk(wheelGeo(front, "high")) : null;
-      const loW = levels.includes("low") ? mk(wheelGeo(front, "low")) : null;
-      spin.add(levelPair(hiW, loW));
-      pivot.add(spin);
-      if (levels.includes("high")) {
-        const cal = new THREE.Mesh(caliperGeo(front), wheelMat);
-        cal.scale.x = side;
-        if (loW) {
-          const l = new THREE.LOD();
-          l.addLevel(cal, 0, 0.1);
-          l.addLevel(new THREE.Object3D(), lodDist, 0.1);
-          lodNodes.push(l);
-          pivot.add(l);
-        } else pivot.add(cal);
-      }
-      root.add(pivot);
-      wheels.push({ pivot, spin, front, side });
-      if (!front) rearWheelLocal.push(new THREE.Vector3(pivot.position.x, 0.02, z));
+  for (const { x, z, front, side, rotZ } of wheelMounts(c, spec, build, tune)) {
+    const pivot = new THREE.Group();
+    pivot.position.set(x, WHEEL_R, z);
+    pivot.rotation.z = rotZ;
+    const spin = new THREE.Group();
+    const mk = (g: THREE.BufferGeometry) => {
+      const m = new THREE.Mesh(g, wheelMat);
+      m.scale.x = side;
+      m.castShadow = true;
+      m.receiveShadow = true;
+      return m;
+    };
+    const hiW = levels.includes("high") ? mk(wheelGeo(front, "high")) : null;
+    const loW = levels.includes("low") ? mk(wheelGeo(front, "low")) : null;
+    spin.add(levelPair(hiW, loW));
+    pivot.add(spin);
+    if (levels.includes("high")) {
+      const cal = new THREE.Mesh(caliperGeo(front), wheelMat);
+      cal.scale.x = side;
+      if (loW) {
+        const l = new THREE.LOD();
+        l.addLevel(cal, 0, 0.1);
+        l.addLevel(new THREE.Object3D(), lodDist, 0.1);
+        lodNodes.push(l);
+        pivot.add(l);
+      } else pivot.add(cal);
     }
+    root.add(pivot);
+    wheels.push({ pivot, spin, front, side });
+    if (!front) rearWheelLocal.push(new THREE.Vector3(pivot.position.x, 0.02, z));
   }
 
   // ---- ride height relative to the wheels
-  const hF = tune.heightF / 1000;
-  const hR = tune.heightR / 1000;
-  const adjustable = build.suspension !== "stock";
-  body.userData.baseY = adjustable ? (hF + hR) / 2 : 0;
-  body.userData.basePitch = adjustable ? Math.atan2(hR - hF, spec.wheelbase) : 0;
+  const pose = bodyPose(spec, build, tune);
+  body.userData.baseY = pose.y;
+  body.userData.basePitch = pose.pitch;
   body.position.y = body.userData.baseY;
   body.rotation.x = body.userData.basePitch;
 
@@ -383,6 +417,152 @@ export function buildCarVisual(spec: CarSpec, build: Build, tune: Tune, color: s
     exhaustLocal: kit.exhaustLocal.map((v) => v.clone()),
     headPos: kit.headPos.clone(),
     tailMat, headMat, paint, rearWheelLocal, stats,
+    dispose() {
+      own.forEach((d) => d.dispose());
+      hold.releaseAll();
+      root.removeFromParent();
+    },
+  };
+}
+
+/* ---------------------------------------------------------- traffic (BUG-14) */
+
+export interface TrafficVisualOpts {
+  /** hide the whole car beyond this camera distance, m (default 160; pass the fog-visible distance) */
+  cullDistance?: number;
+  /** hide the contact-shadow blob beyond this distance, m */
+  shadowDistance?: number;
+}
+
+/** Distance at which FogExp2 of this density is ~98.5% opaque, capped at `max`: traffic beyond it is invisible anyway. */
+export function fogCullDistance(density: number, max = 160): number {
+  return density > 0 ? Math.min(max, 2.05 / density) : max;
+}
+
+interface TrafficKit {
+  geo: THREE.BufferGeometry;
+  layout: BodyLayout;
+  exhaustLocal: THREE.Vector3[];
+  headPos: THREE.Vector3;
+  rearWheelLocal: THREE.Vector3[];
+  stats: LevelStats;
+}
+
+/**
+ * Low-LOD body + trim + glass + lamps + 4 static wheels merged into ONE indexed geometry with a per-vertex `aRegion`
+ * (see trafficMaterial.ts). Built once per (model, body kit) and shared by every traffic car of that model.
+ */
+function buildTrafficKit(c: BodyCtx, spec: CarSpec, build: Build, tune: Tune): TrafficKit {
+  const kit = buildKit(c, build, ["low"]);
+  const low = kit.low!;
+  const gb = new GeoBuilder();
+  const region: number[] = [];
+  const put = (g: THREE.BufferGeometry, m: THREE.Matrix4, r: Region, keepColor: boolean) => {
+    if (!g.getIndex() || g.getIndex()!.count === 0) return;
+    const n0 = gb.vertexCount;
+    gb.add(g, m, keepColor ? {} : { color: 0xffffff });
+    for (let i = n0; i < gb.vertexCount; i++) region.push(r);
+  };
+  const pose = bodyPose(spec, build, tune);
+  const bodyM = new THREE.Matrix4().compose(new THREE.Vector3(0, pose.y, 0), new THREE.Quaternion().setFromEuler(new THREE.Euler(pose.pitch, 0, 0)), new THREE.Vector3(1, 1, 1));
+  // only trim/wheels use vertex colours in the full car; the rest is white so the region shader decides
+  put(low.paint, bodyM, Region.Paint, false);
+  put(low.trim, bodyM, Region.Trim, true);
+  put(low.glass, bodyM, Region.Glass, false);
+  put(low.head, bodyM, Region.Head, false);
+  put(low.tail, bodyM, Region.Tail, false);
+  const wheelGeos = new Map<boolean, THREE.BufferGeometry>();
+  const rearWheelLocal: THREE.Vector3[] = [];
+  for (const w of wheelMounts(c, spec, build, tune)) {
+    let g = wheelGeos.get(w.front);
+    if (!g) wheelGeos.set(w.front, (g = buildWheelGeometry(wheelSpecFor(spec, build, w.front, "low"))));
+    // pivot (position + camber) × mesh mirror (scale.x = side); GeoBuilder fixes the winding of mirrored copies
+    const m = new THREE.Matrix4().makeTranslation(w.x, WHEEL_R, w.z)
+      .multiply(new THREE.Matrix4().makeRotationZ(w.rotZ))
+      .multiply(new THREE.Matrix4().makeScale(w.side, 1, 1));
+    put(g, m, Region.Wheel, true);
+    if (!w.front) rearWheelLocal.push(new THREE.Vector3(w.x, 0.02, w.z));
+  }
+  wheelGeos.forEach((g) => g.dispose());
+  const geo = gb.build();
+  geo.setAttribute("aRegion", new THREE.Uint8BufferAttribute(region, 1));
+  disposeLevel(low);
+  return {
+    geo, layout: kit.layout, exhaustLocal: kit.exhaustLocal, headPos: kit.headPos, rearWheelLocal,
+    stats: { triangles: Math.round(gb.triCount + 2), drawCalls: 2 },
+  };
+}
+
+/**
+ * Cheap visual for AI traffic: 1 draw call for the whole car + 1 for the contact shadow (near cars only), vs 9–14 for
+ * `buildCarVisual(..., { lod: "low" })` and ~50 for "high". Geometry is shared per model, the material program is
+ * shared by all traffic; paint colour and lamp brightness are per car. Wheels are baked in (they don't spin) and
+ * `wheels` is empty. The player car never uses this path.
+ */
+export function buildTrafficVisual(spec: CarSpec, build: Build, tune: Tune, color: string, opts: TrafficVisualOpts = {}): CarVisual {
+  const hold = new Holder();
+  const own: { dispose(): void }[] = [];
+  const style = styleFor(spec, build);
+  const c = makeBodyCtx(spec, build, style);
+  const tk = hold.get(`traffic|${kitKeyFor(spec, build, ["low"])}|${build.wheels}|${build.suspension}|${tune.camberF}|${tune.camberR}|${tune.heightF}|${tune.heightR}`,
+    () => buildTrafficKit(c, spec, build, tune), (k) => k.geo.dispose());
+  const trimAtlas = hold.get<PbrAtlas>("trimAtlas", makeTrimAtlas, (a) => a.dispose());
+  const wheelAtlas = hold.get<PbrAtlas>("wheelAtlas", makeWheelAtlas, (a) => a.dispose());
+  const lens = hold.get<LensAtlas>("lensAtlas", makeLensAtlas, (a) => a.dispose());
+  const shadowTex = hold.get("contactShadow", makeContactShadow, (t) => t.dispose());
+  const seams = hold.get(`seams|${spec.id}|${build.widebody}`, () => makeSeamTexture(tk.layout), (t) => t.dispose());
+  const shadowMat = hold.get("mat|shadow", () => new THREE.MeshBasicMaterial({
+    map: shadowTex, transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2, toneMapped: false,
+  }), (m) => m.dispose());
+  const shadowGeo = hold.get(`shadowGeo|${c.W}|${c.L}`, () => {
+    const g = new THREE.PlaneGeometry(c.W + 0.5, c.L + 0.6);
+    g.rotateX(-Math.PI / 2);
+    return g;
+  }, (g) => g.dispose());
+
+  // lamp brightness holders: callers drive them exactly like the full car's head/tail materials
+  const headMat = new THREE.MeshStandardMaterial({ emissiveIntensity: 1.2 });
+  const tailMat = new THREE.MeshStandardMaterial({ emissiveIntensity: 0.6 });
+  const metallic = isMetallic(color);
+  const mat = makeTrafficMaterial({
+    paint: clampPaint(new THREE.Color(color)),
+    // no clearcoat layer here: slightly glossier base to keep the lacquer highlight
+    paintRough: metallic ? 0.28 : 0.16, paintMetal: metallic ? 0.55 : 0.02,
+    seams, trim: trimAtlas, wheel: wheelAtlas, lens, lamps: { head: headMat, tail: tailMat },
+  });
+  own.push(headMat, tailMat, mat);
+
+  const root = new THREE.Group();
+  root.name = `traffic:${spec.id}`;
+  // distance culling via THREE.LOD: the renderer updates it from the camera every frame, no per-frame game code.
+  // root (moved by the session) → cull LOD → content | nothing beyond `cullDistance`
+  const content = new THREE.Group();
+  const cull = new THREE.LOD();
+  cull.addLevel(content, 0, 0.05);
+  cull.addLevel(new THREE.Object3D(), opts.cullDistance ?? 160, 0.05);
+  root.add(cull);
+  const body = new THREE.Group();
+  body.userData.baseY = 0;
+  body.userData.basePitch = 0;
+  content.add(body);
+  const mesh = new THREE.Mesh(tk.geo, mat);
+  mesh.castShadow = true;
+  mesh.receiveShadow = true;
+  body.add(mesh);
+  const blob = new THREE.Mesh(shadowGeo, shadowMat);
+  blob.position.y = 0.012;
+  blob.renderOrder = -1;
+  const shadowLod = new THREE.LOD();
+  shadowLod.addLevel(blob, 0, 0.1);
+  shadowLod.addLevel(new THREE.Object3D(), opts.shadowDistance ?? 60, 0.1);
+  content.add(shadowLod);
+
+  return {
+    root, body, wheels: [], merged: true,
+    exhaustLocal: tk.exhaustLocal.map((v) => v.clone()),
+    headPos: tk.headPos.clone(),
+    tailMat, headMat, paint: mat, rearWheelLocal: tk.rearWheelLocal.map((v) => v.clone()),
+    stats: { high: null, low: tk.stats },
     dispose() {
       own.forEach((d) => d.dispose());
       hold.releaseAll();
