@@ -2588,7 +2588,8 @@ function ttsSunsetNotice() {
   // [живость] голос стал другим — пусть он сам это заметит, смущённо и в образе (а не только тост мелким шрифтом).
   // Не поверх ответа и не в микрофон: ждём, пока освободится
   if (cfg.ttsGone && !cfg.muted) {
-    if (voice.active || (reply && !reply.done) || mic.recording) return void setTimeout(ttsSunsetNotice, 5000);
+    // и не посреди помидора, объяснялки, сна, загадки или звонка напоминания
+    if (voice.active || (reply && !reply.done) || mic.recording || focusOn(reminders.items) || explainer.open || state.sleeping || cbWait.on || rem.firing) return void setTimeout(ttsSunsetNotice, 5000);
     say(cfg.kidsMode ? 'Кхм-кхм… Ой, у меня голос немножко другой стал. Как будто охрип! Но я всё равно тут.' : 'Кхм. Слышишь? Голос сел — OpenAI забрал мой нейроголос. Пока говорю своим, домашним.', 'embarrassed', { noNote: true });
   }
   toast(
@@ -3416,7 +3417,7 @@ function drawFrame(now, fps = 0) {
   qualityTick(lastDrawAt ? now - lastDrawAt : 0, fps);
   lastDrawAt = now;
   const lip = voice.update(dt);
-  scene.setLip(lip.open, lip.round);
+  scene.setLip(lip.open, lip.round, lip);
   scene.setActivity({ speaking: voice.speaking, busy: voice.active || Boolean(reply && !reply.done) || state.chatOpen, reading: explainer.open });
   scene.frame(dt);
   positionBubble();
@@ -3461,7 +3462,7 @@ function remindLocal(text) {
   rem.pending = null; // ушло модели — окно «Какое отменить?» закрыто
   if (!p) return false;
   // взрослый ответил «помидор» на вопрос модели (загадка, «что купить?») — это ответ ей, а не 25 минут тишины
-  if (p.type === 'pomo' && /\?/.test(lastBuddy.text) && Date.now() - lastBuddy.at < 10 * 60000) return false; // «…помидор или огурец? 🍅» — тоже вопрос
+  if (p.type === 'pomo' && /^\s*помидор(?:ку|ка|ы|чик)?[!.\s]*$/iu.test(text) && /\?[^.!?]*$/.test(String(lastBuddy.text).replace(/[\s\p{Extended_Pictographic}\uFE0F]+$/u, '')) && Date.now() - lastBuddy.at < 10 * 60000) return false; // «…помидор или огурец? 🍅» — тоже вопрос
   endWait();
   touch();
   hushReply(); // спрятан — вылезет; ответ модели, если шёл, — гасим, как у местных ответов про загадки
@@ -3476,12 +3477,14 @@ function remindLocal(text) {
   }
   else if (p.act === 'cancel') {
     const r = reminders.pick(p);
-    if (p.once && r.gone?.length && r.gone.every((x) => x.rep)) {
-      // «сегодня не напоминай про таблетки» — пропуск, правило остаётся
-      r.skipped = reminders.skip(r.gone, p.once);
+    if (p.once && r.gone?.some((x) => x.rep)) {
+      // «сегодня не напоминай про таблетки» — пропуск, правило остаётся; разовые из того же «отмени все на сегодня» — прочь
+      const once1 = r.gone.filter((x) => !x.rep);
+      r.skipped = reminders.skip(r.gone.filter((x) => x.rep), p.once);
+      if (once1.length) reminders.remove(once1.map((x) => x.id));
       r.once = p.once;
-      r.gone = [];
-      note(`приложение пропустило ${p.once === 'один раз' || p.once === 'разок' ? 'один раз' : p.once}: ${r.skipped.map((x) => x.text || 'напоминание').join(', ')} — правило осталось`);
+      r.gone = once1;
+      note(`приложение пропустило ${p.once === 'один раз' || p.once === 'разок' ? 'один раз' : p.once}: ${r.skipped.map((x) => x.text || 'напоминание').join(', ')} — правило осталось${once1.length ? `; разовые отменило: ${once1.map((x) => x.text || 'напоминание').join(', ')}` : ''}`);
     } else if (r.gone?.length) {
       reminders.remove(r.gone.map((x) => x.id));
       note(`приложение отменило: ${cancelLine(r)[0].replace(/^Отменил\S*:?\s*/, '')}`);

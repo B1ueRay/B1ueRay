@@ -122,6 +122,12 @@ const MAX_HISTORY = 40;
 // сколько прошло, долгая память — в system. Оставляем последние обмены (от COLD_KEEP сообщений, по границе реплики)
 const COLD_MS = 65 * 60000;
 const COLD_KEEP = 6;
+// [цена] keep-alive: человек за компом, а разговор молчит 52–58 мин — один пустой запрос (max_tokens 0) читает кэш по 0,05×
+// и освежает часовые записи. Иначе возврат через 1–4 ч переписал бы префикс (5–6,5 тыс. токенов) и историю по 2×.
+// Позже 58 мин не греем: запись могла уже протухнуть, и пинг сам переписал бы всё по 2× впустую; после 4 ч молчания — тоже
+const WARM_AT = 52 * 60000;
+const WARM_TILL = 58 * 60000;
+const WARM_MAX = 4 * 3600000;
 // обычная реплика пользователя (не tool_result) — по ней режем историю, не разрывая пары tool_use / tool_result
 const plainUser = (m) => m.role === 'user' && (typeof m.content === 'string' || (Array.isArray(m.content) && !m.content.some((b) => b.type === 'tool_result')));
 // "Тихие" инструменты: если ответ уже содержит реплику, второй запрос к API ради них не делаем.
@@ -167,6 +173,10 @@ class Brain {
     this.current = null;
     this.lastSendAt = 0; // для хвоста кэша: была ли пауза между репликами
     this.lastGapMs = 0;
+    this.cacheGapMs = 0; // [цена] пауза с последнего обращения к кэшу (ход или keep-alive) — по ней trimCold
+    this.warmAt = 0;
+    this.warmTry = 0;
+    this.warmKey = null; // форма последнего хода (модель, effort, детский режим): другая — кэш не тот, не греем
   }
 
   reset() {
@@ -177,6 +187,8 @@ class Brain {
     this.lastSendAt = 0; // пауза старого разговора к новому отношения не имеет
     this.lastGapMs = 0;
     this.minimal = false; // новый разговор — снова пробуем бета-поля (вдруг аккаунт уже умеет)
+    this.warmKey = null;
+    this.warmAt = 0;
   }
 
   // Память поменялась (удалили запись в настройках) — разговор не стираем.
@@ -185,6 +197,7 @@ class Brain {
   invalidateMemory() {
     this.memoryText = null;
     this.stripThinking();
+    this.warmKey = null; // префикс поменялся — заранее не греем: перепишет следующий настоящий ход
   }
 
   // thinking-блоки привязаны к точному префиксу — после правки истории их честнее убрать
@@ -199,6 +212,7 @@ class Brain {
   // Модель сменили в настройках: кэш всё равно новый, бета-поля пробуем заново
   modelChanged() {
     this.minimal = false;
+    this.warmKey = null;
   }
 
   // keep: перебили между кругами (окошко показано, память записана) — ход кладём в историю СРАЗУ, синхронно:
@@ -291,7 +305,7 @@ class Brain {
   }
 
   trimCold() {
-    if (this.lastGapMs < COLD_MS || this.messages.length <= COLD_KEEP) return;
+    if (this.cacheGapMs < COLD_MS || this.messages.length <= COLD_KEEP) return;
     let cut = this.messages.length - COLD_KEEP;
     while (cut > 0 && !plainUser(this.messages[cut])) cut -= 1;
     if (cut <= 0) return;
@@ -331,6 +345,7 @@ class Brain {
     const now = Date.now();
     const prevSendAt = this.lastSendAt; // ход упал — паузу считаем от прошлого удачного, а не от провала
     this.lastGapMs = this.lastSendAt ? now - this.lastSendAt : 0;
+    this.cacheGapMs = this.lastSendAt ? now - Math.max(this.lastSendAt, this.warmAt) : 0; // keep-alive освежал кэш — разговор не «холодный»
     this.lastSendAt = now;
     const run = { aborted: false, stream: null, hadText: false, sawScreen: Boolean(screenshot), prevSendAt, epoch: this.epoch || 0, seq: (this.sends = (this.sends || 0) + 1) };
     // прерванный ответ тоже должен закончиться событием — иначе окно висит в "думаю…"
@@ -444,6 +459,41 @@ class Brain {
 
   commit(pending) {
     this.messages.push(...pending);
+    this.warmKey = this.shapeKey();
+  }
+
+  shapeKey() {
+    const c = this.getConfig();
+    return JSON.stringify([c.model || '', c.effort || '', Boolean(c.kidsMode), this.minimal]);
+  }
+
+  // [цена] keep-alive (см. WARM_AT): тот же префикс, точка кэша — на последнем блоке истории, заглушка «…» не отвечается
+  async keepWarm() {
+    const now = Date.now();
+    const age = now - Math.max(this.lastSendAt, this.warmAt);
+    const last = this.messages.at(-1);
+    if (this.current || this.warming || !Array.isArray(last?.content) || this.warmKey !== this.shapeKey()) return false;
+    if (age < WARM_AT || age >= WARM_TILL || now - this.lastSendAt > WARM_MAX || now - this.warmTry < 60000) return false;
+    const i = last.content.findLastIndex((b) => !/thinking|fallback/.test(b.type));
+    if (i < 0) return false;
+    this.warming = true;
+    this.warmTry = now;
+    try {
+      const params = this.buildParams('1h');
+      delete params.cache_control; // автокэш встал бы на заглушку
+      const content = last.content.map((b, k) => (k === i ? { ...b, cache_control: { type: 'ephemeral', ttl: '1h' } } : b));
+      params.messages = [...this.messages.slice(0, -1), { ...last, content }, { role: 'user', content: '…' }];
+      params.max_tokens = 0; // только prefill: выхода нет, платим чтение кэша (и дозапись последнего ответа — её заплатил бы и следующий ход)
+      const r = await this.ensureClient().beta.messages.create(params);
+      this.warmAt = now;
+      if (process.env.BUDDY_DEBUG) console.log(`[brain] keep-alive cache_read=${r.usage?.cache_read_input_tokens} cache_write=${r.usage?.cache_creation_input_tokens}`);
+      return true;
+    } catch (err) {
+      if (err instanceof Anthropic.BadRequestError) this.warmKey = 'off'; // платформа не берёт max_tokens 0 — до следующего хода не пробуем
+      return false;
+    } finally {
+      this.warming = false;
+    }
   }
 
   // Перебили между кругами (окошко уже показано, память записана) — ход сохраняем, иначе следующий вопрос

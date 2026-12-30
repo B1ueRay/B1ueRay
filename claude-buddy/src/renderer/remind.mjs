@@ -165,7 +165,7 @@ const TAIL_RE = /(?:[\s,.:;!?—–-]+|(?<![\p{L}])(?:пожалуйста|пл�
 function cleanText(s, alarm = false) {
   let t = String(s).replace(/\s+/g, ' ');
   if (alarm) t = t.replace(/^[\s,]*(?:меня|нас)(?![\p{L}])/iu, '');
-  t = t.replace(/^[\s,]*(?:где-то|примерно|около|как\s+обычно|как\s+всегда)(?![\p{L}])[\s,]*/iu, ''); // «где-то через час напомни…»
+  t = t.replace(/^[\s,]*(?:где-то|примерно|около|как\s+обычно|как\s+всегда|можно\s+ли|можешь\s+ли)(?![\p{L}])[\s,]*/iu, ''); // «где-то через час напомни…»
   for (let k = 0; k < 4; k += 1) t = t.replace(LEAD_RE, '').replace(TAIL_RE, '');
   t = t.trim();
   if (/^(?:на|в|во|к|ко|про|о|об|с|до|утром|днём|днем|вечером|ночью)$/iu.test(t)) t = '';
@@ -320,6 +320,7 @@ const OWN_VERB_RE = /(?<![\p{L}])(?:напомни|напоминай|разбу
 const ONE_DAY_RE = new RegExp(`${L}(?:в|во)\\s+(${'(?:понедельник|вторник|сред[ауы]|четверг|пятниц|суббот|воскресень|воскресенье)\\S*'})`, 'iu');
 const OTHER_DAY_RE = /(?<![\p{L}])(?:\d{1,2}(?:-?(?:го|е))?\s+(?:январ|феврал|март|апрел|ма[яй]|июн|июл|август|сентябр|октябр|ноябр|декабр)\S*|недел\S*|выходн\S*|следующ\S*|числа)(?![\p{L}])/iu;
 const ONCE_RE = /(?<![\p{L}])(?:на\s+)?(сегодня|завтра|один\s+раз|разок|в\s+этот\s+раз)(?![\p{L}])/iu;
+const SET_PAST_RE = /(?<![\p{L}])(?:постав\S*|добавил\S*|завел\S*|завёл\S*|создал\S*)(?![\p{L}])/iu; // «которые я сегодня поставил» — удалить, а не пропустить
 const PENDING_MS = 60000; // «Какое отменить?» / «На сколько ставить?» — ответ ждём минуту
 const stemsOf = (q) => String(q || '').toLowerCase().split(/[^\p{L}\p{N}]+/u).filter((w) => w.length >= 3).map((w) => w.slice(0, Math.max(3, w.length - 2)));
 const hitsOf = (q, items) => {
@@ -345,7 +346,8 @@ function pendingParse(text, pending, now, active) {
   return null;
 }
 // «шапка» — когда; дальше — что. «напомни в 15:00 сказать, что встреча в пятницу»: пятница — в тексте, а не в сроке
-const BODY_RE = /(?<![\p{L}])(?:[\p{L}]+(?:ть|ти|чь)(?:ся|сь)?|что|чтобы|чтоб|про|о|об|насчёт|насчет)(?![\p{L}])/iu;
+// только союзы: «напомни позвонить маме в пятницу в 10» — пятница про срок; инфинитив («позвонить») и «пять» шапку не обрывают
+const BODY_RE = /(?<![\p{L}])(?:что|чтобы|чтоб|про|о|об|насчёт|насчет|ли)(?![\p{L}])/iu;
 const inHead = (s, i) => !BODY_RE.test(s.slice(0, i));
 const dayFirst = (s) => { const m = s.match(OTHER_DAY_RE); return Boolean(m) && inHead(s, m.index); };
 // «в пятницу в 15:00» — ближайшая пятница (сегодня пятница и 15:00 прошло — через неделю)
@@ -353,7 +355,8 @@ const dayFirst = (s) => { const m = s.match(OTHER_DAY_RE); return Boolean(m) && 
 // «в пятницу в 15:00», «в субботу утром» — день недели рядом со временем и в шапке. null — дня нет (или он в тексте)
 function weekdayAt(rest, now, alarm) {
   const wd = rest.match(ONE_DAY_RE);
-  if (!wd || !inHead(rest, wd.index)) return null;
+  if (!wd) return null;
+  const head = inHead(rest, wd.index);
   const n = [[/^пон/i, 1], [/^вт/i, 2], [/^ср/i, 3], [/^чет/i, 4], [/^пят/i, 5], [/^суб/i, 6], [/^вос/i, 0]].find(([re]) => re.test(wd[1]))?.[1];
   if (n == null) return null;
   const wspan = [wd.index, wd.index + wd[0].length];
@@ -364,10 +367,11 @@ function weekdayAt(rest, now, alarm) {
   const pw = rest.match(PARTW_RE);
   if (t) [h, mi, span] = [t.h, t.mi, t.span];
   else if (pw) [h, span] = [/^утр/i.test(pw[1]) ? 9 : /^дн/i.test(pw[1]) ? 13 : 19, [pw.index, pw.index + pw[0].length]];
-  else return { ask: 'wtime' }; // «напомни в среду» — во сколько?
-  // «разбуди в 7, в понедельник важная встреча» — день не про срок: между ними запятая или слова
+  else return head ? { ask: 'wtime' } : null; // «напомни в среду» — во сколько?
+  // вплотную ко времени («в пятницу в 10», «в пять вечера в пятницу») — срок всегда. Через слова — только в шапке и без
+  // запятой: «напомни в 9 позвонить врачу в пятницу» — пятница; «разбуди в 7, в понедельник встреча», «…сказать, что в пятницу» — нет
   const gap = span[0] > wspan[1] ? rest.slice(wspan[1], span[0]) : rest.slice(span[1], wspan[0]);
-  if (!/^\s*$/.test(gap)) return null;
+  if (!/^\s*$/.test(gap) && (!head || /[,;:—–]/.test(gap))) return null;
   const d = new Date(now);
   d.setDate(d.getDate() + ((n - d.getDay() + 7) % 7));
   d.setHours(h, mi, 0, 0);
@@ -393,7 +397,7 @@ export function remindParse(raw, { now = Date.now(), active = [], kids = false, 
   if (has && /^(?:ой,?\s+)?(?:отмени|удали|убери|сотри|сбрось)(?:те)?\s+(?:вс[её]|все|их\s+все|их|обе|оба)[!.\s]*$/iu.test(text)) return { act: 'cancel', scope: 'all', q: '' };
   const own = has && text.match(/^(?:ой,?\s+)?(?:отмени|удали|убери|сотри)(?:те)?\s+(?:(?:про|о|об|насчёт|насчет)\s+)?(.{2,40})$/iu);
   if (own && !CANCEL_RE.test(text) && hitsOf(own[1].replace(ONCE_RE, ' '), active).length) {
-    const once = ONCE_RE.exec(text)?.[1]?.toLowerCase() || '';
+    const once = (!SET_PAST_RE.test(text) && ONCE_RE.exec(text)?.[1]?.toLowerCase()) || '';
     return { act: 'cancel', scope: 'any', q: cleanText(own[1].replace(ONCE_RE, ' ')), ...(once ? { once } : {}) };
   }
   // отмена. «Напомни через 10 минут выключить таймер духовки» — это напоминание, а не отмена: «напомни» раньше «выключить»
@@ -405,7 +409,7 @@ export function remindParse(raw, { now = Date.now(), active = [], kids = false, 
     const scope = /вс[её](?![\p{L}])|все(?![\p{L}])/iu.test(text) ? 'all' : /^таймер/.test(w) ? 'timer' : /^(?:помидор|помодоро)/.test(w) ? 'pomo' : UNDO_RE.test(text) ? 'last' : 'any';
     const after = c ? text.slice(c.index + c[0].length) : '';
     // «сегодня не напоминай про таблетки», «отмени таблетки на сегодня» — пропустить раз, а не удалить правило
-    const once = ONCE_RE.exec(text)?.[1]?.toLowerCase() || '';
+    const once = (!SET_PAST_RE.test(text) && ONCE_RE.exec(text)?.[1]?.toLowerCase()) || '';
     const q = cleanText(after.replace(ONCE_RE, ' ').replace(/^\s*(?:про|о|об|насчёт|насчет|на|в|что)(?![\p{L}])/iu, ''));
     return { act: 'cancel', scope, q, ...(once ? { once } : {}) };
   }
@@ -465,6 +469,12 @@ export function remindParse(raw, { now = Date.now(), active = [], kids = false, 
 // ---------- хранилище ----------
 const newId = (now) => `${now.toString(36)}${Math.random().toString(36).slice(2, 6)}`;
 const valid = (x) => x && typeof x.at === 'number' && Number.isFinite(x.at) && typeof x.id === 'string' && ['remind', 'alarm', 'timer', 'pomo', 'break'].includes(x.type);
+// следующий раз с учётом пропуска дня («завтра не напоминай»)
+function nextOf(x, after) {
+  let at = repNext(x.rep, after);
+  if (at && Array.isArray(x.skip) && at >= x.skip[0] && at <= x.skip[1]) at = repNext(x.rep, x.skip[1]);
+  return at;
+}
 export class Reminders {
   constructor(store = globalThis.localStorage) {
     this.store = store;
@@ -476,6 +486,7 @@ export class Reminders {
       const a = JSON.parse(this.store?.getItem(REMIND.key) || '[]');
       this.items = Array.isArray(a) ? a.filter(valid).slice(0, 50).map((x) => (typeof x.text === 'string' ? x : { ...x, text: '' })) : [];
       for (const x of this.items) if (x.rep && !validRep(x.rep)) delete x.rep; // битое правило — пусть сработает один раз
+      for (const x of this.items) if (x.skip && !(Array.isArray(x.skip) && x.skip.length === 2 && x.skip.every(Number.isFinite))) delete x.skip;
     } catch {
       this.items = [];
     }
@@ -496,7 +507,7 @@ export class Reminders {
         return { ...x, at };
       }
       if (!x.rep?.every || now - x.at <= REMIND.lateMs) return x;
-      const at = repNext(x.rep, now);
+      const at = nextOf(x, now);
       if (!at) return x;
       changed = true;
       const { told, ...y } = x;
@@ -551,7 +562,7 @@ export class Reminders {
     const next = [];
     for (const x of items) {
       if (!x.rep || !this.items.some((y) => y.id === x.id)) continue;
-      const at = repNext(x.rep, Math.max(now, x.at));
+      const at = nextOf(x, Math.max(now, x.at));
       if (!at) continue;
       const { told, ...y } = x;
       next.push({ ...y, id: newId(now), at });
@@ -566,11 +577,15 @@ export class Reminders {
     const out = [];
     this.items = this.items.map((x) => {
       if (!x.rep || !items.some((y) => y.id === x.id)) return x;
-      const until = once === 'сегодня' ? end(0) : once === 'завтра' ? end(1) : x.at;
-      const at = repNext(x.rep, Math.max(until, x.at));
-      if (!at) return x;
       const { told, ...y } = x;
-      const z = { ...y, id: newId(now), at };
+      let z;
+      if (once === 'сегодня') z = x.at > end(0) ? { ...y } : { ...y, at: nextOf(x, end(0)) }; // сегодня и так уже не будет — не трогаем
+      else if (once === 'завтра') {
+        // ближайшее — завтра: перескакиваем завтра; ближайшее сегодня — оставляем и помечаем завтрашний день пропуском
+        z = x.at > end(0) && x.at <= end(1) ? { ...y, at: nextOf(x, end(1)) } : x.at <= end(0) ? { ...y, skip: [end(0) + 1, end(1)] } : { ...y };
+      } else z = { ...y, at: nextOf(x, x.at) };
+      if (!z.at) return x;
+      z.id = newId(now);
       out.push(z);
       return z;
     });
@@ -714,8 +729,8 @@ export function listLine(items, now = Date.now()) {
   return [`${items.length === 1 ? 'Стоит одно' : `Стоят ${items.length}`}: ${listOf(items, now)}${more}.`, 'thinking'];
 }
 export function cancelLine(r, now = Date.now()) {
-  if (r.skipped?.length) return [`Ок, ${r.once === 'сегодня' ? 'сегодня' : r.once === 'завтра' ? 'завтра' : 'в этот раз'} не напомню${tail(what(r.skipped[0]))}. Дальше — как обычно, ${repText(r.skipped[0].rep)}; следующий раз ${atText(r.skipped[0].at, now)}.`, 'wink'];
-  if (r.kept?.length && !r.gone.length) return [`Кроме ${what(r.kept[0])} ничего и не стоит — отменять нечего.`, 'neutral'];
+  if (r.skipped?.length) return [`Ок, ${r.once === 'сегодня' ? 'сегодня' : r.once === 'завтра' ? 'завтра' : 'в этот раз'} не напомню${tail(what(r.skipped[0]))}. Дальше — как обычно, ${repText(r.skipped[0].rep)}; следующий раз ${atText(r.skipped[0].at, now)}.${r.gone?.length ? ` Разовое отменил: ${r.gone.slice(0, 2).map(what).join(', ')}.` : ''}`, 'wink'];
+  if (r.kept?.length && !r.gone.length) return [`Ничего, кроме «${what(r.kept[0])}», не стоит — отменять нечего.`, 'neutral'];
   if (r.kept?.length) return [`Отменил ${r.gone.length} ${plural(r.gone.length, 'штуку', 'штуки', 'штук')}, оставил: ${r.kept.slice(0, 2).map(what).join(', ')}.`, 'wink'];
   if (r.ask) return [`Какое отменить? Стоят: ${listOf(r.ask, now)}. Скажи «отмени все» или «отмени напоминание про …».`, 'thinking'];
   if (r.miss) return ['Такого напоминания не нашёл. Спроси «какие напоминания?» — перечислю.', 'thinking'];

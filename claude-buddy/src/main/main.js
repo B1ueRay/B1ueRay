@@ -170,7 +170,9 @@ function startPresenceFeed() {
   clearInterval(presenceTimer);
   presenceTimer = setInterval(() => {
     if (power.locked || power.suspended) return;
-    send('presence', { idle: powerMonitor.getSystemIdleTime() });
+    const idle = powerMonitor.getSystemIdleTime();
+    send('presence', { idle });
+    if (idle < 600) brain?.keepWarm(); // [цена] человек за компом — не даём кэшу разговора протухнуть (пора ли — решает brain)
   }, 2000);
 }
 

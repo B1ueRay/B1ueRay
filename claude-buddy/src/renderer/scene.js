@@ -970,9 +970,10 @@ export class BuddyScene {
     Object.assign(this.activity, patch);
   }
 
-  setLip(open, round = 0) {
+  setLip(open, round = 0, cue = null) {
     this.lip.open = open;
     this.lip.round = round;
+    this.cue = cue; // [кивки] { beat: с с ударного места, beatK, ask: фраза-вопрос }
   }
 
   setCursor(x, y, screenDir) {
@@ -1607,6 +1608,12 @@ export class BuddyScene {
     // кивок — только сидя и без трюка: в полёте, в танце и лёжа «мёртвым» не кивают
     if (t - this.nodT < 0.45 && this.mode === 'sitting' && !this.trick && !this.dead) leanX += Math.sin(((t - this.nodT) / 0.45) * Math.PI) * 0.32;
     if (a.hopeful && !a.speaking) rollZ += 0.13; // склонил голову набок: «ну?»
+    // [кивки] в такт речи: ударное слово — лёгкий кивок, вопрос — голова набок (и после него «ну?» продолжает ту же позу)
+    const cue = this.cue;
+    const calm = a.speaking && this.mode === 'sitting' && !this.trick && !this.dead && !a.sleeping;
+    this.askK = damp(this.askK || 0, calm && cue?.ask ? 1 : 0, 3, dt);
+    rollZ += 0.1 * this.askK;
+    if (calm && cue && cue.beat < 0.34) leanX += Math.sin((cue.beat / 0.34) * Math.PI) * 0.12 * cue.beatK;
     if (this.dead) {
       // лёг на бок поперёк гриба, руки раскинул, ножка подёргивается
       rollZ = this.deadSide * 1.2;

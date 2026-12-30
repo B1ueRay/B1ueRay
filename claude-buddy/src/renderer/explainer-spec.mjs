@@ -82,7 +82,7 @@ const KINDS = new Set(['sphere', 'box', 'cylinder', 'cone', 'torus', 'ring', 'em
 // модель иногда пишет свою фигуру («Sphere», «cube», «heart», «volcano») — не выкидываем объект (а с ним и всю сцену:
 // «нет годных объектов» → ошибка → второй заход на 5–15 с JSON), а подбираем ближайшее: синоним, эмодзи или шарик с подписью
 const KIND_ALIAS = { ball: 'sphere', circle: 'sphere', planet: 'sphere', dot: 'sphere', point: 'sphere', cube: 'box', square: 'box', rect: 'box', rectangle: 'box', block: 'box', tube: 'cylinder', pipe: 'cylinder', pyramid: 'cone', triangle: 'cone', donut: 'torus', orbit: 'ring', path: 'ring', line: 'arrow', vector: 'arrow', label: 'text', word: 'text', icon: 'emoji', image: 'emoji', picture: 'emoji', sprite: 'emoji' };
-const KIND_EMOJI = { heart: '❤️', sun: '☀️', moon: '🌙', star: '⭐', cloud: '☁️', rain: '🌧️', drop: '💧', water: '💧', wave: '🌊', sea: '🌊', fire: '🔥', flame: '🔥', volcano: '🌋', mountain: '⛰️', tree: '🌳', plant: '🌱', flower: '🌸', seed: '🌰', leaf: '🍃', earth: '🌍', globe: '🌍', airplane: '✈️', rocket: '🚀', car: '🚗', ship: '🚢', boat: '⛵', fish: '🐟', bird: '🐦', bee: '🐝', cat: '🐱', dog: '🐶', house: '🏠', person: '🧍', eye: '👀', lightning: '⚡', magnet: '🧲', battery: '🔋', bulb: '💡', lamp: '💡', ice: '🧊', snow: '❄️', snowflake: '❄️', wind: '💨', smoke: '💨', rock: '🪨', stone: '🪨', bone: '🦴', tooth: '🦷', brain: '🧠', lungs: '🫁', clock: '⏰', bell: '🔔', book: '📖', apple: '🍎', pizza: '🍕', cell: '🦠', microbe: '🦠', atom: '⚛️', dna: '🧬' };
+const KIND_EMOJI = { plane: '✈️', airplane: '✈️', heart: '❤️', sun: '☀️', moon: '🌙', star: '⭐', cloud: '☁️', rain: '🌧️', drop: '💧', water: '💧', wave: '🌊', sea: '🌊', fire: '🔥', flame: '🔥', volcano: '🌋', mountain: '⛰️', tree: '🌳', plant: '🌱', flower: '🌸', seed: '🌰', leaf: '🍃', earth: '🌍', globe: '🌍', rocket: '🚀', car: '🚗', ship: '🚢', boat: '⛵', fish: '🐟', bird: '🐦', bee: '🐝', cat: '🐱', dog: '🐶', house: '🏠', person: '🧍', eye: '👀', lightning: '⚡', magnet: '🧲', battery: '🔋', bulb: '💡', lamp: '💡', ice: '🧊', snow: '❄️', snowflake: '❄️', wind: '💨', smoke: '💨', rock: '🪨', stone: '🪨', bone: '🦴', tooth: '🦷', brain: '🧠', lungs: '🫁', clock: '⏰', bell: '🔔', book: '📖', apple: '🍎', pizza: '🍕', cell: '🦠', microbe: '🦠', atom: '⚛️', dna: '🧬' };
 const num = (v) => (typeof v === 'string' && /^\s*-?\d+(?:\.\d+)?\s*$/.test(v) ? Number(v) : v); // «3», «-1.5» — тоже числа
 const clampN = (v, lo, hi, d) => ((v = num(v)), typeof v === 'number' && Number.isFinite(v) ? Math.min(hi, Math.max(lo, v)) : d);
 const str = (v, n) => (typeof v === 'string' ? v.replace(/[\u0000-\u001f<>]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, n) : '');
@@ -117,7 +117,7 @@ export function explainerSpec(input, mask = (t) => t) {
     if (!o || typeof o !== 'object' || Array.isArray(o)) continue;
     const k0 = typeof o.kind === 'string' ? o.kind.trim().toLowerCase() : '';
     // фон/пол/небо-подложка — не объект: иначе огромный шар закрывает сцену. {} без ничего — мусор
-    if (/^(?:background|backdrop|bg|ground|floor|plane|scene|фон|пол|земля-фон)$/.test(k0)) continue;
+    if (/^(?:background|backdrop|bg|ground|floor|scene|фон|пол|земля-фон)$/.test(k0) && !o.emoji && !o.label) continue; // фон/пол с эмодзи или подписью — предмет; «plane» — самолёт (✈️), не фон
     if (!k0 && !o.emoji && !o.label && !o.id) continue;
     const k1 = KINDS.has(k0) ? k0 : KIND_ALIAS[k0];
     const guess = KIND_EMOJI[k0] || KIND_EMOJI[str(o.emoji, 24).toLowerCase()] || KIND_EMOJI[str(o.id, 24).toLowerCase()];

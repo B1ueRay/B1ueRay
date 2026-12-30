@@ -1591,6 +1591,23 @@ const PHOTO_OLD = '[Тут пользователь присылал фото �
 let sampleDead = null; // постоянный отказ Claude в этом просмотре: [фраза, эмоция]
 const DEAD = new Set(['not_granted', 'sampling_disabled', 'not_declared', 'capability_disabled', 'capability_removed']);
 
+// [цена] фото с камеры — 12 Мп, 3–5 МБ: high-res-зрение берёт до ~4,8 тыс. токенов на снимок. До 1568 px по длинной
+// стороне — не больше ~2,4 тыс. (классический предел зрения Claude) и в 10 раз меньше байт. Не вышло — шлём как есть
+async function shrinkPhoto(f, max = 1568) {
+  try {
+    const bmp = await createImageBitmap(f, { imageOrientation: 'from-image' });
+    const k = Math.min(1, max / Math.max(bmp.width, bmp.height));
+    if (k === 1 && f.size < 1.5e6) return f;
+    const c = Object.assign(document.createElement('canvas'), { width: Math.round(bmp.width * k), height: Math.round(bmp.height * k) });
+    c.getContext('2d').drawImage(bmp, 0, 0, c.width, c.height);
+    bmp.close?.();
+    const type = !els.photo.accept || els.photo.accept.includes('image/jpeg') ? 'image/jpeg' : f.type;
+    const b = await new Promise((r) => c.toBlob(r, type, 0.85));
+    return b && b.type === type && (k < 1 || b.size < f.size) ? b : f;
+  } catch {
+    return f;
+  }
+}
 async function send(text, photo) {
   text = (text || '').trim();
   if (!text && !photo) return;
@@ -1731,7 +1748,7 @@ async function send(text, photo) {
   const myCtl = ctl;
   try {
     // схема объяснялки весит ~1 тыс. токенов на КАЖДЫЙ ход (кэша промпта у sample нет) — шлём её, только когда вопрос похож на «почему/как устроено»
-    const wantsExpl = canTools && settings.explainers && (explainer.open || Boolean(photo) || EXPLAIN_RE.test(text || '') || Boolean(idea.sent?.show));
+    const wantsExpl = canTools && settings.explainers && (explainer.open || Boolean(photo) || (EXPLAIN_RE.test(text || '') && !NO_EXPLAIN_RE.test(text || '')) || Boolean(idea.sent?.show));
     const base = wantsExpl ? `${RULES}\n\n${EXPLAINER_PROMPT}` : RULES;
     // детям строка «мат разрешён» спорила с детскими правилами — убираем её, а не надеемся, что победит KIDS_PROMPT
     const rules = settings.kids ? `${base.replace(SWEAR_OK, '').replace(', «помидор» — и', ' — и')}\n\n${kidsPrompt()}` : base; // детям помидор выключен // [номера] по локали телефона
@@ -1739,7 +1756,7 @@ async function send(text, photo) {
       cache: false,
       signal: myCtl.signal,
       modelTier: settings.smart ? 'default' : 'quick',
-      images: photo ? [photo] : undefined,
+      images: photo ? [await shrinkPhoto(photo)] : undefined,
       tools: canTools && (memOk || wantsExpl) ? [...(memOk ? memoryTools(sawPhoto) : []), ...(wantsExpl ? [explainerTool(r)] : [])] : undefined,
       onText: ({ text: t }) => {
         if (reply !== r) return;
@@ -2021,6 +2038,8 @@ function layoutExplainer() {
   document.body.classList.toggle('explaining', explainer.open);
   scene.resize();
 }
+// [цена] «почему ты…», «сколько тебе лет», «покажи сальто», «смотрел мультик» — про самого колобка, трюк или быт: схема (~1,7 тыс. токенов) не нужна
+const NO_EXPLAIN_RE = /(?:^|[^\p{L}])(?:почему|зачем|отчего|сколько|расскажи\s+(?:про|о)|что\s+будет\s+если)\s+(?:ты|тебе|тебя|себе|себя|у\s+тебя|я\s+тебя)(?!\p{L})|сколько\s+(?:у\s+меня|времени|время|сейчас)|покажи\s+(?:сальто|трюк|танец|фокус|джетпак|как\s+ты)|(?:смотрел|смотрела|видел|видела|любишь|люблю)\s+мульт/iu;
 const EXPLAIN_RE = /почему|зачем|отчего|откуда|как\s+(?:устро|работа|появ|получа|раст|лета|плава|делают|сделан|выгляд|образ)|объясни|расскажи\s+(?:как|про|о)|что\s+(?:такое|будет|если)|из\s+чего|покажи|нарисуй|мульт|видео|ролик|сколько|где\s+живут|why|how\s|what\s+is|explain|show\s+me/i;
 function explainerTool(r) {
   return {
@@ -3185,7 +3204,7 @@ function loop(now) {
     const t0 = performance.now();
     lastT = now;
     const lip = voice.update(dt);
-    scene.setLip(lip.open, lip.round);
+    scene.setLip(lip.open, lip.round, lip);
     scene.setActivity({ speaking: voice.speaking, busy: voice.active || state.busy, reading: explainer.open });
     // отпустил — островок плавно возвращается; от dt, а не «за кадр» — при 30/60/120 к/с и пропусках кадров
     // скорость одна и та же (0.94 и 0.2 за кадр при 60 к/с)
@@ -3239,7 +3258,7 @@ function remindLocal(text) {
   rem.pending = null; // ушло модели — окно «Какое отменить?» закрыто
   if (!p) return false;
   // взрослый ответил «помидор» на вопрос модели (загадка, «что купить?») — это ответ ей, а не 25 минут тишины
-  if (p.type === 'pomo' && /\?/.test(lastBuddy.text) && Date.now() - lastBuddy.at < 10 * 60000) return false; // «…помидор или огурец? 🍅» — тоже вопрос
+  if (p.type === 'pomo' && /^\s*помидор(?:ку|ка|ы|чик)?[!.\s]*$/iu.test(text) && /\?[^.!?]*$/.test(String(lastBuddy.text).replace(/[\s\p{Extended_Pictographic}\uFE0F]+$/u, '')) && Date.now() - lastBuddy.at < 10 * 60000) return false; // «…помидор или огурец? 🍅» — тоже вопрос
   endWait();
   touch();
   unlockAudio(); // тап «отправить» — жест: звук напоминания потом сможет прозвучать
@@ -3254,12 +3273,14 @@ function remindLocal(text) {
   }
   else if (p.act === 'cancel') {
     const r = reminders.pick(p);
-    if (p.once && r.gone?.length && r.gone.every((x) => x.rep)) {
-      // «сегодня не напоминай про таблетки» — пропуск, правило остаётся
-      r.skipped = reminders.skip(r.gone, p.once);
+    if (p.once && r.gone?.some((x) => x.rep)) {
+      // «сегодня не напоминай про таблетки» — пропуск, правило остаётся; разовые из того же «отмени все на сегодня» — прочь
+      const once1 = r.gone.filter((x) => !x.rep);
+      r.skipped = reminders.skip(r.gone.filter((x) => x.rep), p.once);
+      if (once1.length) reminders.remove(once1.map((x) => x.id));
       r.once = p.once;
-      r.gone = [];
-      note(`приложение пропустило ${p.once === 'один раз' || p.once === 'разок' ? 'один раз' : p.once}: ${r.skipped.map((x) => x.text || 'напоминание').join(', ')} — правило осталось`);
+      r.gone = once1;
+      note(`приложение пропустило ${p.once === 'один раз' || p.once === 'разок' ? 'один раз' : p.once}: ${r.skipped.map((x) => x.text || 'напоминание').join(', ')} — правило осталось${once1.length ? `; разовые отменило: ${once1.map((x) => x.text || 'напоминание').join(', ')}` : ''}`);
     } else if (r.gone?.length) {
       reminders.remove(r.gone.map((x) => x.id));
       note(`приложение отменило: ${cancelLine(r)[0].replace(/^Отменил\S*:?\s*/, '')}`);

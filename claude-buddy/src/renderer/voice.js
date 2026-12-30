@@ -61,6 +61,7 @@ function speakable(text) {
   return String(text || '')
     .replace(/[\p{Extended_Pictographic}\u{FE0F}\u{200D}\u{20E3}\u{1F1E6}-\u{1F1FF}\u{1F3FB}-\u{1F3FF}]/gu, '')
     .replace(/\s*[\u2190-\u21FF\u27F0-\u27FF\u2900-\u297F]+\s*/g, ' — ')
+    .replace(/(\d)\s*[*×]\s*(?=\d)/g, '$1 на ') // «2*3» — «два на три», а не «два звёздочка три»
     .replace(/[*•]+/g, '')
     .replace(/^\s*—\s*/, '')
     .replace(/\s+([,.!?…])/g, '$1')
@@ -79,7 +80,11 @@ function splitLong(text, max = 120) {
       const i = win.lastIndexOf(s);
       if (i >= 0) cut = Math.max(cut, i + o);
     }
-    if (cut < max * 0.4) cut = win.lastIndexOf(' ');
+    if (cut < max * 0.4) {
+      // по пробелу — но не внутри «8 100 000» и не посреди ссылки
+      cut = -1;
+      for (let i = win.length - 1; i > 0; i--) if (win[i] === ' ' && !(/\d/.test(win[i - 1]) && /\d/.test(win[i + 1] || '')) && !/\S*:\/\/\S*$/.test(win.slice(0, i))) { cut = i; break; }
+    }
     if (cut < 20) cut = max;
     out.push(rest.slice(0, cut + 1).trim());
     rest = rest.slice(cut + 1).trim();
@@ -140,6 +145,7 @@ function syllables(text) {
     }
     // слово без гласных (цифры, «хм», «пф») — один слог
     if (out.length === before) out.push({ open: 0.35, round: 0, semi: 0, gap: 0 });
+    out[before].w = out.length - before; // [кивки] слогов в слове: у длинного кивок на первом
     out[out.length - 1].gap += 0.05; // между словами
   }
   return out;
@@ -177,6 +183,9 @@ export class Voice {
     this.fakeUntil = 0;
     this.open = 0;
     this.round = 0;
+    this.beatAt = -9; // [кивки] когда был последний «ударный» момент речи (с), его сила и пауза перед слогом нейроголоса
+    this.beatK = 1;
+    this.lowFor = 0;
     this.onSentenceStart = null;
     this.onIdle = null;
     this.gen = 0; // растёт на каждом stop(): старые таймеры очереди узнают, что они устарели
@@ -493,7 +502,7 @@ export class Voice {
     text = speakable(text); // [голос] эмодзи, стрелки и ** не читаем вслух
     const voice = this.pickVoice(text);
     const estimate = 0.4 + text.length * 0.075;
-    if (!voice && this.synth && !this.cfg.muted && text && !this.warnedNoVoice && this.voices.length) {
+    if (!voice && this.synth && !this.cfg.muted && text && !this.warnedNoVoice && (this.voices.length || performance.now() - this.born > 3000)) {
       this.warnedNoVoice = true;
       this.onNoVoice?.();
     }
@@ -550,8 +559,8 @@ export class Voice {
       u.volume = uVol;
       this.utt = u; // держим ссылку: иначе сборщик мусора съедает utterance и onend теряется (Chromium)
       const done = () => {
+        if (this.current !== item || this.utt !== u) return; // запоздалый end старой фразы — не трогаем страховку новой
         clearTimeout(this.safety);
-        if (this.current !== item || this.utt !== u) return;
         if (k + 1 < parts.length && !this.cfg.muted) sayPart(k + 1); // выключили звук посреди — остаток не договариваем
         else finish();
       };
@@ -575,6 +584,8 @@ export class Voice {
         const g = 0.55 + 0.45 * (this.mouthGain ?? 1);
         this.timeline = vis.map(([open, round], i) => ({ t: now + i * per, open: open * g, round }));
         this.timeline.push({ t: now + vis.length * per, open: 0.05, round: 0 });
+        const ex = /^[\p{L}\p{N}'-]+["»)]?\s*!/u.test(rest); // [кивки] слово перед «!» или длинное (от 9 букв) — кивок на его начале
+        if (ex || vis.length >= 9) this.timeline[0].beat = ex ? 1.4 : 1;
       };
       u.onend = done;
       u.onerror = done;
@@ -632,7 +643,8 @@ export class Voice {
       const semi = P.semi + s.semi * 0.6 + into + (Math.random() * 3 - 1.5);
       const dur = per * (0.75 + Math.random() * 0.3);
       this.babbler?.(base * 2 ** (semi / 12), dur, off, vol);
-      this.timeline.push({ t: now + off, open: Math.min(1, s.open * g + 0.1), round: s.round });
+      const beat = s.w && (ex && last < 4 ? 1.4 : s.w >= 4 ? 1 : 0); // [кивки] длинное слово или последнее перед «!»
+      this.timeline.push({ t: now + off, open: Math.min(1, s.open * g + 0.1), round: s.round, beat });
       this.timeline.push({ t: now + off + dur * 0.7, open: 0.06, round: 0 });
       off += per + s.gap;
     });
@@ -654,6 +666,7 @@ export class Voice {
     const now = performance.now() / 1000;
     let target = 0;
     let round = 0;
+    let beat = 0;
     if (this.speaking && this.src && this.analyser) {
       // нейроголос: рот по громкости (RMS) последних ~11 мс; «о/у» — по редким переходам через ноль (тёмный звук)
       const b = this.lipBuf;
@@ -671,6 +684,8 @@ export class Voice {
       const g = 0.55 + 0.45 * Math.min(1, this.mouthGain ?? 1);
       target = Math.min(1, Math.max(0, (rms - 0.012) * 6)) * g;
       round = target > 0.08 ? Math.min(0.8, Math.max(0, (0.045 - zc / b.length) * 25)) : 0;
+      if (target > 0.5 && this.lowFor > 0.12) beat = /!["»)]?\s*$/.test(this.current?.text || '') ? 1.4 : 1; // громкий слог после паузы
+      this.lowFor = target < 0.15 ? this.lowFor + dt : 0;
     } else if (this.speaking) {
       const fallback = this.fakeUntil ? now < this.fakeUntil : !this.gotBoundary && now - this.uttStart > 0.25;
       if (this.timeline.length) {
@@ -683,6 +698,8 @@ export class Voice {
           target = cur.open;
           round = cur.round;
         }
+        if (cur?.beat && cur !== this.beatCur) beat = cur.beat;
+        this.beatCur = cur;
       } else if (fallback) {
         const tt = now * 13;
         target = 0.25 + 0.45 * Math.abs(Math.sin(tt)) * (0.6 + 0.4 * Math.sin(now * 3.7));
@@ -694,7 +711,11 @@ export class Voice {
     const k = 1 - (1 - (target > this.open ? 0.55 : 0.35)) ** f;
     this.open += (target - this.open) * k;
     this.round += (round - this.round) * (1 - 0.7 ** f);
-    return { open: this.open, round: this.round };
+    if (beat && now - this.beatAt > 0.6) {
+      this.beatAt = now;
+      this.beatK = beat;
+    }
+    return { open: this.open, round: this.round, beat: now - this.beatAt, beatK: this.beatK, ask: this.speaking && /\?["»)]?\s*$/.test(this.current?.text || '') };
   }
 }
 
