@@ -40,7 +40,7 @@ const BUDGET = {
    * бюджет «рисуемых объектов в сцене» (меши/линии), который не плавает от прогона к прогону.
    */
   drawCalls: { garageHigh: 110, freeDriveLow: 1200, testDriveLow: 450 },
-  drawables: { freeDriveScene: 1500, testDriveScene: 500, perCar: 64 }, // сейчас: 1193 / 387 / 50
+  drawables: { freeDriveScene: 1500, testDriveScene: 500, perCar: 64, trafficCar: 3 }, // сейчас: см. docs/QA.md §0.4
 };
 
 /** Видимые меши/линии в сцене и в одной машине (верхняя граница draw calls без учёта отсечения по кадру). */
@@ -97,16 +97,24 @@ test.describe("перф-бюджеты", () => {
     expect(drive.calls, "свободная езда").toBeLessThanOrEqual(BUDGET.drawCalls.freeDriveLow);
   });
 
-  // BUG-14 (medium, перф): каждая машина — 50 отдельных мешей/линий (кузов, стёкла, фары, колёса…), без слияния
-  // геометрии и без InstancedMesh → 22 машины трафика = 1100 объектов, 444…730 draw calls за кадр на «Низкой».
-  // Для Steam Deck / мобильных целевой бюджет ≤ 300. Фикс: mergeGeometries по материалу в carMesh.ts для
-  // трафика (у него нет анимации деталей), колёса — InstancedMesh; LOD для дальних машин.
-  test.skip("целевой бюджет: свободная езда с трафиком ≤ 300 draw calls — BUG-14", async ({ page }) => {
+  // BUG-14 (исправлено): машина трафика — одна сшитая геометрия на модель (кузов+отделка+стёкла+фары+колёса) с одним
+  // «региональным» материалом + пятно тени (только вблизи), скрыта дальше видимости тумана/160 м. Было 444…730 draw calls.
+  test("целевой бюджет: свободная езда с трафиком ≤ 300 draw calls — BUG-14", async ({ page }) => {
     await bootGame(page);
     await lowGraphics(page);
     await page.getByText("Свободная езда по городу").click();
+    await expect(page.locator(".hud")).toBeVisible();
     await page.waitForTimeout(1500);
-    expect((await drawCallsPerFrame(page, "app")).calls).toBeLessThanOrEqual(300);
+    const obj = await drawables(page, "app");
+    expect(obj.traffic, "в свободной езде есть трафик").toBeGreaterThan(0);
+    expect(obj.trafficCar, "объектов в машине трафика (кузов + пятно тени)").toBeLessThanOrEqual(BUDGET.drawables.trafficCar);
+    let worst = 0;
+    for (let i = 0; i < 3; i++) {
+      worst = Math.max(worst, (await drawCallsPerFrame(page, "app")).calls);
+      await page.waitForTimeout(400);
+    }
+    test.info().annotations.push({ type: "draw calls", description: `свободная езда, трафик ${obj.traffic}: худший кадр ${worst}` });
+    expect(worst).toBeLessThanOrEqual(300);
   });
 
   test("draw calls за кадр: тест-драйв (низкая, 6 машин трафика)", async ({ page }) => {
