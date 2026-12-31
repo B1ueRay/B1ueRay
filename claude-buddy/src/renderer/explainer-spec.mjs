@@ -97,7 +97,7 @@ const color = (v) => (typeof v === 'string' && /^(#[0-9a-f]{3}|#[0-9a-f]{6}|[a-z
 // один эмодзи-«символ»: до 16 кодовых точек, без букв и цифр
 const emoji = (v) => {
   const s = typeof v === 'string' ? v.trim() : '';
-  if (!s || [...s].length > 16 || /[\p{L}\p{N}<>]/u.test(s)) return '';
+  if (!s || [...s].length > 16 || /[\p{L}\p{N}<>]/u.test(s) || !/\p{Extended_Pictographic}|\p{Regional_Indicator}/u.test(s)) return ''; // «#», «*», «—» — не эмодзи
   return s;
 };
 

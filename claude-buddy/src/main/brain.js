@@ -381,6 +381,7 @@ class Brain {
 
     try {
       for (let step = 0; step < 6; step += 1) {
+        run.kidsPrivate = false; // флаг — на один круг: иначе после отказа уходили лишние круги и лишние реплики
         const msg = await this.streamOnce(client, pending, run, emit);
         if (run.aborted || !msg) return aborted();
         // mid-output fallback: до последнего блока fallback — отклонённый черновик.
@@ -594,7 +595,9 @@ class Brain {
         if (typeof input.ask_later !== 'undefined' && typeof input.ask_later !== 'string') throw new Error('ask_later должен быть строкой');
         // [приватность] детский режим: адрес, школу, телефон, фамилию ребёнка не храним, даже если модель забыла правило
         if (this.getConfig().kidsMode && kidsPrivate(`${input.fact} ${input.ask_later || ''}`)) {
-          run.kidsPrivate = true; // второй круг нужен: модель забыла правило — пусть сама по-доброму объяснит, почему не запомнила
+          run.privCount = (run.privCount || 0) + 1;
+          // второй круг нужен: модель забыла правило — пусть сама по-доброму объяснит, почему не запомнила. Упёрлась повторно — молча не пишем
+          if (run.privCount === 1) run.kidsPrivate = true;
           throw new Error('это личное (адрес, школа, телефон, фамилия) — в детском режиме такое не запоминается; по-доброму скажи, что такое лучше никому в интернете не рассказывать');
         }
         // [14] вопрос на потом прозвучит без модели — в ход со скриншотом (чужой текст на экране) его не берём

@@ -3,7 +3,7 @@
 // аккаунта пользователя (capability `sample`), фото с камеры и память в `db`.
 // Собирается в один HTML скриптом scripts/build-mobile.js.
 
-/* global BuddyScene, Voice, Sfx, IDEA, IDEA_SHRUG, IDEA_TASK, IDEA_NUDGE, KID_IDLE, KID_OPEN, KID_BACK, kidNight, kidNightPool, nextBreak, breakShown, ideaPool, starGate, starNote, starRefund, KID_POKES, KID_POKE3, RIDDLES, RIDDLE, RIDDLE_LEAD, RIDDLE_WAIT, RIDDLE_OFFER, FACT_OFFER, factWant, kidFacts, riddleWant, riddleNote, bankNote, kidIdle, nightKind, RIDDLE_AGAIN, riddleAgain, riddleHint, STARS_ASK, starsLine, holidayLines, newYearLines, KIDS_PROMPT, KIDS_NOTICE, kidsPrompt, kidsInput, kidsMask, kidsShown, kidsSoften, kidsWhole, kidsPrivate, Explainer, EXPLAINER_NAME, EXPLAINER_DESC, EXPLAINER_SCHEMA, EXPLAINER_PROMPT, explainerSpec, cartoonResult, REMIND, Reminders, remindParse, confirmLine, errLine, dupLine, listLine, cancelLine, onceHits, fireLine, remindNote, setNote, focusOn, quickAsk */
+/* global BuddyScene, Voice, Sfx, IDEA, IDEA_SHRUG, IDEA_TASK, IDEA_NUDGE, KID_IDLE, KID_OPEN, KID_BACK, kidNight, kidNightPool, nextBreak, breakShown, ideaPool, starGate, starNote, starRefund, KID_POKES, KID_POKE3, RIDDLES, RIDDLE, RIDDLE_LEAD, RIDDLE_WAIT, RIDDLE_OFFER, FACT_OFFER, factWant, kidFacts, riddleWant, riddleNote, bankNote, kidIdle, nightKind, RIDDLE_AGAIN, riddleAgain, riddleHint, STARS_ASK, starsLine, holidayLines, newYearLines, NEW_YEAR, nyClock, NY_MINUTE, NY_MIDNIGHT, NY_CHEER, nyFest, KIDS_PROMPT, KIDS_NOTICE, kidsPrompt, kidsInput, kidsMask, kidsShown, kidsSoften, kidsWhole, kidsPrivate, Explainer, EXPLAINER_NAME, EXPLAINER_DESC, EXPLAINER_SCHEMA, EXPLAINER_PROMPT, explainerSpec, cartoonResult, REMIND, Reminders, remindParse, confirmLine, errLine, dupLine, listLine, cancelLine, onceHits, fireLine, remindNote, setNote, focusOn, quickAsk */
 const $ = (id) => document.getElementById(id);
 const els = {
   canvas: $('scene'), bubble: $('bubble'), bubbleText: $('bubbleText'), status: $('status'),
@@ -458,9 +458,11 @@ const UNMUTED = ['О, меня снова слышно!', 'Звук вернул
 // offerAt — когда он сам сказал «хочешь загадку?» (say ставит и обнуляет: важно, чтобы это была его ПОСЛЕДНЯЯ реплика)
 // factAt — то же для «хочешь, расскажу удивительное?» (factSpace — «…про космос?»)
 const bank = { at: 0, key: 0, asked: 0, turns: 0, offerAt: 0, factAt: 0, factSpace: false }; // выше say(): say() его трогает
+let nyBangAt = -1e9; // [НГ] последний салют (nyBang) — выше say(): say() его трогает
 let ownSaidAt = 0; // когда он сам сказал что-то не по загадке (болтовня, тычок) — «не знаю» после этого может быть про то
 function say(text, emotion = 'happy', opts = {}) {
   if (!opts.noNote) ownSaidAt = Date.now();
+  nyBang(text);
   // raw — текст не из заготовок (вопрос из памяти, ошибка): целиком не подменяем, только «блин» и маска
   const w = settings.kids && !opts.raw && kidsWhole(text);
   if (w) [text, emotion] = [w[0], emotion && w[1]];
@@ -616,7 +618,7 @@ setInterval(() => {
     zAt = now;
     zzz();
   }
-  if (state.sleeping || voice.active || state.busy || !calm() || focusOn(reminders.items)) return; // идёт помидор — сидит тихо
+  if (state.sleeping || voice.active || state.busy || !calm() || focusOn(reminders.items) || nyClock()) return; // идёт помидор — сидит тихо; [НГ] 23:59–0:10 — отсчёт, не болтаем
   // самодеятельность
   if (idle > 45000 && now > nextFree) return freeWill(now);
   // [15] болтовня от скуки: телефон лежит открытым, ты молчишь — без запроса к Claude, только заготовки
@@ -1340,7 +1342,7 @@ const strayTag = (tag) => {
 
 const reminders = new Reminders((() => { try { return localStorage; } catch { return null; } })()); // [15] сторонний iframe/приватный режим — без хранилища, но живой // [напоминания] выше contextNotes: она перечисляет, что стоит
 function contextNotes() {
-  const parts = [new Date().toLocaleString('ru-RU', { weekday: 'short', hour: '2-digit', minute: '2-digit' })];
+  const parts = [new Date().toLocaleString('ru-RU', { weekday: 'short', day: 'numeric', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' })]; // дата и год: «сколько часов до НГ» модель должна посчитать
   if (lastMsgAt) {
     const m = Math.round((Date.now() - lastMsgAt) / 60000);
     if (m >= 2) parts.push(m >= 120 ? `с прошлого сообщения ${Math.round(m / 60)} ч` : `с прошлого сообщения ${m} мин`);
@@ -1474,6 +1476,7 @@ function flushSentence(r) {
   r.sent = '';
 }
 function enqueue(r, t) {
+  nyBang(t); // модель сказала «С Новым годом!» — салют прямо на этой фразе
   const c = cleanSpeech(t);
   if (c && !document.hidden && !r.hushed) voice.enqueue({ text: c, emotion: r.emotion, r, at: ++enqSeq }); // свернул — текст копится в облачке, голос молчит
 }
@@ -1595,7 +1598,7 @@ const BARE_W = 'а|да|ага|угу|неа|нет|ок|окей|ok|okay|лад
 const BARE_RE = new RegExp(`^(?:(?:${BARE_W})(?![\\p{L}])[\\s,.!?)…]*){1,3}$`, 'iu');
 const bareReply = (t) =>
   BARE_RE.test(String(t).toLowerCase().replace(/ё/g, 'е').replace(/[\p{Extended_Pictographic}\uFE0F\u200D]/gu, ' ').replace(/(\p{L})\1{2,}/gu, '$1').replace(/(?<![\p{L}])а?(?:х[аеи]-?)+х?(?![\p{L}])/gu, 'ха').trim()) &&
-  !/запомн|запис|забы|забуд|сохран|памят/iu.test(lastBuddy.at > Date.now() - 10 * 60000 ? lastBuddy.text : '');
+  !/запомн|помн|запис|забы|забуд|сохран|памят/iu.test(lastBuddy.at > Date.now() - 10 * 60000 ? lastBuddy.text : '');
 const PHOTO_NOW = '[Пользователь прислал фото с камеры телефона — оно приложено.]';
 const PHOTO_OLD = '[Тут пользователь присылал фото — сейчас оно уже не приложено.]';
 let sampleDead = null; // постоянный отказ Claude в этом просмотре: [фраза, эмоция]
@@ -2388,7 +2391,7 @@ setInterval(() => {
   if (since > IDEA.restMs) idea.active = 0; // отходил 10+ минут — перерыв уже был
   else if (since < IDEA.activeMs) idea.active += 30000;
   if (idea.active < IDEA.breakMs || since < 8000) return; // только что тыкал или писал — дадим договорить
-  if (!state.visible || state.seq || state.sleeping || voice.active || !calm(false)) return;
+  if (!state.visible || state.seq || state.sleeping || voice.active || !calm(false) || nyClock()) return; // [НГ] в полночь «разомнись» не зовём
   if (offerIdea(now, nextBreak())) {
     breakShown();
     idea.active = 0;
@@ -3296,12 +3299,14 @@ function remindLocal(text) {
       if (once1.length) reminders.remove(once1.map((x) => x.id));
       r.once = p.once;
       r.gone = once1;
+      if (reps.length && !r.skipped.length) r.idle = reps.length; // сегодня по ним и так ничего — правила целы
       if (!reps.length && !once1.length) r.none = p.once === 'сегодня' || p.once === 'завтра' ? p.once : 'этот раз';
       note(`приложение пропустило ${p.once === 'один раз' || p.once === 'разок' ? 'один раз' : p.once}: ${r.skipped.map((x) => x.text || 'напоминание').join(', ')} — правило осталось${once1.length ? `; разовые отменило: ${once1.map((x) => x.text || 'напоминание').join(', ')}` : ''}`);
     } else if (r.gone?.length) {
       reminders.remove(r.gone.map((x) => x.id));
       note(`приложение отменило: ${cancelLine(r)[0].replace(/^Отменил\S*:?\s*/, '')}`);
     }
+    if (r.ask && p.once) r.once = p.once; // «Какое пропустить?»
     line = cancelLine(r);
     if (r.ask) rem.pending = { kind: 'cancel', at: Date.now(), ...(p.once ? { once: p.once } : {}) }; // «Какое отменить?» → «все» / «про воду»
   } else {
@@ -3320,7 +3325,7 @@ function remindLocal(text) {
 }
 // [быстро] часы, календарь, монетка, кубик (remind.mjs → quickAsk): 0 токенов и 0 мс, работает и без доступа к Claude
 function quickLocal(text) {
-  const q = quickAsk(text, { kids: settings.kids, night: settings.kids && kidNight() });
+  const q = quickAsk(text, { kids: settings.kids, night: settings.kids && kidNight(), fest: nyFest() });
   if (!q) return false;
   endWait();
   touch();
@@ -3329,9 +3334,50 @@ function quickLocal(text) {
   logChat('you', text);
   logChat('buddy', q.line[0]);
   if (q.kind === 'coin' || q.kind === 'dice') pop(q.kind === 'coin' ? '🪙' : '🎲', 'small');
+  if (q.kind === 'salute') nyBang('', 4);
   say(q.line[0], q.line[1], { words: true, raw: true });
   return true;
 }
+// [НГ] салют и полночь — как на компе (src/renderer/app.js, nyBang/nyTick); «ты тут» — касание за 10 минут и вкладка на виду
+scene.onBurst = () => sfx.bang();
+function nyBang(text, volleys = 0) {
+  if (!volleys && !(NY_CHEER.test(text) && nyFest() && performance.now() - nyBangAt > 180000)) return;
+  if (scene.salute(volleys || 3)) nyBangAt = performance.now();
+}
+const nyDone = new Set();
+function nyTick() {
+  const c = nyClock();
+  if (!c) return;
+  const k = `${c.year}:${c.phase}`;
+  if (nyDone.has(k) || document.hidden || !state.visible || performance.now() - state.lastTouch > 10 * 60000) return;
+  const talking = voice.active || state.busy || state.seq;
+  if (c.phase !== 'count' && talking) return;
+  nyDone.add(k);
+  if (state.sleeping) wake();
+  const kids = settings.kids ? 'kids' : 'grown';
+  if (c.phase === 'minute') return void say(...NY_MINUTE[kids], { raw: true, words: true });
+  if (c.phase === 'count') {
+    let last = 0;
+    const iv = setInterval(() => {
+      const n = nyClock();
+      if (n?.phase !== 'count') return clearInterval(iv);
+      if (n.left === last) return;
+      last = n.left;
+      pop(String(n.left));
+      scene.setEmotion(n.left <= 3 ? 'surprised' : 'happy', 1.2);
+    }, 150);
+    return;
+  }
+  if (!settings.kids) NEW_YEAR.grown.forEach(([t]) => markSaid(t)); // утром второй раз «С Новым годом!» не нужно; ребёнку — нужно, это новый день
+  note('полночь: приложение само поздравило с Новым годом и запустило салют');
+  nyBang('', 5);
+  say(...pick(NY_MIDNIGHT[kids]), { raw: true, words: true });
+  setTimeout(() => doTrick('dance'), 2600);
+}
+setInterval(nyTick, 1000);
+const festive = () => scene.setFestive(Boolean(holidayLines(false)));
+festive();
+setInterval(festive, 10 * 60000);
 function remindTick() {
   if (rem.firing || document.hidden) return;
   const now = Date.now();

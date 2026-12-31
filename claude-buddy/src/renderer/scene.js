@@ -235,6 +235,8 @@ export class BuddyScene {
     this.dizzyUntil = 0;
     this.crownT = -10; // [16] ткнули в корону — лучики пружинят
     this.treeShakeT = 9; // [16] ткнули в дерево — качается
+    this.saluteUntil = -10; // [НГ] пока летит салют — кадр полный
+    this.garland = null; // [НГ] гирлянда на деревце (20.12–10.01), создаётся по setFestive(true)
     this.treeHits = false; // крона ловит клики (телефон) или пропускает их насквозь (оверлей на компе)
     this.deadUntil = 0; // [16] «умер» от тычков: лежит на боку
     this.deadSide = 1;
@@ -758,6 +760,71 @@ export class BuddyScene {
     this.dust = [];
   }
 
+  // [НГ] гирлянда на деревце: 10 огоньков одним InstancedMesh (1 вызов отрисовки), бегущий огонёк — смена цвета
+  // экземпляров 4 раза в секунду, без новых материалов и без «живого» кадра (в простое хватает 30 к/с)
+  setFestive(on) {
+    if (!on && !this.garland) return;
+    if (!this.garland) {
+      const n = 10;
+      const g = new THREE.InstancedMesh(new THREE.SphereGeometry(0.042, 8, 6), new THREE.MeshBasicMaterial({ color: 0xffffff }), n);
+      const m = new THREE.Matrix4();
+      for (let i = 0; i < n; i += 1) {
+        const k = i / (n - 1);
+        const a = k * TAU * 1.75 + 0.6;
+        const y = 0.72 + k * 0.64;
+        // по поверхности кроны (большой и верхний шар листвы) — чуть снаружи, чтобы огоньки не тонули в листве
+        const r = Math.max(Math.sqrt(Math.max(0, 0.38 ** 2 - (y - 0.95) ** 2)), Math.sqrt(Math.max(0, 0.25 ** 2 - (y - 1.22) ** 2))) + 0.05;
+        m.makeTranslation(Math.sin(a) * r, y, Math.cos(a) * r);
+        g.setMatrixAt(i, m);
+        g.setColorAt(i, new THREE.Color(0xffffff));
+      }
+      g.userData = { step: -1, cols: [0xff4d5e, 0xffd34d, 0x5ad1ff, 0x8dff7a].map((c) => new THREE.Color(c)), dim: new THREE.Color(0x5a4a40) };
+      this.tree.add(g);
+      this.garland = g;
+    }
+    this.garland.visible = Boolean(on);
+  }
+  updateGarland(t) {
+    const g = this.garland;
+    if (!g?.visible) return;
+    const step = Math.floor(t * 4);
+    if (step === g.userData.step) return;
+    g.userData.step = step;
+    const { cols, dim } = g.userData;
+    for (let i = 0; i < g.count; i += 1) g.setColorAt(i, (i + step) % 5 === 0 ? dim : cols[(i + Math.floor(step / 8)) % cols.length]);
+    g.instanceColor.needsUpdate = true;
+  }
+
+  // [НГ] салют над островком: залпы искорок в небе над облачком (оно — над головой). Тот же пул dust и тот же updateFx,
+  // плюс тяжесть; ≤ 24 спрайта на залп, живут 1,5 с — после последнего залпа сцена снова в покое
+  salute(volleys = 3) {
+    if (this.islandGroup.scale.x < 0.3) return false;
+    const cols = [0xffd34d, 0xff6b8b, 0x7ee0ff, 0xb59bff, 0x9dff7a, 0xffa64d];
+    const c0 = Math.floor(Math.random() * cols.length);
+    for (let v = 0; v < volleys; v += 1) this.wait(v * 0.5).then(() => this.burst(cols[(c0 + v) % cols.length], v % 2 ? 1 : -1));
+    this.saluteUntil = Math.max(this.saluteUntil, this.time + volleys * 0.5 + 1.6);
+    return true;
+  }
+  burst(color, side = 1) {
+    if (this.islandGroup.scale.x < 0.3 || this.dust.length > 160) return;
+    const cx = side * (0.5 + Math.random() * 0.8);
+    // над облачком, но рядом с колобком (на высоком окне компа — не под самым потолком); на коротком экране — у верхнего края, искры не режутся
+    const cy = Math.max(2.6, Math.min(this.visH - 3.7, 4.3) - Math.random() * 0.45);
+    const n = 22;
+    const col = new THREE.Color(color);
+    for (let i = 0; i < n; i += 1) {
+      // обычное смешивание, не сложение: на белом окне или светлых обоях сложение выцветает до невидимого
+      const s = new THREE.Sprite(new THREE.SpriteMaterial({ map: SPARK_TEX, color: col, transparent: true, depthWrite: false, opacity: 1 }));
+      const a = (i / n) * TAU + Math.random() * 0.2;
+      const sp = 1.25 + Math.random() * 0.35;
+      s.position.set(cx, cy, 0.2);
+      s.userData = { vx: Math.cos(a) * sp, vy: Math.sin(a) * sp + 0.25, vz: (Math.random() - 0.5) * 0.4, life: 0, base: 0.2, grow: -0.1, op: 1.3, fade: 0.85, max: 1.5, g: 1.1 };
+      this.stage.add(s);
+      this.dust.push(s);
+    }
+    this.onBurst?.();
+  }
+
   // перетаскивание островка: v — скорость в px/мс (знак — направление), null — поставили на место
   setDrag(v) {
     if (v == null) {
@@ -1166,7 +1233,7 @@ export class BuddyScene {
   // само что-то быстро движется — нужен полный кадр
   get lively() {
     const t = this.time;
-    return Boolean(this.anims.length || this.trick || this.mode !== 'sitting' || t < this.dizzyUntil || t - this.crownT < 0.8 || this.treeShakeT < 1.6 || this.wave > 0 || t - this.pokeT < 1.2 || t - this.nodT < 0.6 || (this.squashT ?? 9) < 0.9 || this.dropT < 1.2 || Math.abs(this.dragLean) > 0.01 || this.face.shake > 0.1 || this.face.bounce > 0.1 ||
+    return Boolean(this.anims.length || this.trick || this.mode !== 'sitting' || t < this.dizzyUntil || t - this.crownT < 0.8 || t < this.saluteUntil || this.treeShakeT < 1.6 || this.wave > 0 || t - this.pokeT < 1.2 || t - this.nodT < 0.6 || (this.squashT ?? 9) < 0.9 || this.dropT < 1.2 || Math.abs(this.dragLean) > 0.01 || this.face.shake > 0.1 || this.face.bounce > 0.1 ||
       // [50] моргание и рывок глаз — самые заметные мелочи в простое: на 30 к/с моргание было 5 кадров, рисуем их на 60
       this.blinkT >= 0 || Math.abs(this.eyeGaze.x - this.gazeTo.x) + Math.abs(this.eyeGaze.y - this.gazeTo.y) > 0.08);
   }
@@ -1216,6 +1283,7 @@ export class BuddyScene {
     }
     this.tree.rotation.z = Math.sin(t * 1.1) * 0.025 + shake;
     for (const f of this.flowers) f.rotation.z = Math.sin(t * 1.8 + f.userData.phase) * 0.12;
+    this.updateGarland(t);
     // пар над кружкой — кофе горячий
     if (this.islandGroup.scale.x > 0.5 && t > this.steamT) {
       this.steamT = t + 0.7;
@@ -1774,10 +1842,18 @@ export class BuddyScene {
       s.position.x += u.vx * dt;
       s.position.z += u.vz * dt;
       s.position.y += u.vy * dt;
-      u.vx *= 0.92;
-      u.vz *= 0.92;
-      if (!u.keepVy) u.vy *= 0.9;
-      s.scale.setScalar((u.base ?? 0.18) + u.life * (u.grow ?? 0.6));
+      if (u.g !== undefined) {
+        // искры салюта: сопротивление от dt (одинаково при 30 и 60 к/с) и тяжесть
+        const k = Math.exp(-dt * 2.4);
+        u.vx *= k;
+        u.vz *= k;
+        u.vy = u.vy * k - u.g * dt;
+      } else {
+        u.vx *= 0.92;
+        u.vz *= 0.92;
+        if (!u.keepVy) u.vy *= 0.9;
+      }
+      s.scale.setScalar(Math.max(0.02, (u.base ?? 0.18) + u.life * (u.grow ?? 0.6)));
       s.material.opacity = Math.max(0, (u.op ?? 0.9) - u.life * (u.fade ?? 1.6));
       if (u.life > (u.max ?? 0.6)) {
         this.stage.remove(s);

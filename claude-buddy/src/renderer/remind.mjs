@@ -75,7 +75,8 @@ const INF_RE = /^[\s,]*(?:[\p{L}]+(?:ть|ти|чь)(?:ся|сь)?)(?![\p{L}])/i
 function atTime(text, now, alarm = false, rep = false) {
   const d0 = new Date(now);
   const dayW = text.match(DAYW_RE)?.[1]?.toLowerCase() || '';
-  const plusDays = dayW === 'завтра' ? 1 : dayW === 'послезавтра' ? 2 : 0;
+  const late = d0.getHours() < 4; // «разбуди завтра в 11» в 0:40 — человек ещё не ложился: это сегодняшнее утро
+  const plusDays = dayW === 'завтра' ? (late ? 0 : 1) : dayW === 'послезавтра' ? (late ? 1 : 2) : 0;
   let h = null;
   let mi = 0;
   let span = null;
@@ -303,7 +304,8 @@ function repParse(text, rv, now, kids) {
   } else if (part) h = part === 'утро' ? 9 : 19;
   else return canAsk ? { act: 'ask', type: 'rep', ask: 'when' } : null;
   const dayW = rest.match(DAYW_RE);
-  const plus = dayW ? (/^после/i.test(dayW[1]) ? 2 : /^завтра/i.test(dayW[1]) ? 1 : 0) : 0;
+  const late = new Date(now).getHours() < 4; // в 0–4 ночи «завтра» — это наступивший день
+  const plus = dayW ? (/^после/i.test(dayW[1]) ? (late ? 1 : 2) : /^завтра/i.test(dayW[1]) ? (late ? 0 : 1) : 0) : 0;
   if (dayW) rest = rest.replace(DAYW_RE, ' ');
   const rep = { h, m: mi, ...(days ? { days } : {}) };
   // «завтра в 9 и потом каждый день» — начинаем с завтра
@@ -339,7 +341,7 @@ function pendingParse(text, pending, now, active) {
     // «нет, воду не отменяй», «а сколько воды пить?», «все ушли», «5 минут назад я пил воду» — это не ответ на «какое?»
     if (/\?\s*$/.test(text) || /(?<![\p{L}])(?:не|нет|оставь\S*|кроме|пусть|назад|был\S*)(?![\p{L}])/iu.test(text)) return null;
     const once = pending.once ? { once: pending.once } : {}; // «сегодня не напоминай» → «Какое?» → «все»: пропуск, а не удаление
-    if (/^(?:(?:да|ну|давай)[,\s]+)?(?:вс[её]|все|обе|оба|их\s+все)(?:\s+сразу)?[!.\s]*$/iu.test(text)) return { act: 'cancel', scope: 'all', q: '', ...once };
+    if (/^(?:(?:да|ну|давай)[,\s]+)?(?:(?:отмени|удали|убери|сбрось)(?:те)?\s+)?(?:вс[её]|все|обе|оба|их\s+все)(?:\s+сразу)?[!.\s]*$/iu.test(text)) return { act: 'cancel', scope: 'all', q: '', ...once }; // по подсказке «скажи «отмени все»» — тоже ответ
     const m = text.match(/^(?:(?:то|та|которое|напоминание|отмени)\s+)*(?:про|о|об|насчёт|насчет)\s+(.{2,60})$/iu);
     const q = cleanText(m ? m[1] : text);
     if ((m || q.split(/\s+/).length <= 3) && hitsOf(q, active).length) return { act: 'cancel', scope: 'any', q, ...once };
@@ -357,7 +359,7 @@ const inHead = (s, i) => !BODY_RE.test(s.slice(0, i));
 const NEXT_DAY_RE = /(?<![\p{L}])следующ\S*\s+(?:понедельник|вторник|сред|четверг|пятниц|суббот|воскрес|недел|месяц)/iu;
 // «на выходных», «на этой неделе», «через неделю», «к выходным» — это срок; «продукты на неделю», «отчёт за неделю» — нет
 const WHEN_WORD_RE = /(?<![\p{L}])(?:(?:на|в|к|до)\s+(?:(?:эт|следующ|ближайш)\S*\s+)?(?:выходн(?:ых|ые|ым)|недел[еи])|через\s+(?:\d+\s+|пару\s+)?недел\S*)(?![\p{L}])/iu;
-const DATE_RE = /(?<![\p{L}\d])\d{1,2}(?:-?(?:го|е))?\s+(?:январ|феврал|март|апрел|ма[яй]|июн|июл|август|сентябр|октябр|ноябр|декабр)/iu;
+const DATE_RE = /(?<![\p{L}\d])\d{1,2}(?:(?:-?(?:го|е))?\s+(?:январ|феврал|март|апрел|ма[яй]|июн|июл|август|сентябр|октябр|ноябр|декабр)|-го(?![\p{L}]))/iu; // «15 января», «10-го»
 function dayFirst(s) {
   const n = s.match(NEXT_DAY_RE) || s.match(WHEN_WORD_RE);
   if (n && inHead(s, n.index)) return true;
@@ -392,7 +394,7 @@ function weekdayAt(rest, now, alarm) {
     if (head && !inHead(rest, span[0])) return { ask: 'wtime' };
     if (!head || /[,;:—–]/.test(gap)) return null;
     // через слова голое число — только если за ним дело или конец: «в 9 позвонить врачу в пятницу», но не «в 5 кабинет», «в 3 магазина», «в 7 ряд»
-    if (t && !/[:.]\d|час|утр|веч|дн[яё]|ноч|полдень|полночь/iu.test(rest.slice(span[0], span[1])) && !/^\s*(?:$|[,.!?;…]|(?:пожалуйста\s+)?[\p{L}]{2,}(?:ть|ти|чь)(?:ся|сь)?(?![\p{L}]))/iu.test(rest.slice(span[1]))) return { ask: 'wtime' };
+    if (t && !/[:.]\d|час|утр|веч|дн[яё]|ноч|полдень|полночь/iu.test(rest.slice(span[0], span[1])) && !/^\s*(?:$|[,.!?;…]|(?:пожалуйста|плиз|пж)[\s,.!]*$|(?:пожалуйста\s+)?[\p{L}]{2,}(?:ть|ти|чь)(?:ся|сь)?(?![\p{L}]))/iu.test(rest.slice(span[1]))) return { ask: 'wtime' };
   }
   const d = new Date(now);
   d.setDate(d.getDate() + ((n - d.getDay() + 7) % 7));
@@ -413,11 +415,11 @@ export function remindParse(raw, { now = Date.now(), active = [], kids = false, 
   if (pend) return pend;
   if (ASKQ_RE.test(text) || (ELSEWHERE_RE.test(text) && !OWN_VERB_RE.test(text))) return null;
   // «отмени все кроме таблеток» — всё остальное
-  const kr = has && text.match(/^(?:ой,?\s+)?(?:отмени|удали|убери|сотри|сбрось)(?:те)?\s+(?:вс[её]|все)(?:\s+(?:мои\s+)?\S+)?\s*,?\s+кроме\s+(.{2,60})$/iu);
-  if (kr) return { act: 'cancel', scope: 'all', q: '', except: cleanText(kr[1]) };
+  const kr = has && text.match(/^(?:ой,?\s+)?(?:отмени|удали|убери|сотри|сбрось)(?:те)?\s+(?:вс[её]|все)(?:\s+(?:мои\s+)?напоминани[яе]|\s+(?!на\s|кроме)\S+)?(?:\s+(?:на\s+)?(сегодня|завтра))?\s*,?\s+кроме\s+(.{2,60})$/iu);
+  if (kr) return { act: 'cancel', scope: 'all', q: '', except: cleanText(kr[2]), ...(kr[1] ? { once: kr[1].toLowerCase() } : {}) }; // «отмени все на сегодня, кроме таблеток»
   // «отмени все» — без слова «напоминания»; «отмени воду» — по тексту того, что стоит
-  const all = has && text.match(/^(?:ой,?\s+)?(?:отмени|удали|убери|сотри|сбрось)(?:те)?\s+(?:вс[её]|все|их\s+все|их|обе|оба)(?:\s+(?:мои\s+)?напоминани[яе])?(?:\s+(?:на\s+)?(сегодня|завтра))?[!.\s]*$/iu);
-  if (all) return { act: 'cancel', scope: 'all', q: '', ...(all[1] ? { once: all[1].toLowerCase() } : {}) };
+  const all = text.match(/^(?:ой,?\s+)?(?:отмени|удали|убери|сотри|сбрось)(?:те)?\s+(?:вс[её]|все|их\s+все|их|обе|оба)(?:\s+(?:мои\s+)?напоминани[яе])?(?:\s+(?:на\s+)?(сегодня|завтра))?[!.\s]*$/iu);
+  if (all && (has || all[1])) return { act: 'cancel', scope: 'all', q: '', ...(all[1] ? { once: all[1].toLowerCase() } : {}) }; // «отмени все на сегодня» и без напоминаний — «нечего»
   const own = has && text.match(/^(?:ой,?\s+)?(?:отмени|удали|убери|сотри)(?:те)?\s+(?:(?:про|о|об|насчёт|насчет)\s+)?(.{2,40})$/iu);
   if (own && !CANCEL_RE.test(text) && hitsOf(own[1].replace(ONCE_RE, ' '), active).length) {
     const once = (!SET_PAST_RE.test(text) && ONCE_RE.exec(text)?.[1]?.toLowerCase()) || '';
@@ -498,6 +500,8 @@ function nextOf(x, after) {
   if (at && Array.isArray(x.skip) && at >= x.skip[0] && at <= x.skip[1]) at = repNext(x.rep, x.skip[1]);
   return at;
 }
+// новогодняя ночь: 31.12 с 21:00 до 1.01 0:59 — дети законно не спят
+const nyEve = (t) => { const d = new Date(t); return (d.getMonth() === 11 && d.getDate() === 31 && d.getHours() >= 21) || (d.getMonth() === 0 && d.getDate() === 1 && d.getHours() < 1); };
 export class Reminders {
   constructor(store = globalThis.localStorage) {
     this.store = store;
@@ -566,7 +570,7 @@ export class Reminders {
     }
     if (this.items.length >= REMIND.max) return { err: 'limit' };
     // ребёнку ночью — только короткие: «таймер на 2 минуты зубы почистить» можно, «разбуди в 3 ночи» — нет
-    if (kids && ms > REMIND.kidNightOkMs && night(new Date(p.at).getHours())) return { err: 'night' };
+    if (kids && ms > REMIND.kidNightOkMs && night(new Date(p.at).getHours()) && !nyEve(p.at)) return { err: 'night' }; // «в полночь загадать желание» — в новогоднюю ночь можно
     const item = { id: newId(now), type: p.type, at: p.at, set: now, dur: p.dur || 0, abs: Boolean(p.abs), text: p.text || '', ...(p.rep ? { rep: p.rep } : {}) };
     this.items.push(item);
     this.save();
@@ -608,6 +612,7 @@ export class Reminders {
         z = x.at > end(0) && x.at <= end(1) ? { ...y, at: nextOf(x, end(1)) } : x.at <= end(0) ? { ...y, skip: [end(0) + 1, end(1)] } : { ...y };
       } else z = { ...y, at: nextOf(x, x.at) };
       if (!z.at) return x;
+      if (z.at === x.at && !z.skip) return x; // сегодня по нему и так ничего — не трогаем и не называем
       z.id = newId(now);
       out.push(z);
       return z;
@@ -763,10 +768,17 @@ export function onceHits(x, once, now = Date.now()) {
 const whatAll = (xs) => `${xs.slice(0, 5).map(what).join(', ')}${xs.length > 5 ? ` и ещё ${xs.length - 5}` : ''}`;
 export function cancelLine(r, now = Date.now()) {
   if (r.none) return [`На ${r.none} ничего не стоит — отменять нечего.`, 'neutral'];
-  if (r.skipped?.length) return [`Ок, ${r.once === 'сегодня' ? 'сегодня' : r.once === 'завтра' ? 'завтра' : 'в этот раз'} не напомню${tail(what(r.skipped[0]))}. Дальше — как обычно, ${repText(r.skipped[0].rep)}; следующий раз ${atText(r.skipped[0].at, now)}.${r.gone?.length ? ` Разовое отменил: ${whatAll(r.gone)}.` : ''}`, 'wink'];
+  const day = r.once === 'сегодня' ? 'сегодня' : r.once === 'завтра' ? 'завтра' : 'в этот раз';
+  const rest = `${r.gone?.length ? ` Разовое отменил: ${whatAll(r.gone)}.` : ''}${r.kept?.length ? ` Оставил: ${whatAll(r.kept)}.` : ''}`;
+  if (r.skipped?.length === 1) return [`Ок, ${day} не напомню${tail(what(r.skipped[0]))}. Дальше — как обычно, ${repText(r.skipped[0].rep)}; следующий раз ${atText(r.skipped[0].at, now)}.${rest}`, 'wink'];
+  if (r.skipped?.length) return [`Ок, ${day} не напомню: ${whatAll(r.skipped)}. Дальше — как обычно.${rest}`, 'wink'];
+  if (r.idle) {
+    const calm = `${day === 'сегодня' ? 'сегодня' : day === 'завтра' ? 'завтра' : 'в этот раз'} по ${r.idle > 1 ? 'повторяющимся' : 'повторяющемуся'} и так ничего не будет — ${r.idle > 1 ? 'правила остались' : 'правило осталось'}`;
+    return r.gone?.length ? [`Отменил: ${whatAll(r.gone)}. А ${calm}.${r.kept?.length ? ` Оставил: ${whatAll(r.kept)}.` : ''}`, 'wink'] : [`${calm[0].toUpperCase()}${calm.slice(1)}.${rest}`, 'neutral'];
+  }
   if (r.kept?.length && !r.gone.length) return [`Ничего, кроме «${what(r.kept[0])}», не стоит — отменять нечего.`, 'neutral'];
   if (r.kept?.length) return [`Отменил ${r.gone.length} ${plural(r.gone.length, 'штуку', 'штуки', 'штук')}, оставил: ${r.kept.slice(0, 2).map(what).join(', ')}.`, 'wink'];
-  if (r.ask) return [`Какое отменить? Стоят: ${listOf(r.ask, now)}. Скажи «отмени все» или «отмени напоминание про …».`, 'thinking'];
+  if (r.ask) return [`${r.once ? 'Какое пропустить?' : 'Какое отменить?'} Стоят: ${listOf(r.ask, now)}. Скажи «все» или «про …».`, 'thinking'];
   if (r.miss) return ['Такого напоминания не нашёл. Спроси «какие напоминания?» — перечислю.', 'thinking'];
   if (!r.gone.length) return ['Отменять нечего — ничего не стоит.', 'neutral'];
   if (r.gone.length === 1) return [`Отменил: ${what(r.gone[0])}${r.gone[0].rep ? ` (${repText(r.gone[0].rep)}) — больше не напомню` : ''}.`, 'wink'];
@@ -823,19 +835,24 @@ const Q_TAIL = '(?:[\\s,]+(?:сейчас|щас|у\\s+тебя|пожалуйс
 const qre = (body) => new RegExp(`^${Q_LEAD}(?:${body})${Q_TAIL}$`, 'iu');
 const Q_NOW = '(?:(?:сейчас|щас)\\s+)?';
 const Q_TIME = qre(`(?:который|сколько)\\s+${Q_NOW}(?:час|времени|время|на\\s+часах)|какое\\s+${Q_NOW}время|время\\s+(?:сколько|какое)|сколько\\s+натикало|what\\s+time\\s+is\\s+it`);
-const Q_TODAY = '(?:(?:сегодня|сейчас)\\s+)?';
+const Q_TODAY = '(?:(?:сегодня|сейчас|у\\s+нас)\\s+)?';
 const Q_DATE = qre(
   `какое\\s+${Q_TODAY}число(?:\\s+сегодня)?|какой\\s+${Q_TODAY}день(?:\\s+недели)?(?:\\s+сегодня)?|какая\\s+${Q_TODAY}дата(?:\\s+сегодня)?|сегодня\\s+(?:какое\\s+число|какой\\s+день(?:\\s+недели)?)|what\\s+day\\s+is\\s+it(?:\\s+today)?`,
 );
-const Q_NY = qre('сколько\\s+(?:еще\\s+)?(?:дней\\s+|времени\\s+)?(?:осталось\\s+)?до\\s+нового\\s+года(?:\\s+осталось)?|когда\\s+(?:уже\\s+)?(?:будет\\s+)?новый\\s+год|через\\s+сколько\\s+(?:дней\\s+)?(?:будет\\s+)?новый\\s+год');
+const Q_YEAR = qre(`какой\\s+${Q_TODAY}(?:сейчас\\s+)?год|который\\s+${Q_TODAY}год`);
+const Q_NY = qre('сколько\\s+(?:еще\\s+|ещё\\s+)?(?:дней\\s+|часов\\s+|минут\\s+|секунд\\s+|времени\\s+)?(?:осталось\\s+)?до\\s+нового\\s+года(?:\\s+осталось)?|когда\\s+(?:уже\\s+)?(?:будет\\s+)?новый\\s+год|через\\s+сколько\\s+(?:дней\\s+)?(?:будет\\s+)?новый\\s+год');
 const Q_COIN = qre('(?:подбрось|подкинь|брось|кинь|подбрасывай|кидай)\\s+(?:мне\\s+|нам\\s+)?(?:монетк[уа]|монету|жребий)|орел\\s+или\\s+решка|решка\\s+или\\s+орел');
 const Q_DICE = qre('(?:брось|кинь|подбрось|подкинь|кидай|бросай)\\s+(?:мне\\s+|нам\\s+)?(?:кубик|кубики|кости|кость)');
 const Q_NUMW = { нуля: 0, одного: 1, двух: 2, трех: 3, четырех: 4, пяти: 5, шести: 6, семи: 7, восьми: 8, девяти: 9, десяти: 10, двадцати: 20, тридцати: 30, пятидесяти: 50, ста: 100, сотни: 100, тысячи: 1000 };
 const Q_N = `(-?\\d{1,6}|${Object.keys(Q_NUMW).join('|')})`;
 const Q_RAND = qre(`(?:(?:назови|выбери|скажи|дай|придумай|сгенерируй|загадай\\s+и\\s+скажи)\\s+(?:мне\\s+)?(?:любое\\s+|случайное\\s+|рандомное\\s+)?|случайное\\s+|рандомное\\s+)число\\s+от\\s+${Q_N}\\s+до\\s+${Q_N}`);
+// [НГ] салют: с глаголом — круглый год; голое «салют» у взрослых значит «привет» — ловим его только детям и 31.12–2.01
+const Q_SALUTE = qre('(?:(?:запусти|запускай|покажи|сделай|устрой|бабахни|хочу|давай|можно|ещ[её]|еще)\\s+(?:нам\\s+|мне\\s+)?(?:ещ[её]\\s+|еще\\s+)?(?:салют|салютик|фейерверк)|(?:ура[\\s,!]+)?(?:салют|салютик|фейерверк)(?:\\s+(?:давай|ещ[её]|еще))?)');
+const Q_SALUTE_VERB = /^(?:[^\s]+\s+)*?(?:запусти|запускай|покажи|сделай|устрой|бабахни|хочу|давай|можно)\s/u;
 const MONTH_GEN = ['января', 'февраля', 'марта', 'апреля', 'мая', 'июня', 'июля', 'августа', 'сентября', 'октября', 'ноября', 'декабря'];
 const WEEK_NOM = ['воскресенье', 'понедельник', 'вторник', 'среда', 'четверг', 'пятница', 'суббота'];
 const DICE_W = ['', 'единица', 'двойка', 'тройка', 'четвёрка', 'пятёрка', 'шестёрка'];
+const rnd2 = (rand, arr) => arr[Math.floor(rand() * arr.length)];
 const qNum = (s) => (s in Q_NUMW ? Q_NUMW[s] : Number(s));
 const qNorm = (s) =>
   String(s || '')
@@ -846,24 +863,32 @@ const qNorm = (s) =>
     .replace(/[\s,.!?…:;)(]+$/u, '')
     .replace(/^[\s,.!?…:;)(]+/u, '')
     .replace(/\s+/g, ' ');
+// «1 минуту» → «1 минута»: после тире нужен именительный, durText — для «через …»
+const nomDur = (ms) => ms < 60000 ? `${Math.max(1, Math.round(ms / 1000))} ${plural(Math.max(1, Math.round(ms / 1000)), 'секунда', 'секунды', 'секунд')}` : durText(ms).replace(/минуту/g, 'минута').replace(/секунду/g, 'секунда');
 // до Нового года: «через 2 дня», «завтра», «сегодня в полночь — через 3 часа 20 минут»; 1–10 января — «уже наступил»
 function nyLine(now, kids) {
   const d = new Date(now);
+  if (d.getMonth() === 0 && d.getDate() === 1 && d.getHours() < 3) return ['Только что наступил! С Новым годом!', 'laugh']; // в 0:05 «ты что, проспал?» — мимо
   if (d.getMonth() === 0 && d.getDate() <= 10) return [kids ? 'Новый год уже наступил! Теперь он новый-новый, совсем свежий.' : 'Уже наступил! Ты что, проспал? Бывает.', 'laugh'];
   const ny = new Date(d.getFullYear() + 1, 0, 1).getTime();
   const days = Math.round((ny - dayStartOf(now)) / 86400000);
-  if (days <= 1) return [`Сегодня в полночь! Осталось ${durText(Math.max(60000, ny - now))}.`, 'surprised'];
+  if (days <= 1) return [`Сегодня в полночь! До неё — ${nomDur(Math.max(1000, ny - now))}.`, 'surprised']; // «осталось минуту» — не по-русски
   if (days === 2) return [kids ? 'Завтра в полночь! Осталось совсем чуть-чуть — один денёк.' : 'Завтра в полночь. Один день — успеешь доделать всё, что не доделал за год. Шучу.', 'happy'];
   return [`До Нового года ${days} ${plural(days, 'день', 'дня', 'дней')}.`, 'happy'];
 }
 // → { line: [текст, эмоция], parts?: [{ text, emotion }] (зачин отдельно — «Подбрасываю…» и пауза перед ответом), kind } | null
-export function quickAsk(raw, { now = Date.now(), kids = false, night = false, rand = Math.random } = {}) {
+export function quickAsk(raw, { now = Date.now(), kids = false, night = false, rand = Math.random, fest = false } = {}) {
   const t = qNorm(raw);
   if (!t || t.length > 60) return null;
   const d = new Date(now);
   const h = d.getHours();
   if (Q_TIME.test(t)) {
     const c = clockOf(now);
+    // [НГ] новогодняя ночь — ребёнок не спит законно: не «пора спать», а сколько до полуночи / «наступил!»
+    // взрослому в 23:42 31-го — тоже не «поздновато уже»
+    if (d.getMonth() === 11 && d.getDate() === 31 && h >= (kids ? 21 : 22)) return { kind: 'time', line: [`${kids ? 'Уже' : 'Сейчас'} ${c}. До Нового года — ${nomDur(Math.max(1000, new Date(d.getFullYear() + 1, 0, 1).getTime() - now))}!`, 'surprised'] };
+    if (d.getMonth() === 0 && d.getDate() === 1 && h < 1) return { kind: 'time', line: [`${kids ? 'Уже' : 'Сейчас'} ${c}. Новый год наступил! С Новым годом!`, 'laugh'] };
+    if (kids && night && h >= 5 && h < 8) return { kind: 'time', line: [`Сейчас ${c}. Рано-рано! Ещё можно поспать, а я посторожу остров.`, 'sleepy'] }; // 6:40 — не «поздно»
     if (kids && night) return { kind: 'time', line: [`Уже ${c}. Ой, поздно! Пора спать, а я посторожу остров.`, 'sleepy'] };
     const tail = kids
       ? h < 12 ? ' Впереди целый день!' : h >= 18 ? ' Уже вечер.' : ''
@@ -873,10 +898,15 @@ export function quickAsk(raw, { now = Date.now(), kids = false, night = false, r
   if (Q_DATE.test(t)) {
     // 20–31 декабря — заодно сколько до Нового года
     const left = d.getMonth() === 11 && d.getDate() >= 20 ? Math.round((new Date(d.getFullYear() + 1, 0, 1).getTime() - dayStartOf(now)) / 86400000) : 0;
-    const ny = !left ? '' : left <= 1 ? ' А в полночь — Новый год!' : left === 2 ? ' Завтра — новогодняя ночь!' : ` До Нового года ${left} ${plural(left, 'день', 'дня', 'дней')}.`;
+    const ny = d.getMonth() === 0 && d.getDate() <= 2 ? ' С Новым годом!' : !left ? '' : left <= 1 ? ' А в полночь — Новый год!' : left === 2 ? ' Завтра — новогодняя ночь!' : ` До Нового года ${left} ${plural(left, 'день', 'дня', 'дней')}.`;
     return { kind: 'date', line: [`Сегодня ${WEEK_NOM[d.getDay()]}, ${d.getDate()} ${MONTH_GEN[d.getMonth()]}.${ny}`, 'happy'] };
   }
+  if (Q_YEAR.test(t)) return { kind: 'date', line: [`Сейчас ${d.getFullYear()} год.${d.getMonth() === 0 && d.getDate() <= 2 ? ' Совсем новенький! С Новым годом!' : d.getMonth() === 11 && d.getDate() === 31 ? ' Но уже последний день!' : ''}`, 'happy'] };
   if (Q_NY.test(t)) return { kind: 'ny', line: nyLine(now, kids) };
+  if (Q_SALUTE.test(t) && (kids || fest || Q_SALUTE_VERB.test(t))) {
+    const line = kids ? rnd2(rand, ['Пиу-пиу… БАБАХ! Салют — для тебя!', 'Внимание, салют! Три, два, один — ба-бах!', 'Ура! Салют над островом! Гриб, не пугайся.']) : rnd2(rand, ['Пиу… бабах! Салют за счёт заведения.', 'Салют! Соседи по рабочему столу в восторге.', 'Ба-бах! Красиво же? Я сам заряжал.']);
+    return { kind: 'salute', line: [line, 'laugh'] };
+  }
   if (Q_COIN.test(t)) {
     const r = rand() < 0.5 ? 'Орёл!' : 'Решка!';
     return { kind: 'coin', line: [`Подбрасываю… ${r}`, 'surprised'], parts: [{ text: 'Подбрасываю…', emotion: 'thinking' }, { text: r, emotion: 'surprised' }] };

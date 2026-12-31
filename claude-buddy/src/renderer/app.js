@@ -3,7 +3,7 @@ import { BuddyScene } from './scene.js';
 import { Voice, Mic } from './voice.js';
 import { Sfx } from './sfx.js';
 import { KIDS_NOTICE, kidsInput, kidsMask, kidsShown, kidsSoften, kidsWhole } from './kids.mjs';
-import { IDEA, IDEA_SHRUG, IDEA_TASK, IDEA_NUDGE, KID_IDLE, KID_OPEN, KID_BACK, kidNight, kidNightPool, nextBreak, breakShown, ideaPool, starGate, starNote, starRefund, KID_POKES, KID_POKE3, RIDDLES, RIDDLE, RIDDLE_LEAD, RIDDLE_WAIT, RIDDLE_OFFER, FACT_OFFER, factWant, kidFacts, riddleWant, riddleNote, bankNote, kidIdle, nightKind, RIDDLE_AGAIN, riddleAgain, riddleHint, STARS_ASK, starsLine, holidayLines, newYearLines, RIDDLE_HINT } from './ideas.mjs';
+import { IDEA, IDEA_SHRUG, IDEA_TASK, IDEA_NUDGE, KID_IDLE, KID_OPEN, KID_BACK, kidNight, kidNightPool, nextBreak, breakShown, ideaPool, starGate, starNote, starRefund, KID_POKES, KID_POKE3, RIDDLES, RIDDLE, RIDDLE_LEAD, RIDDLE_WAIT, RIDDLE_OFFER, FACT_OFFER, factWant, kidFacts, riddleWant, riddleNote, bankNote, kidIdle, nightKind, RIDDLE_AGAIN, riddleAgain, riddleHint, STARS_ASK, starsLine, holidayLines, newYearLines, RIDDLE_HINT, NEW_YEAR, nyClock, NY_MINUTE, NY_MIDNIGHT, NY_CHEER, nyFest } from './ideas.mjs';
 import { moodOf } from './mood.mjs';
 import { Explainer } from './explainer.js';
 import { makeQuality } from './quality.mjs';
@@ -445,7 +445,7 @@ function note(text) {
 }
 function contextNotes() {
   const now = new Date();
-  const parts = [now.toLocaleString('ru-RU', { weekday: 'short', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })];
+  const parts = [now.toLocaleString('ru-RU', { weekday: 'short', day: 'numeric', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' })]; // с годом: в новогоднюю ночь модель иначе не знает, какой год
   if (lastUserMessageAt) {
     const min = Math.round((Date.now() - lastUserMessageAt) / 60000);
     if (min >= 2) parts.push(min >= 120 ? `с прошлого сообщения ${Math.round(min / 60)} ч` : `с прошлого сообщения ${min} мин`);
@@ -709,9 +709,11 @@ const UNMUTED = ['О, меня снова слышно!', 'Звук вернул
 // offerAt — когда он сам сказал «хочешь загадку?» (say ставит и обнуляет: важно, чтобы это была его ПОСЛЕДНЯЯ реплика)
 // factAt — то же для «хочешь, расскажу удивительное?» (factSpace — «…про космос?»)
 const bank = { at: 0, key: 0, asked: 0, turns: 0, offerAt: 0, factAt: 0, factSpace: false }; // выше say(): say() его трогает
+let nyBangAt = -1e9; // [НГ] последний салют (nyBang) — выше say(): say() его трогает
 let ownSaidAt = 0; // когда он сам сказал что-то не по загадке (болтовня, тычок) — «не знаю» после этого может быть про то
 function say(text, emotion = 'happy', opts = {}) {
   if (!opts.noNote) ownSaidAt = Date.now();
+  nyBang(text);
   // raw — текст не из заготовок (вопрос из памяти, ошибка): целиком не подменяем, только «блин» и маска
   const w = cfg?.kidsMode && !opts.raw && kidsWhole(text);
   if (w) [text, emotion] = [w[0], emotion && w[1]];
@@ -1331,7 +1333,7 @@ function freeWillLines(name, part) {
 }
 state.nextFreeWill = performance.now() + 90000;
 setInterval(() => {
-  if (state.away || !cfg.freeWill || !state.visible || state.seq || state.sleeping || state.chatOpen || focusOn(reminders.items)) return; // идёт помидор — сидит тихо
+  if (state.away || !cfg.freeWill || !state.visible || state.seq || state.sleeping || state.chatOpen || focusOn(reminders.items) || nyClock()) return; // идёт помидор — сидит тихо; [НГ] полночь — тоже
   if (cbWait.on || explainer.open) return; // ждёт ответа на свой вопрос / ты смотришь сценку — не кривляемся
   if (voice.active || scene.activity.thinking || scene.activity.listening || mic.recording) return;
   const now = performance.now();
@@ -1812,6 +1814,7 @@ function enqueueSentence(r, text) {
   const b = cleanBubble(text);
   if (!b) return;
   r.segs.push(b);
+  nyBang(b); // модель сказала «С Новым годом!» — салют прямо на этой фразе
   const clean = cleanSpeech(text);
   voice.enqueue({ text: clean, emotion: r.emotion, r, seg: r.segs.length - 1, at: ++enqSeq });
 }
@@ -2286,6 +2289,7 @@ function timeLine() {
 state.nextChat = performance.now() + 150000;
 setInterval(() => {
   if (state.away || !state.visible || state.seq || state.sleeping || state.chatOpen || voice.active || mic.recording || focusOn(reminders.items)) return;
+  if (nyClock()) return; // [НГ] 23:59–0:10 — отсчёт и поздравление, болтовня и затеи не влезают
   if (scene.activity.thinking || scene.activity.listening || cbWait.on || explainer.open) return;
   const now = performance.now();
   // детям первая затея — через минуту и после 35 с тишины (не 2,5 мин и 2 мин), один раз: не вышло (ночь) — обычный ритм
@@ -2552,7 +2556,7 @@ setInterval(() => {
   if (since > IDEA.restMs) idea.active = 0; // отходил 10+ минут — перерыв уже был
   else if (since < IDEA.activeMs) idea.active += 30000;
   if (idea.active < IDEA.breakMs || since < 8000) return; // только что кликал или писал — дадим договорить
-  if (!state.visible || state.seq || state.sleeping || voice.active || mic.recording || (state.chatOpen && els.input.value.trim())) return;
+  if (!state.visible || state.seq || state.sleeping || voice.active || mic.recording || (state.chatOpen && els.input.value.trim()) || nyClock()) return; // [НГ] в полночь «разомнись» не зовём
   if (offerIdea(now, nextBreak())) {
     breakShown();
     idea.active = 0;
@@ -3486,12 +3490,14 @@ function remindLocal(text) {
       if (once1.length) reminders.remove(once1.map((x) => x.id));
       r.once = p.once;
       r.gone = once1;
+      if (reps.length && !r.skipped.length) r.idle = reps.length; // сегодня по ним и так ничего — правила целы
       if (!reps.length && !once1.length) r.none = p.once === 'сегодня' || p.once === 'завтра' ? p.once : 'этот раз';
       note(`приложение пропустило ${p.once === 'один раз' || p.once === 'разок' ? 'один раз' : p.once}: ${r.skipped.map((x) => x.text || 'напоминание').join(', ')} — правило осталось${once1.length ? `; разовые отменило: ${once1.map((x) => x.text || 'напоминание').join(', ')}` : ''}`);
     } else if (r.gone?.length) {
       reminders.remove(r.gone.map((x) => x.id));
       note(`приложение отменило: ${cancelLine(r)[0].replace(/^Отменил\S*:?\s*/, '')}`);
     }
+    if (r.ask && p.once) r.once = p.once; // «Какое пропустить?»
     line = cancelLine(r);
     if (r.ask) rem.pending = { kind: 'cancel', at: Date.now(), ...(p.once ? { once: p.once } : {}) }; // «Какое отменить?» → «все» / «про воду»
   } else {
@@ -3510,7 +3516,7 @@ function remindLocal(text) {
 // [быстро] часы, календарь, монетка, кубик (remind.mjs → quickAsk): 0 ₽ и 0 мс, а случай — честный. Модель узнает, что он сказал,
 // из заметки «ты сам сказал: …» (say), — «а ещё раз?» она подхватит
 function quickLocal(text) {
-  const q = quickAsk(text, { kids: cfg.kidsMode, night: cfg.kidsMode && kidNight() });
+  const q = quickAsk(text, { kids: cfg.kidsMode, night: cfg.kidsMode && kidNight(), fest: nyFest() });
   if (!q) return false;
   endWait();
   touch();
@@ -3520,10 +3526,56 @@ function quickLocal(text) {
   logChat('buddy', q.line[0]);
   whenShown(() => {
     if (q.kind === 'coin' || q.kind === 'dice') pop(q.kind === 'coin' ? '🪙' : '🎲', 'small');
+    if (q.kind === 'salute') nyBang('', 4);
     say(q.line[0], q.line[1], { words: true, raw: true, parts: q.parts });
   });
   return true;
 }
+// [НГ] салют: на «С Новым годом!» / «С наступающим!» 31.12–2.01 (модель, заготовка, часы) — не чаще раза в 3 минуты;
+// по просьбе («запусти салют») — всегда. Залпы — scene.salute, звук на каждый — sfx.bang
+scene.onBurst = () => sfx.bang();
+function nyBang(text, volleys = 0) {
+  if (!volleys && !(NY_CHEER.test(text) && nyFest() && performance.now() - nyBangAt > 180000)) return;
+  if (scene.salute(volleys || 3)) nyBangAt = performance.now();
+}
+// [НГ] полночь (nyClock в ideas.mjs): 23:59 — «минута!», с 23:59:50 — 10…1 цифрами над головой, в 0:00 — поздравление,
+// салют и танец. Только если ты за компом (мышь/клавиатура за 10 мин) и он не спрятан: пустую комнату и спящего
+// в ней ребёнка в полночь не будим. Проспал полночь — встретит «С Новым годом!» при возвращении (newYear)
+const nyDone = new Set();
+function nyTick() {
+  const c = nyClock();
+  if (!c) return;
+  const k = `${c.year}:${c.phase}`;
+  if (nyDone.has(k) || state.away || !state.visible || performance.now() - Math.max(state.userSeenAt, state.lastInteraction) > 10 * 60000) return;
+  const talking = voice.active || (reply && !reply.done) || mic.recording || state.seq;
+  if (c.phase !== 'count' && talking) return; // «минута!» и поздравление ждут конца фразы; отсчёт — цифрами, ему голос не мешает
+  nyDone.add(k);
+  if (state.sleeping) wake();
+  const kids = cfg.kidsMode ? 'kids' : 'grown';
+  if (c.phase === 'minute') return void say(...NY_MINUTE[kids], { raw: true, words: true });
+  if (c.phase === 'count') {
+    let last = 0;
+    const iv = setInterval(() => {
+      const n = nyClock();
+      if (n?.phase !== 'count') return clearInterval(iv);
+      if (n.left === last) return;
+      last = n.left;
+      pop(String(n.left));
+      scene.setEmotion(n.left <= 3 ? 'surprised' : 'happy', 1.2);
+    }, 150);
+    return;
+  }
+  if (!cfg.kidsMode) NEW_YEAR.grown.forEach(([t]) => markSaid(t)); // утром второй раз «С Новым годом!» не нужно; ребёнку — нужно, это новый день
+  note('полночь: приложение само поздравило с Новым годом и запустило салют');
+  nyBang('', 5);
+  say(...pick(NY_MIDNIGHT[kids]), { raw: true, words: true });
+  setTimeout(() => doTrick('dance'), 2600);
+}
+setInterval(nyTick, 1000);
+// [НГ] гирлянда на деревце — 20.12–10.01 (то же окно, что у праздничной болтовни)
+const festive = () => scene.setFestive(Boolean(holidayLines(false)));
+festive();
+setInterval(festive, 10 * 60000);
 // системное уведомление: в Electron Notification из окна работает, если main разрешил 'notifications' (setPermissionCheckHandler)
 function osNotify(body) {
   try {
