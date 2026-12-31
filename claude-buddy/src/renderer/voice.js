@@ -55,15 +55,57 @@ function pauseAfter(text, emotion) {
   return emotion === 'sleepy' || emotion === 'sad' ? ms * 1.5 : ms;
 }
 
-// [голос] что системный синтезатор прочитал бы вслух мусором: эмодзи (iPhone говорит «улыбающееся лицо», «праздничная хлопушка»),
-// стрелки («стрелка вправо»), остатки markdown (**), маркеры списков. Нейроголос чистит то же в main (tts.clean)
-function speakable(text) {
-  return String(text || '')
+// [голос] русский системный голос читает латиницу и сокращения как попало: «Claude» — «клауде», «т. е.» — «тэ е»,
+// «YouTube» — «йоутубе». С 06.01.2027 (OpenAI TTS выключат) им говорит почти каждый — подставляем, как сказал бы человек.
+// Только для speechSynthesis: облачко, память и нейроголос видят исходный текст
+const SAY_AS = [
+  ['Claude Code', 'Клод Код'], ['Claude', 'Клод'], ['Anthropic', 'Антропик'], ['Buddy', 'Бадди'], ['ChatGPT', 'Чат Джи-Пи-Ти'], ['OpenAI', 'Оупен-Эй-Ай'], ['ElevenLabs', 'Элевен Лабс'],
+  ['YouTube', 'Ютуб'], ['Minecraft', 'Майнкрафт'], ['Roblox', 'Роблокс'], ['Brawl Stars', 'Бравл Старс'], ['TikTok', 'Тикток'], ['LEGO', 'Лего'], ['Lego', 'Лего'], ['Pokemon', 'Покемон'], ['Pokémon', 'Покемон'],
+  ['Telegram', 'Телеграм'], ['WhatsApp', 'Вотсап'], ['Google', 'Гугл'], ['iPhone', 'Айфон'], ['iPad', 'Айпад'], ['Android', 'Андроид'], ['Windows', 'Виндоус'], ['macOS', 'Мак-О-Эс'],
+  ['Wi-Fi', 'вай-фай'], ['WiFi', 'вай-фай'], ['Bluetooth', 'блютус'], ['GitHub', 'Гитхаб'], ['Python', 'Пайтон'], ['JavaScript', 'Джаваскрипт'], ['TypeScript', 'Тайпскрипт'], ['Excel', 'Эксель'],
+  ['email', 'имейл'], ['e-mail', 'имейл'], ['OK', 'окей'], ['Ok', 'окей'], ['ok', 'окей'], ['API', 'эй-пи-ай'], ['JSON', 'джейсон'], ['PDF', 'пэ-дэ-эф'], ['USB', 'ю-эс-би'], ['AI', 'эй-ай'],
+];
+const SAY_RE = new RegExp(`(?<![\\w-])(?:${SAY_AS.map(([w]) => w).join('|')})(?![\\w-])`, 'gu'); // спецсимволов в словах нет; длинное раньше короткого
+const SAY_MAP = new Map(SAY_AS);
+// «1 градус», «3 градуса», «25 градусов»
+const plural = (n, one, few, many) => {
+  if (/[.,]/.test(n)) return few; // «0,5 градуса»
+  const d = Math.abs(Math.trunc(Number(String(n).replace(',', '.')))) % 100;
+  return d % 10 === 1 && d !== 11 ? one : d % 10 >= 2 && d % 10 <= 4 && (d < 12 || d > 14) ? few : many;
+};
+const NB = '(?<![\\p{L}\\p{N}])'; // граница слова для кириллицы (\b её не видит)
+const ABBR = [
+  [new RegExp(`${NB}т\\.\\s?е\\.`, 'giu'), 'то есть'],
+  [new RegExp(`${NB}т\\.\\s?к\\.`, 'giu'), 'так как'],
+  [new RegExp(`${NB}и\\s+т\\.\\s?д\\.`, 'gu'), 'и так далее'],
+  [new RegExp(`${NB}и\\s+т\\.\\s?п\\.`, 'gu'), 'и тому подобное'],
+  [new RegExp(`${NB}и\\s+др\\.`, 'gu'), 'и другие'],
+  [new RegExp(`${NB}напр\\.`, 'gu'), 'например'],
+  [new RegExp(`${NB}([Кк])хм(?![\\p{L}])`, 'gu'), '$1хэм'], // «Кхм-кхм…»: слово без гласной синтезатор может прочитать по буквам
+];
+// что системный синтезатор прочитал бы вслух мусором: эмодзи (iPhone говорит «улыбающееся лицо», «праздничная хлопушка»),
+// стрелки («стрелка вправо»), остатки markdown (**), маркеры списков, смайлики из скобок. Нейроголос чистит своё в main (tts.clean)
+export function speakable(text, ru = true) {
+  let s = String(text || '')
     .replace(/[\p{Extended_Pictographic}\u{FE0F}\u{200D}\u{20E3}\u{1F1E6}-\u{1F1FF}\u{1F3FB}-\u{1F3FF}]/gu, '')
     .replace(/\s*[\u2190-\u21FF\u27F0-\u27FF\u2900-\u297F]+\s*/g, ' — ')
     .replace(/(\d)\s*[*×]\s*(?=\d)/g, '$1 на ') // «2*3» — «два на три», а не «два звёздочка три»
     .replace(/[*•]+/g, '')
-    .replace(/^\s*—\s*/, '')
+    .replace(/(^|\s)[:;=]-?[)(DPР]+(?=[\s,.!?…]|$)/gu, '$1'); // :) ;-) :D
+  if (!s.includes('(')) s = s.replace(/\){2,}/g, ''); // «привет)))» — смайлик, а не «скобка-скобка-скобка»
+  if (ru) {
+    s = s
+      .replace(/(-?\d+(?:[.,]\d+)?)\s*°(?:\s*[CС](?![\p{L}]))?/gu, (_, n) => `${n} ${plural(n, 'градус', 'градуса', 'градусов')}`)
+      .replace(/(\d+(?:[.,]\d+)?)\s*км\/ч/gu, (_, n) => `${n} ${plural(n, 'километр', 'километра', 'километров')} в час`)
+      .replace(/≈\s*/g, 'примерно ')
+      .replace(/±\s*/g, 'плюс-минус ')
+      .replace(SAY_RE, (w) => SAY_MAP.get(w) ?? w);
+    for (const [re, to] of ABBR) s = s.replace(re, (m, ...g) => (to.includes('$1') ? to.replace('$1', g[0]) : /^[А-ЯЁ]/u.test(m) ? to[0].toUpperCase() + to.slice(1) : to)); // «Т. е.» — «То есть»
+  }
+  return s
+    .replace(/\s+[—–]\s+/g, ', ') // тире посреди фразы — пауза: запятую держат паузой все синтезаторы, тире — не все
+    .replace(/([,!?.…])(\s*,)+/g, '$1') // «ура!, …», «так, , …» — лишняя запятая
+    .replace(/^\s*[—,]\s*/, '')
     .replace(/\s+([,.!?…])/g, '$1')
     .replace(/\s+/g, ' ')
     .trim();
@@ -254,9 +296,11 @@ export class Voice {
     else this.prefetch();
   }
 
-  // нейроголос сейчас в деле? (без ключа/после отказа/без звука — системный путь, как раньше)
+  // нейроголос сейчас в деле? (без ключа/после отказа/без звука — системный путь, как раньше).
+  // item.sys — эту фразу системным голосом нарочно: «послушай, как я буду звучать без нейроголоса»
   wantNeural(text, item) {
     return Boolean(
+      !item?.sys &&
       (this.cfg.mode === 'tts' || item?.words) && !this.cfg.muted && text && text.length <= 600 && this.cfg.ttsReady && this.neural && performance.now() >= this.neuralOffUntil,
     );
   }
@@ -504,8 +548,8 @@ export class Voice {
   }
 
   speakSystem(item, text, finish) {
-    text = speakable(text); // [голос] эмодзи, стрелки и ** не читаем вслух
     const voice = this.pickVoice(text);
+    text = speakable(text, /^ru/i.test(voice?.lang || this.cfg.language || 'ru')); // [голос] эмодзи, стрелки и ** не читаем вслух; «Claude» — «Клод»
     const estimate = 0.4 + text.length * 0.075;
     if (!voice && this.synth && !this.cfg.muted && text && !this.warnedNoVoice && (this.voices.length || performance.now() - this.born > 3000)) {
       this.warnedNoVoice = true;

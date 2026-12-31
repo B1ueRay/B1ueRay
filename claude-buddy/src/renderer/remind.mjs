@@ -77,6 +77,7 @@ function atTime(text, now, alarm = false, rep = false) {
   const dayW = text.match(DAYW_RE)?.[1]?.toLowerCase() || '';
   const late = d0.getHours() < 4; // «разбуди завтра в 11» в 0:40 — человек ещё не ложился: это сегодняшнее утро
   const plusDays = dayW === 'завтра' ? (late ? 0 : 1) : dayW === 'послезавтра' ? (late ? 1 : 2) : 0;
+  const dayShift = dayW === 'завтра' || dayW === 'послезавтра'; // [фикс] слово дня было — даже если ночью сдвиг 0
   let h = null;
   let mi = 0;
   let span = null;
@@ -106,7 +107,7 @@ function atTime(text, now, alarm = false, rep = false) {
   } else {
     if (rep) return null;
     const pw = text.match(PARTW_RE);
-    if (!pw && !plusDays) return null;
+    if (!pw && !dayShift) return null;
     h = !pw ? 9 : /^утр/i.test(pw[1]) ? 9 : /^дн/i.test(pw[1]) ? 13 : 19;
     explicit = true;
     span = pw ? [pw.index, pw.index + pw[0].length] : null;
@@ -121,9 +122,10 @@ function atTime(text, now, alarm = false, rep = false) {
     return d.getTime();
   };
   let at;
-  if (plusDays) {
+  if (dayShift) {
     // «завтра в 3» — скорее 15:00; «завтра в 9» — утро
     at = mk(!explicit && !alarm && h >= 1 && h <= 6 ? h + 12 : h, plusDays);
+    if (at <= now) at = mk(h, plusDays + 1);
   } else if (explicit || alarm) {
     at = mk(h, 0);
     if (at <= now) at = mk(h, 1); // 9:00 уже прошло — значит, завтра
@@ -566,11 +568,11 @@ export class Reminders {
       if (p.rep.every && p.rep.every > REMIND.repMaxMs) return { err: 'rare' };
       if (this.items.filter((x) => x.rep).length >= REMIND.repMax) return { err: 'replimit' };
       // «каждый день в 23» ребёнку — нет; «каждые 2 часа» ночь и так пропускают
-      if (kids && !p.rep.every && night(p.rep.h)) return { err: 'night' };
+      if (kids && !p.rep.every && night(p.rep.h, new Date(2000, 5, 15))) return { err: 'night' }; // [фикс] правило на каждый день — без новогоднего исключения
     }
     if (this.items.length >= REMIND.max) return { err: 'limit' };
     // ребёнку ночью — только короткие: «таймер на 2 минуты зубы почистить» можно, «разбуди в 3 ночи» — нет
-    if (kids && ms > REMIND.kidNightOkMs && night(new Date(p.at).getHours()) && !nyEve(p.at)) return { err: 'night' }; // «в полночь загадать желание» — в новогоднюю ночь можно
+    if (kids && ms > REMIND.kidNightOkMs && night(new Date(p.at).getHours(), new Date(p.at)) && !nyEve(p.at)) return { err: 'night' }; // «в полночь загадать желание» — в новогоднюю ночь можно
     const item = { id: newId(now), type: p.type, at: p.at, set: now, dur: p.dur || 0, abs: Boolean(p.abs), text: p.text || '', ...(p.rep ? { rep: p.rep } : {}) };
     this.items.push(item);
     this.save();

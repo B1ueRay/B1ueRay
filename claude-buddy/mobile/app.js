@@ -3,7 +3,7 @@
 // аккаунта пользователя (capability `sample`), фото с камеры и память в `db`.
 // Собирается в один HTML скриптом scripts/build-mobile.js.
 
-/* global BuddyScene, Voice, Sfx, IDEA, IDEA_SHRUG, IDEA_TASK, IDEA_NUDGE, KID_IDLE, KID_OPEN, KID_BACK, kidNight, kidNightPool, nextBreak, breakShown, ideaPool, starGate, starNote, starRefund, KID_POKES, KID_POKE3, RIDDLES, RIDDLE, RIDDLE_LEAD, RIDDLE_WAIT, RIDDLE_OFFER, FACT_OFFER, factWant, kidFacts, riddleWant, riddleNote, bankNote, kidIdle, nightKind, RIDDLE_AGAIN, riddleAgain, riddleHint, STARS_ASK, starsLine, holidayLines, newYearLines, NEW_YEAR, nyClock, NY_MINUTE, NY_MIDNIGHT, NY_CHEER, nyFest, KIDS_PROMPT, KIDS_NOTICE, kidsPrompt, kidsInput, kidsMask, kidsShown, kidsSoften, kidsWhole, kidsPrivate, Explainer, EXPLAINER_NAME, EXPLAINER_DESC, EXPLAINER_SCHEMA, EXPLAINER_PROMPT, explainerSpec, cartoonResult, REMIND, Reminders, remindParse, confirmLine, errLine, dupLine, listLine, cancelLine, onceHits, fireLine, remindNote, setNote, focusOn, quickAsk */
+/* global BuddyScene, Voice, Sfx, IDEA, IDEA_SHRUG, IDEA_TASK, IDEA_NUDGE, KID_IDLE, KID_OPEN, KID_BACK, kidNight, kidNightPool, nextBreak, breakShown, ideaPool, starGate, starNote, starRefund, KID_POKES, KID_POKE3, RIDDLES, RIDDLE, RIDDLE_LEAD, RIDDLE_WAIT, RIDDLE_OFFER, FACT_OFFER, factWant, kidFacts, riddleWant, riddleNote, bankNote, kidIdle, nightKind, RIDDLE_AGAIN, riddleAgain, riddleHint, STARS_ASK, starsLine, holidayLines, afterLines, newYearLines, NEW_YEAR, nyClock, NY_MINUTE, NY_MIDNIGHT, NY_CHEER, nyFest, KIDS_PROMPT, KIDS_NOTICE, kidsPrompt, kidsInput, kidsMask, kidsShown, kidsSoften, kidsWhole, kidsPrivate, Explainer, EXPLAINER_NAME, EXPLAINER_DESC, EXPLAINER_SCHEMA, EXPLAINER_PROMPT, explainerSpec, cartoonResult, REMIND, Reminders, remindParse, confirmLine, errLine, dupLine, listLine, cancelLine, onceHits, fireLine, remindNote, setNote, focusOn, quickAsk */
 const $ = (id) => document.getElementById(id);
 const els = {
   canvas: $('scene'), bubble: $('bubble'), bubbleText: $('bubbleText'), status: $('status'),
@@ -459,10 +459,12 @@ const UNMUTED = ['О, меня снова слышно!', 'Звук вернул
 // factAt — то же для «хочешь, расскажу удивительное?» (factSpace — «…про космос?»)
 const bank = { at: 0, key: 0, asked: 0, turns: 0, offerAt: 0, factAt: 0, factSpace: false }; // выше say(): say() его трогает
 let nyBangAt = -1e9; // [НГ] последний салют (nyBang) — выше say(): say() его трогает
+let nyCheerAt = -1e9; // [фикс] когда сам сказал «С Новым годом!» 1 января (приветствие, полночь, часы, модель)
 let ownSaidAt = 0; // когда он сам сказал что-то не по загадке (болтовня, тычок) — «не знаю» после этого может быть про то
 function say(text, emotion = 'happy', opts = {}) {
   if (!opts.noNote) ownSaidAt = Date.now();
   nyBang(text);
+  if (/с\s+новым\s+годом|happy\s+new\s+year/iu.test(text) && new Date().getMonth() === 0 && new Date().getDate() <= 2) nyCheerAt = performance.now();
   // raw — текст не из заготовок (вопрос из памяти, ошибка): целиком не подменяем, только «блин» и маска
   const w = settings.kids && !opts.raw && kidsWhole(text);
   if (w) [text, emotion] = [w[0], emotion && w[1]];
@@ -609,7 +611,7 @@ setInterval(() => {
   if (!state.visible || state.seq || document.hidden) return;
   const now = performance.now();
   const idle = now - state.lastTouch;
-  if (!state.sleeping && idle > 180000 && !voice.active && !state.busy && !explainer.open && !cbWait.on) { // листает сценку — не спим
+  if (!state.sleeping && idle > 180000 && !voice.active && !state.busy && !explainer.open && !cbWait.on && !nyClock()) { // [фикс] в 23:59–0:10 не засыпаем // листает сценку — не спим
     state.sleeping = true;
     state.sleptAt = now;
     scene.setActivity({ sleeping: true });
@@ -863,8 +865,9 @@ function timeLine() {
   const cnt = r < 0.2 && countLine();
   if (cnt) return cnt;
   // своё для времени суток — чаще; общее — остальное; всё уже звучало за 2 часа — молчим
-  // [праздник] 20.12–10.01: каждый пятый слот — праздничная, но одна и та же не чаще раза в 3 дня; нет свежей — как обычно
-  const hol = r >= 0.8 && holidayLines(settings.kids);
+  // [праздник] 20.12–10.01: каждый пятый слот — праздничная, но одна и та же не чаще раза в 3 дня; нет свежей — как обычно.
+  // [каникулы] 11–17.01 — «праздники кончились» (afterLines)
+  const hol = r >= 0.8 && (holidayLines(settings.kids) || afterLines(settings.kids));
   const line = (hol && pick(hol, 72 * 3600000)) || (settings.kids ? pick(kidIdle(), 2 * 3600000) : (r < 0.6 && pick(DAY_LINES[dayPart()], 2 * 3600000)) || pick(IDLE_LINES, 2 * 3600000));
   return line && [fill(line[0]), line[1]];
 }
@@ -973,7 +976,8 @@ function welcomeLine(min, cold = false) {
   const days = min !== null && min >= 36 * 60 ? daysApart(Date.now() - min * 60000) : 0;
   // [праздник] 1–2 января — «С Новым годом!» один раз, в первой встрече этих дней (не на «вернулся через минуту»); детям ночью — «пора спать»
   const ny = (min === null || cold || min >= 3) && !(settings.kids && kidNight()) && newYearLines(settings.kids);
-  const nyl = ny && pick(ny, 5 * 24 * 3600000);
+  const nyl = ny && performance.now() - nyCheerAt > 30 * 60000 && fresh(ny[0][0], 5 * 24 * 3600000) && pick(ny); // [фикс] один раз за 1–2 января и не сразу после полуночного
+  if (nyl) ny.forEach(([t]) => markSaid(t));
   if (nyl) {
     if (days >= 2) note(`не виделись ${plural(days, 'день', 'дня', 'дней')}`);
     setTimeout(() => scene.waveHello(2.5), 2200);
@@ -1446,6 +1450,9 @@ function feedText(r, full) {
     r.pos = j + 1;
   }
 }
+// [голос] конец предложения — но не точка сокращения: «т. е.», «т.к.», «и др.», «5 тыс.» резали фразу посреди
+// («…, т.» — пауза — «е. мороз»): голос спотыкался, а нейроголос платил за лишний кусок
+const SENT_END = /^([\s\S]*?(?<!(?<![\p{L}])(?:т|т\.\s?[екдпн]|др|напр|см|тыс|млн|млрд|руб|коп|гг))[.!?…]+["»)]?)(\s+)([\s\S]*)$/iu;
 function pushText(r, t) {
   if (!t) return;
   r.shown += t;
@@ -1465,7 +1472,7 @@ function pushText(r, t) {
     }
   }
   let m;
-  while ((m = r.sent.match(/^([\s\S]*?[.!?…]+["»)]?)(\s+)([\s\S]*)$/))) {
+  while ((m = r.sent.match(SENT_END))) {
     if (m[1].trim().length < 2) break;
     enqueue(r, m[1]);
     r.sent = m[3];
@@ -3352,6 +3359,7 @@ function nyTick() {
   if (nyDone.has(k) || document.hidden || !state.visible || performance.now() - state.lastTouch > 10 * 60000) return;
   const talking = voice.active || state.busy || state.seq;
   if (c.phase !== 'count' && talking) return;
+  if (c.phase === 'midnight' && performance.now() - nyCheerAt < 10 * 60000) return void nyDone.add(k); // [фикс] уже поздравил (приветствием) — второй раз не надо
   nyDone.add(k);
   if (state.sleeping) wake();
   const kids = settings.kids ? 'kids' : 'grown';

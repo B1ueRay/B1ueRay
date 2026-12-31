@@ -3,7 +3,7 @@ import { BuddyScene } from './scene.js';
 import { Voice, Mic } from './voice.js';
 import { Sfx } from './sfx.js';
 import { KIDS_NOTICE, kidsInput, kidsMask, kidsShown, kidsSoften, kidsWhole } from './kids.mjs';
-import { IDEA, IDEA_SHRUG, IDEA_TASK, IDEA_NUDGE, KID_IDLE, KID_OPEN, KID_BACK, kidNight, kidNightPool, nextBreak, breakShown, ideaPool, starGate, starNote, starRefund, KID_POKES, KID_POKE3, RIDDLES, RIDDLE, RIDDLE_LEAD, RIDDLE_WAIT, RIDDLE_OFFER, FACT_OFFER, factWant, kidFacts, riddleWant, riddleNote, bankNote, kidIdle, nightKind, RIDDLE_AGAIN, riddleAgain, riddleHint, STARS_ASK, starsLine, holidayLines, newYearLines, RIDDLE_HINT, NEW_YEAR, nyClock, NY_MINUTE, NY_MIDNIGHT, NY_CHEER, nyFest } from './ideas.mjs';
+import { IDEA, IDEA_SHRUG, IDEA_TASK, IDEA_NUDGE, KID_IDLE, KID_OPEN, KID_BACK, kidNight, kidNightPool, nextBreak, breakShown, ideaPool, starGate, starNote, starRefund, KID_POKES, KID_POKE3, RIDDLES, RIDDLE, RIDDLE_LEAD, RIDDLE_WAIT, RIDDLE_OFFER, FACT_OFFER, factWant, kidFacts, riddleWant, riddleNote, bankNote, kidIdle, nightKind, RIDDLE_AGAIN, riddleAgain, riddleHint, STARS_ASK, starsLine, holidayLines, afterLines, newYearLines, RIDDLE_HINT, NEW_YEAR, nyClock, NY_MINUTE, NY_MIDNIGHT, NY_CHEER, nyFest } from './ideas.mjs';
 import { moodOf } from './mood.mjs';
 import { Explainer } from './explainer.js';
 import { makeQuality } from './quality.mjs';
@@ -710,10 +710,12 @@ const UNMUTED = ['О, меня снова слышно!', 'Звук вернул
 // factAt — то же для «хочешь, расскажу удивительное?» (factSpace — «…про космос?»)
 const bank = { at: 0, key: 0, asked: 0, turns: 0, offerAt: 0, factAt: 0, factSpace: false }; // выше say(): say() его трогает
 let nyBangAt = -1e9; // [НГ] последний салют (nyBang) — выше say(): say() его трогает
+let nyCheerAt = -1e9; // [фикс] когда сам сказал «С Новым годом!» 1 января (приветствие, полночь, часы, модель)
 let ownSaidAt = 0; // когда он сам сказал что-то не по загадке (болтовня, тычок) — «не знаю» после этого может быть про то
 function say(text, emotion = 'happy', opts = {}) {
   if (!opts.noNote) ownSaidAt = Date.now();
   nyBang(text);
+  if (/с\s+новым\s+годом|happy\s+new\s+year/iu.test(text) && new Date().getMonth() === 0 && new Date().getDate() <= 2) nyCheerAt = performance.now();
   // raw — текст не из заготовок (вопрос из памяти, ошибка): целиком не подменяем, только «блин» и маска
   const w = cfg?.kidsMode && !opts.raw && kidsWhole(text);
   if (w) [text, emotion] = [w[0], emotion && w[1]];
@@ -818,6 +820,7 @@ function greet(awayMs = Infinity) {
 function newYear(days = 0) {
   const ny = newYearLines(cfg.kidsMode);
   if (!ny || (cfg.kidsMode && kidNight()) || !fresh(ny[0][0], 5 * 24 * 3600000)) return false;
+  if (performance.now() - nyCheerAt < 30 * 60000) return false; // [фикс] только что поздравил в полночь
   markSaid(ny[0][0]); // свежесть проверяли по первой строке — её и помечаем (pick пометит то, что скажет)
   if (days >= 2) note(`не виделись ${plural(days, 'день', 'дня', 'дней')}`);
   say(...pick(ny));
@@ -1105,7 +1108,7 @@ setInterval(() => {
     closeChat();
   }
   const busy = voice.active || scene.activity.thinking || scene.activity.listening || state.chatOpen || cbWait.on;
-  if (!state.sleeping && cfg.sleepAfterMin > 0 && awayMin > cfg.sleepAfterMin && !busy) {
+  if (!state.sleeping && cfg.sleepAfterMin > 0 && awayMin > cfg.sleepAfterMin && !busy && !nyClock()) { // [фикс] в 23:59–0:10 не засыпаем
     state.sleeping = true;
     state.sleptAt = now;
     state.mumbles = 0;
@@ -1769,13 +1772,16 @@ function strayTag(inner) {
   return parts.length <= 3 && parts.every((x) => STAGE_WORDS.has(x) || EMOTION_RE.test(x) || x in EMOTION_ALIAS || ACTION_RE.test(x));
 }
 
+// [голос] конец предложения — но не точка сокращения: «т. е.», «т.к.», «и др.», «5 тыс.» резали фразу посреди
+// («…, т.» — пауза — «е. мороз»): голос спотыкался, а нейроголос платил за лишний кусок
+const SENT_END = /^([\s\S]*?(?<!(?<![\p{L}])(?:т|т\.\s?[екдпн]|др|напр|см|тыс|млн|млрд|руб|коп|гг))[.!?…]+["»)]?)(\s+)([\s\S]*)$/iu;
 function pushText(r, text) {
   if (!text) return;
   r.shown += text;
   r.sent += text;
   // режем на предложения для синтезатора
   let m;
-  while ((m = r.sent.match(/^([\s\S]*?[.!?…]+["»)]?)(\s+)([\s\S]*)$/))) {
+  while ((m = r.sent.match(SENT_END))) {
     if (m[1].trim().length < 2) break;
     enqueueSentence(r, m[1]);
     r.sent = m[3];
@@ -2281,8 +2287,9 @@ function timeLine() {
     }
   }
   // своё для времени суток — чаще; общее — остальное; всё уже звучало за 2 часа — молчим
-  // [праздник] 20.12–10.01: каждый пятый слот — праздничная, но одна и та же не чаще раза в 3 дня; нет свежей — как обычно
-  const hol = r >= 0.8 && holidayLines(cfg.kidsMode);
+  // [праздник] 20.12–10.01: каждый пятый слот — праздничная, но одна и та же не чаще раза в 3 дня; нет свежей — как обычно.
+  // [каникулы] 11–17.01 — «праздники кончились» (afterLines)
+  const hol = r >= 0.8 && (holidayLines(cfg.kidsMode) || afterLines(cfg.kidsMode));
   const line = (hol && pick(hol, 72 * 3600000)) || (cfg.kidsMode ? pick(kidIdle(), 2 * 3600000) : (r < 0.6 && pick(DAY_LINES[dayPart()], 2 * 3600000)) || pick(IDLE_LINES, 2 * 3600000));
   return line && [fill(line[0]), line[1]];
 }
@@ -2581,8 +2588,13 @@ function kidsNotice() {
 setTimeout(kidsNotice, 3000);
 // [голос] до 06.01.2027: нейроголос OpenAI скоро выключат — один раз заранее подсказать, куда переключиться.
 // После — уже выключен (ttsGone: main не считает его готовым, говорим системным) — один раз сказать, почему голос другой
+// [голос] за 1–2 дня до отключения — ещё раз, уже «завтра»/«послезавтра», и дать послушать запасной голос этой же фразой
+// (системным, нарочно мимо нейроголоса): взрослый решает заранее, а ребёнок 6-го не пугается чужого голоса — он его уже слышал
+const TTS_GONE_AT = Date.UTC(2027, 0, 6); // = tts.OPENAI_TTS_GONE в main
 function ttsSunsetNotice() {
   if (!cfg.ttsSunset && !cfg.ttsGone) return;
+  const days = Math.ceil((TTS_GONE_AT - Date.now()) / 864e5);
+  if (cfg.ttsSunset && days >= 1 && days <= 2) return ttsLastCall(days);
   const key = cfg.ttsGone ? 'buddy.ttsGone' : 'buddy.ttsSunset';
   try {
     if (localStorage.getItem(key)) return;
@@ -2605,6 +2617,32 @@ function ttsSunsetNotice() {
   );
   try {
     localStorage.setItem(key, '1');
+  } catch {
+    /* не запомнили — покажем ещё раз */
+  }
+}
+function ttsLastCall(days) {
+  const key = 'buddy.ttsSunsetLast';
+  try {
+    if (localStorage.getItem(key)) return;
+  } catch {
+    /* без памяти — подскажем */
+  }
+  if (!state.visible || state.seq || els.toast.classList.contains('on')) return void setTimeout(ttsSunsetNotice, 5000);
+  const listen = !cfg.muted && cfg.voiceMode === 'tts'; // в «бла» нейроголоса и не было слышно — сравнивать нечего
+  if (listen && (voice.active || (reply && !reply.done) || mic.recording || focusOn(reminders.items) || explainer.open || state.sleeping || cbWait.on || rem.firing)) return void setTimeout(ttsSunsetNotice, 5000);
+  const when = days === 1 ? 'Завтра' : 'Послезавтра';
+  if (listen) {
+    say(
+      cfg.kidsMode ? `Послушай: ${when.toLowerCase()} у меня будет вот такой голос. Немножко другой — но это всё ещё я!` : `${when} OpenAI отключит мой нейроголос. Дальше — вот этот, системный. Слышишь разницу?`,
+      cfg.kidsMode ? 'happy' : 'embarrassed',
+      { noNote: true, sys: true },
+    );
+  }
+  toast(`${when} (6 января) OpenAI выключает этот нейроголос — дальше я говорю системным${listen ? ', как сейчас' : ''}. Чтобы голос остался живым: Настройки → Голос → Нейроголос → Яндекс или ElevenLabs.`, 12000);
+  try {
+    localStorage.setItem(key, '1');
+    localStorage.setItem('buddy.ttsSunset', '1'); // обычное «с 6 января…» после этого уже не нужно
   } catch {
     /* не запомнили — покажем ещё раз */
   }
@@ -3548,7 +3586,8 @@ function nyTick() {
   const k = `${c.year}:${c.phase}`;
   if (nyDone.has(k) || state.away || !state.visible || performance.now() - Math.max(state.userSeenAt, state.lastInteraction) > 10 * 60000) return;
   const talking = voice.active || (reply && !reply.done) || mic.recording || state.seq;
-  if (c.phase !== 'count' && talking) return; // «минута!» и поздравление ждут конца фразы; отсчёт — цифрами, ему голос не мешает
+  if (c.phase !== 'count' && talking) return;
+  if (c.phase === 'midnight' && performance.now() - nyCheerAt < 10 * 60000) return void nyDone.add(k); // [фикс] уже поздравил (приветствием) — второй раз не надо // «минута!» и поздравление ждут конца фразы; отсчёт — цифрами, ему голос не мешает
   nyDone.add(k);
   if (state.sleeping) wake();
   const kids = cfg.kidsMode ? 'kids' : 'grown';
