@@ -250,3 +250,38 @@ async function openPanelFromBoot(page: Page) {
   await start(page);
   await openPanel(page);
 }
+
+type AudioState = { engineVoice: string; sampleSet: string | null; sampleError: string | null; backend: string };
+const audioState = (page: Page) => page.evaluate(() => {
+  const a = (window as unknown as { td: { audio: AudioState } }).td.audio;
+  return { engineVoice: a.engineVoice, sampleSet: a.sampleSet, sampleError: a.sampleError, backend: a.backend };
+});
+
+test.describe("тест-драйв: звук мотора", () => {
+  test("после «Поехали» мотор звучит записями (MP3 скачан и декодирован)", async ({ page }) => {
+    await bootDrive(page);
+    await start(page);
+    await expect.poll(() => audioState(page).then((s) => s.engineVoice), { timeout: 30_000 }).toBe("samples");
+    const s = await audioState(page);
+    expect(s.sampleSet).toMatch(/^(i4|i6|v8)$/);
+    expect(s.sampleError).toBeNull();
+  });
+
+  test("записи не скачались → остаётся синтез, игра едет дальше", async ({ page, problems }) => {
+    // сеть «упала» именно на записях: эти ошибки загрузки ожидаемы
+    problems.allow(/audio\/engines\/.*\.mp3|Failed to load resource/);
+    await page.route("**/audio/engines/*.mp3", (r) => r.abort("failed"));
+    await bootDrive(page);
+    await start(page);
+    await expect.poll(() => audioState(page).then((s) => s.sampleError), { timeout: 30_000 }).not.toBeNull();
+    const s = await audioState(page);
+    expect(s.engineVoice).toBe("synth");
+    expect(s.backend === "worklet" || s.backend === "fallback").toBe(true);
+    const f = new Fingers(await page.context().newCDPSession(page));
+    const gas = await center(page, "#gas");
+    await f.down(1, gas.x, gas.y);
+    const v = await pollUntil(page, () => hudNum(page, "#spd"), (x) => x > 5, 60_000);
+    await f.upAll();
+    expect(v).toBeGreaterThan(5);
+  });
+});
