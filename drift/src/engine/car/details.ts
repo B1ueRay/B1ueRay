@@ -245,7 +245,8 @@ export function buildDetails(c: BodyCtx, o: DetailOpts): DetailOut {
   const grille = (pts: [number, number][], r: number, rect: readonly [number, number, number, number], surround?: readonly [number, number], mirror = false) => {
     const ol = F.poly(pts, r);
     if (surround) patch(pr.front, scaleOutline(ol, 1, 0.012), trim, { offset: 0.002, wall: 0.003, uv: surround, rings: 1, mirror });
-    patch(pr.front, ol, trim, { offset: surround ? 0.001 : -0.004, wall: surround ? 0 : 0.0, uvRect: rect, rings: high ? 2 : 1, mirror });
+    // решётка стоит над рамкой (рамка шире и ниже), иначе рамка её закрывала
+    patch(pr.front, ol, trim, { offset: surround ? 0.0035 : -0.004, wall: surround ? 0.0015 : 0.0, uvRect: rect, rings: high ? 2 : 1, mirror });
   };
   switch (st.grille) {
     case "chrome":
@@ -254,8 +255,9 @@ export function buildDetails(c: BodyCtx, o: DetailOpts): DetailOut {
     case "slats":
       grille([[-0.36, 0.62], [0.36, 0.62], [0.36, 0.8], [-0.36, 0.8]], 0.02, TRIM.slats);
       break;
-    case "kidney":
-      grille([[0.04, 0.6], [0.2, 0.6], [0.2, 0.84], [0.04, 0.84]], 0.03, TRIM.slats, TRIM.chrome, true);
+    case "split":
+      // две широкие секции между фарами, разделённые перемычкой в цвет кузова
+      grille([[0.05, 0.6], [0.4, 0.6], [0.4, 0.82], [0.05, 0.82]], 0.015, TRIM.slats, TRIM.chrome, true);
       break;
     case "mesh":
       grille([[-0.3, 0.6], [0.3, 0.6], [0.24, 0.7], [-0.24, 0.7]], 0.02, TRIM.honeycomb, TRIM.gloss);
