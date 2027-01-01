@@ -1,4 +1,4 @@
-import type { CarSpec } from "../data/cars";
+import type { CarSpec, Drive } from "../data/cars";
 import type { Build, Tune, Compound } from "../data/parts";
 import { atelier, kitMassKg } from "../data/parts";
 import { SURFACE_GRIP, type Weather } from "../data/world";
@@ -89,6 +89,34 @@ export interface VehicleParams {
   clutchBite1: number;
   /** Максимальная скорость поворота передних колёс от руля, рад/с (быстрая рейка у угол-китов). */
   steerRate: number;
+
+  // ---- привод и аэро по машинам ----
+  drive: Drive;
+  /** AWD: статическая доля момента на перед (0 — подключаемый перед). */
+  awdFront: number;
+  /** AWD: межосевая вязкостная муфта, Н·м·с/рад (на колёсах) и её предел, Н·м. */
+  awdCoupling: number;
+  awdCap: number;
+  /** AWD: мёртвая зона муфты, доля скорости задней оси. */
+  awdDead: number;
+  /** Передний диф (ведущий перед): преднатяг, рампы, сварка. */
+  fDiffPreload: number;
+  fDiffKPower: number;
+  fDiffKCoast: number;
+  fDiffWelded: boolean;
+  /** Подъёмная сила кузова по осям, Н/(м/с)² = ½ρ·Cl·A (> 0 — разгружает ось). */
+  liftF: number;
+  liftR: number;
+  /** Сопротивление качению f0 (доля веса) при нулевой скорости. */
+  rollRes: number;
+}
+
+/** Плотность воздуха, кг/м³ (15 °C, уровень моря). */
+export const RHO_AIR = 1.225;
+
+/** Аэродинамическое сопротивление кузова в стоке, Н/(м/с)²: ½ρ·Cd·A. */
+export function bodyDrag(car: CarSpec): number {
+  return 0.5 * RHO_AIR * car.aero.cd * car.aero.area;
 }
 
 /** Параметры шины (нормированная Magic Formula с чувствительностью к нагрузке). */
@@ -298,9 +326,19 @@ export function deriveParams(car: CarSpec, b: Build, t: Tune, weather: Weather):
   const diffLock = { open: 0.1, oneHalf: 0.6, twoWay: 0.75, welded: 1 }[b.diff];
   const diffCoastBase = { open: 0.05, oneHalf: 0.3, twoWay: 0.75, welded: 1 }[b.diff];
   const diffCoast = Math.min(1, diffCoastBase + t.diffPreload * 0.25);
-  const diffPreload = b.diff === "open" ? 8 : 20 + 180 * t.diffPreload;
-  const diffKPower = { open: 0, oneHalf: 0.65, twoWay: 0.75, welded: 0 }[b.diff];
-  const diffKCoast = { open: 0, oneHalf: 0.3, twoWay: 0.75, welded: 0 }[b.diff];
+  const buildPreload = b.diff === "open" ? 8 : 20 + 180 * t.diffPreload;
+  const buildKPower = { open: 0, oneHalf: 0.65, twoWay: 0.75, welded: 0 }[b.diff];
+  const buildKCoast = { open: 0, oneHalf: 0.3, twoWay: 0.75, welded: 0 }[b.diff];
+  // деталь «диф» ставится на ведущую ось: у переднего привода — вперёд, у полного — назад
+  // (перед у полного привода — заводской мягкий LSD: преднатяг ~30 Н·м, рампы 0.25/0.1)
+  const fwd = car.drive === "FWD";
+  const diffPreload = fwd ? 8 : buildPreload;
+  const diffKPower = fwd ? 0 : buildKPower;
+  const diffKCoast = fwd ? 0 : buildKCoast;
+  const fDiffPreload = fwd ? buildPreload : 30;
+  const fDiffKPower = fwd ? buildKPower : 0.25;
+  const fDiffKCoast = fwd ? buildKCoast : 0.1;
+  const fDiffWelded = fwd && b.diff === "welded";
 
   const clutchCap = peakTorque * { stock: 1.3, sport: 1.8, twin: 2.4 }[b.clutch];
   const [clutchBite0, clutchBite1] = { stock: [0.25, 0.65], sport: [0.35, 0.6], twin: [0.42, 0.55] }[b.clutch];
@@ -317,7 +355,12 @@ export function deriveParams(car: CarSpec, b: Build, t: Tune, weather: Weather):
   const downforce = wingDf + kitDf;
   // сплиттер давит перед, крыло — в основном зад
   const aeroFront = (wingDf * 0.3 + kitDf) / downforce;
-  const drag = 0.42 + (b.wing === "gt" ? 0.08 : 0) + (b.widebody ? 0.03 : 0) + atelier(b.bumperF).dragF;
+  // кузов: ½ρ·Cd·A и подъёмная сила по осям из паспорта машины; крыло/расширители/обвес — надбавки сверху
+  const drag = bodyDrag(car) + (b.wing === "gt" ? 0.08 : 0) + (b.widebody ? 0.03 : 0) + atelier(b.bumperF).dragF;
+  const qA = 0.5 * RHO_AIR * car.aero.area;
+  const liftF = qA * car.aero.clF;
+  const liftR = qA * car.aero.clR;
+  const awd = car.drive === "AWD" ? car.awd ?? { front: 0.4, coupling: 60, cap: 1000 } : null;
 
   return {
     mass, inertia: mass * (a * a + bb * bb) * 0.55, wheelbase: L, a, b: bb, track, cgHeight,
@@ -339,12 +382,20 @@ export function deriveParams(car: CarSpec, b: Build, t: Tune, weather: Weather):
     tireF, tireR, pressF: pF, pressR: pR, gripPressNomF, gripPressNomR,
     ambientC: AMBIENT_C[weather.id] ?? 20,
     engineInertia: engineInertiaOf(car, b),
-    diffPreload, diffKPower, diffKCoast, diffWelded: b.diff === "welded",
+    diffPreload, diffKPower, diffKCoast, diffWelded: !fwd && b.diff === "welded",
     ackermann: -0.3 + 1.3 * t.ackermann,
     toeF: t.toeF * DEG, toeR: t.toeR * DEG, caster: t.caster * DEG,
     rcF, rcR, rollShareF, transferRate,
     clutchBite0, clutchBite1,
     steerRate: { stock: 9.5, street: 11, pro: 12 }[b.angleKit],
+    drive: car.drive,
+    awdFront: awd ? Math.min(0.6, Math.max(0, awd.front)) : 0,
+    awdCoupling: awd ? awd.coupling : 0,
+    awdCap: awd ? awd.cap : 0,
+    awdDead: awd ? awd.dead ?? 0 : 0,
+    fDiffPreload, fDiffKPower, fDiffKCoast, fDiffWelded,
+    liftF, liftR,
+    rollRes: 0.01,
   };
 }
 

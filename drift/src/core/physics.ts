@@ -81,6 +81,11 @@ export interface CarState {
    * Нормировано на FFB_REF_NM; для руля с FFB умножить на силу устройства.
    */
   ffb: number;
+  /** Телеметрия привода: момент на передней/задней оси от трансмиссии (с муфтой), Н·м на колёсах. */
+  torqueF: number;
+  torqueR: number;
+  /** Полный момент трансмиссии на колёсах до межосевого дифа (Tc·i·η), Н·м. torqueF + torqueR = torqueDrive. */
+  torqueDrive: number;
 }
 
 export const G = 9.81;
@@ -90,7 +95,14 @@ const JW_FRONT = 1.0;
 /** Первичный вал КПП и карданный вал + корпус дифа, кг·м² (приводятся к колёсам через передаточные). */
 const J_GEARBOX_IN = 0.01;
 const J_SHAFT = 0.03;
+/** КПД трансмиссии: задний привод — КПП + кардан + главная пара; полный — ещё раздатка и передний редуктор. */
 const DRIVELINE_EFF = 0.92;
+const DRIVELINE_EFF_AWD = 0.88;
+const DRIVELINE_EFF_FWD = 0.93;
+/** Полный привод: максимальная доля момента на перед под тягой (блокировка муфты = 50:50). */
+const AWD_MAX_FRONT = 0.5;
+/** Скорость, при которой сопротивление качению удваивается (f = f0·(1 + v/v_ref), SAE-аппроксимация), м/с. */
+const ROLL_VREF = 44.4;
 
 // --- руль (приведено к оси поворота колёс) ---
 /** Инерция рулевой системы (колёса вокруг шкворня + рейка + руль·i²), кг·м². */
@@ -151,7 +163,7 @@ export function createState(x: number, z: number, yaw: number, p: VehicleParams)
     fz: [0, 0, 0, 0],
     tireTs: [t0, t0, t0, t0], tireTc: [t0, t0, t0, t0],
     tireP: [hotPressure(p.pressF, t0), hotPressure(p.pressF, t0), hotPressure(p.pressR, t0), hotPressure(p.pressR, t0)],
-    thrEff: 0, revCut: false, clutchSlip: false, steerTorque: 0, ffb: 0,
+    thrEff: 0, revCut: false, clutchSlip: false, steerTorque: 0, ffb: 0, torqueF: 0, torqueR: 0, torqueDrive: 0,
   };
 }
 
@@ -304,6 +316,25 @@ function applyBrake(omega: number, Tb: number, J: number, h: number): number {
   return Math.abs(omega) <= dwB ? 0 : omega - Math.sign(omega) * dwB;
 }
 
+/** Результат axleDiff(): новые ω колёс оси и «мост заблокирован» (муфта дифа не проскальзывает). */
+let dA = 0;
+let dB = 0;
+let dLocked = false;
+
+/**
+ * Дифференциал оси: T_lock = преднатяг + k_рампы·|T_вх|, k разный на газу и на сбросе (1.5-way / 2-way).
+ * wa/wb — предсказанные ω колёс, Tin — момент на корпусе дифа, wAxle — скорость корпуса (для «газ/сброс»).
+ */
+function axleDiff(wa: number, wb: number, ka: WheelWork, kb: WheelWork, Tin: number, wAxle: number, gr: number, preload: number, kP: number, kC: number, welded: boolean, h: number): void {
+  const onPower = Math.abs(wAxle) > 1 ? Tin * wAxle > 0 : Tin * Math.sign(gr || 1) > 0;
+  const Tlock = welded ? Infinity : preload + (onPower ? kP : kC) * Math.abs(Tin);
+  const Tneed = (wa - wb) / (h * (1 / ka.jEff + 1 / kb.jEff));
+  const Tcpl = Math.max(-Tlock, Math.min(Tlock, Tneed));
+  dA = wa - (h * Tcpl) / ka.jEff;
+  dB = wb + (h * Tcpl) / kb.jEff;
+  dLocked = welded || Math.abs(Tcpl) < Tlock;
+}
+
 /** Финальная сила при принятой ω + фиксация релаксированного κ. */
 function wheelCommit(t: TireSpec, w: WheelWork, s: CarState, idx: number, omega: number, R: number, h: number): void {
   wheelForce(t, w, omega, R, h);
@@ -356,6 +387,10 @@ const kStT = [1, 1, 1, 1];
 /** (P_REF/p)^0.4 — релаксация длиннее на низком давлении; (P_REF/p)^0.5 — длина пятна → пневмо-след. */
 const sigPT = [1, 1, 1, 1];
 const trailPT = [1, 1, 1, 1];
+/** Углы передних колёс за подшаг (cos, sin, δ) — между расчётом увода и сборкой сил. */
+const fCos = [1, 1];
+const fSin = [0, 0];
+const fDl = [0, 0];
 
 export function step(p: VehicleParams, s: CarState, inp: DriveInput, dt: number, as: Assists, env: { gripF: number; gripR: number } = { gripF: 1, gripR: 1 }): void {
   const sub = SUBSTEPS;
@@ -449,9 +484,19 @@ export function step(p: VehicleParams, s: CarState, inp: DriveInput, dt: number,
   let tkSum = 0;
   const gr = gearRatio(p, s.gear);
   // эффективная инерция ведущего колеса: колесо + кардан/корпус дифа + первичный вал через передачу
-  const JWR = JW + (J_SHAFT * p.finalDrive * p.finalDrive + (gr !== 0 ? J_GEARBOX_IN * gr * gr : 0)) / 2;
+  // --- привод: доли межосевого дифа и какие оси ведущие ---
+  const awd = p.drive === "AWD";
+  const sF = p.drive === "FWD" ? 1 : awd ? p.awdFront : 0;
+  const sR = 1 - sF;
+  const frontDriven = p.drive !== "RWD";
+  const rearDriven = p.drive !== "FWD";
+  const JWR = rearDriven ? JW + (J_SHAFT * p.finalDrive * p.finalDrive + (gr !== 0 ? J_GEARBOX_IN * gr * gr : 0)) / 2 : JW;
   let jEffRear = JWR;
   const JE = p.engineInertia;
+  // у ведущего переда — полуоси/ШРУСы и корпус дифа (у переднего привода ещё первичный вал КПП)
+  const JWF = !frontDriven ? JW_FRONT : JW_FRONT + (J_SHAFT * 0.5 * p.finalDrive * p.finalDrive + (p.drive === "FWD" && gr !== 0 ? J_GEARBOX_IN * gr * gr : 0)) / 2;
+  let jEffFront = JWF;
+  const effDrive = awd ? DRIVELINE_EFF_AWD : p.drive === "FWD" ? DRIVELINE_EFF_FWD : DRIVELINE_EFF;
 
   for (let i = 0; i < sub; i++) {
     const sy = Math.sin(s.yaw);
@@ -460,9 +505,11 @@ export function step(p: VehicleParams, s: CarState, inp: DriveInput, dt: number,
     const v = s.vx * cy - s.vz * sy; // вбок (+x локальная)
 
     // --- нагрузки: продольный + поперечный перенос по осям (центры крена + TLLTD) ---
-    const df = p.downforce * u * u;
-    let FzF = (m * G * p.b) / L - (m * s.ax * p.cgHeight) / L + df * p.aeroFront;
-    let FzR = (m * G * p.a) / L + (m * s.ax * p.cgHeight) / L + df * (1 - p.aeroFront);
+    // аэро: прижим обвеса/крыла + подъёмная сила кузова по осям (Cl·A машины, см. CarSpec.aero)
+    const u2 = u * u;
+    const df = p.downforce * u2;
+    let FzF = (m * G * p.b) / L - (m * s.ax * p.cgHeight) / L + df * p.aeroFront - p.liftF * u2;
+    let FzR = (m * G * p.a) / L + (m * s.ax * p.cgHeight) / L + df * (1 - p.aeroFront) - p.liftR * u2;
     FzF = Math.max(0.1 * m * G, FzF);
     FzR = Math.max(0.1 * m * G, FzR);
     const hRA = p.rcF + ((p.rcR - p.rcF) * p.a) / L;
@@ -502,38 +549,19 @@ export function step(p: VehicleParams, s: CarState, inp: DriveInput, dt: number,
     const brakeF = brake * p.brakeBias;
     const TbF = brakeF * p.brakeForce * R * 0.5;
     const vxf = v + s.r * p.a;
-    let FfX = 0;
-    let FfZ = 0;
-    let tauF = 0;
-    let tk = 0;
+    // передние колёса: геометрия и релаксация увода (ω — после момента привода ниже)
     for (let k = 0; k < 2; k++) {
       const xi = k === 0 ? halfT : -halfT;
       const dl = k === 0 ? dPx : dMx;
       const cd = Math.cos(dl);
       const sd = Math.sin(dl);
+      fCos[k] = cd;
+      fSin[k] = sd;
+      fDl[k] = dl;
       const vzf = u - s.r * xi;
       const latW = vxf * cd - vzf * sd;
       const lonW = vxf * sd + vzf * cd;
-      const w = WK[k];
-      wheelSetup(p.tireF, w, s, k, latW, lonW, fz[k], p.muF * env.gripF * muT[k], kStT[k], h);
-      const om0 = k === 0 ? s.wFL : s.wFR;
-      let om = wheelPredict(p.tireF, w, om0, 0, JW_FRONT, R, h);
-      om = applyBrake(om, TbF, w.jEff, h);
-      wheelCommit(p.tireF, w, s, k, om, R, h);
-      if (k === 0) s.wFL = om;
-      else s.wFR = om;
-      const fa = Math.abs(Math.atan(w.tanA));
-      if (fa > frontSlip) frontSlip = fa;
-      const X = w.fx * sd + w.fy * cd;
-      const Z = w.fx * cd - w.fy * sd;
-      FfX += X;
-      FfZ += Z;
-      tauF += p.a * X - xi * Z;
-      // --- момент на шкворне: пневмо-след (лёгчает к пику) + мех. след кастора, обкатка, подъём передка ---
-      const t0 = 0.028 * Math.sqrt(Math.max(0, fz[k]) / p.tireF.Fz0) * trailPT[k];
-      const sN = w.s;
-      const tPn = sN < 1 ? t0 * (1 - sN) * (1 - 0.3 * sN) : -0.15 * t0 * Math.min(1, sN - 1);
-      tk += -(tPn + tMech) * w.fy - (k === 0 ? 1 : -1) * w.fx * SCRUB_RADIUS - fz[k] * STEER_E_LIFT * (p.caster / 0.1) * Math.sin(dl);
+      wheelSetup(p.tireF, WK[k], s, k, latW, lonW, fz[k], p.muF * env.gripF * muT[k], kStT[k], h);
     }
 
     // --- двигатель: наполнение коллектора, отсечка, сцепление с точкой схватывания ---
@@ -545,7 +573,10 @@ export function step(p: VehicleParams, s: CarState, inp: DriveInput, dt: number,
     const antiStall = Math.min(1, Math.max(0, (s.engineW - idleW) / (1500 / RPM)));
     const bite = smoothstep(p.clutchBite0, p.clutchBite1, c);
     c = Math.pow(bite, 1.5) * antiStall;
-    const wCarrier = (s.wL + s.wR) / 2;
+    // водило КПП: кинематика межосевого дифа с долями sF:sR — ω = sF·ω_перед + sR·ω_зад
+    const wFront = (s.wFL + s.wFR) / 2;
+    const wRear = (s.wL + s.wR) / 2;
+    const wCarrier = sF * wFront + sR * wRear;
     const rpmNow = s.engineW * RPM;
     if (s.revCut) {
       if (rpmNow < p.redline - 150) s.revCut = false;
@@ -567,18 +598,24 @@ export function step(p: VehicleParams, s: CarState, inp: DriveInput, dt: number,
       const slipping = Math.abs(dw) > 1 || (s.clutchSlip && Math.abs(dw) > 0.2);
       s.clutchSlip = slipping;
       const cap = p.clutchCap * c * (slipping ? 1 : 1.2); // μ покоя / μ скольжения ≈ 1.2
-      Tc = dw / (h * (1 / JE + (gr * gr) / (2 * jEffRear)));
+      // приведённая к водилу инерция осей: 1/J = sF²/J_перед + sR²/J_зад (у заднего привода — как раньше)
+      const invJc = (sR > 0 ? (sR * sR) / (2 * jEffRear) : 0) + (sF > 0 ? (sF * sF) / (2 * jEffFront) : 0);
+      Tc = dw / (h * (1 / JE + gr * gr * invJc));
       Tc = Math.max(-cap, Math.min(cap, Tc));
     } else s.clutchSlip = true;
     s.engineW += (h * (Teng - Tc)) / JE;
     s.engineW = Math.max(idleW * 0.6, Math.min(redW * 1.04, s.engineW));
 
-    // --- зад: два колеса + диф с преднатягом и рампами ---
-    const Td = Tc * gr * DRIVELINE_EFF;
+    // --- момент на оси: межосевой диф делит его статически, муфта перераспределяет по разнице скоростей ---
+    const Td = Tc * gr * effDrive;
+    const TdF = Td * sF;
+    const TdR = Td * sR;
     const vRear = v - s.r * p.b;
     const brakeR = brake * (1 - p.brakeBias);
     const hb = inp.handbrake * p.handbrakeLock;
     const TbR = brakeR * p.brakeForce * R * 0.5 + hb * 3200;
+    const wfl = WK[FL];
+    const wfr = WK[FR];
     const wl = WK[RL];
     const wr = WK[RR];
     {
@@ -588,17 +625,91 @@ export function step(p: VehicleParams, s: CarState, inp: DriveInput, dt: number,
       wheelSetup(p.tireR, wl, s, RL, vRear * cToeR + uL * sToeR, -vRear * sToeR + uL * cToeR, fz[RL], p.muR * env.gripR * muT[RL], kStT[RL], h);
       wheelSetup(p.tireR, wr, s, RR, vRear * cToeR - uR * sToeR, vRear * sToeR + uR * cToeR, fz[RR], p.muR * env.gripR * muT[RR], kStT[RR], h);
     }
-    let wLn = wheelPredict(p.tireR, wl, s.wL, Td / 2, JWR, R, h);
-    let wRn = wheelPredict(p.tireR, wr, s.wR, Td / 2, JWR, R, h);
-    // T_lock = преднатяг + k_рампы·|T_вх|; k разный на газу и на сбросе (1.5-way / 2-way)
-    const onPower = Math.abs(wCarrier) > 1 ? Td * wCarrier > 0 : Td * Math.sign(gr || 1) > 0;
-    const Tlock = p.diffWelded ? Infinity : p.diffPreload + (onPower ? p.diffKPower : p.diffKCoast) * Math.abs(Td);
-    const Tneed = (wLn - wRn) / (h * (1 / wl.jEff + 1 / wr.jEff));
-    const Tcpl = Math.max(-Tlock, Math.min(Tlock, Tneed));
-    wLn -= (h * Tcpl) / wl.jEff;
-    wRn += (h * Tcpl) / wr.jEff;
+    let wFLn = wheelPredict(p.tireF, wfl, s.wFL, TdF / 2, JWF, R, h);
+    let wFRn = wheelPredict(p.tireF, wfr, s.wFR, TdF / 2, JWF, R, h);
+    let wLn = wheelPredict(p.tireR, wl, s.wL, TdR / 2, JWR, R, h);
+    let wRn = wheelPredict(p.tireR, wr, s.wR, TdR / 2, JWR, R, h);
+    // межосевая вязкостная муфта (неявно: T = c·Δω_новая → безусловно устойчиво). Ручник её размыкает.
+    let Tctr = 0;
+    if (awd && p.awdCoupling > 0 && inp.handbrake <= 0.3) {
+      const gF = (1 / wfl.jEff + 1 / wfr.jEff) / 4;
+      const gR = (1 / wl.jEff + 1 / wr.jEff) / 4;
+      const wRa = (wLn + wRn) / 2;
+      const dW0 = (wFLn + wFRn) / 2 - wRa;
+      // мёртвая зона (муфта с электронным управлением, как ATTESA: включается, когда зад проскальзывает сильнее порога)
+      const dead = p.awdDead * Math.abs(wRa);
+      const dW = dW0 > dead ? dW0 - dead : dW0 < -dead ? dW0 + dead : 0;
+      Tctr = (p.awdCoupling * dW) / (1 + h * p.awdCoupling * (gF + gR));
+      Tctr = Math.max(-p.awdCap, Math.min(p.awdCap, Tctr));
+      // под тягой перед получает не больше AWD_MAX_FRONT момента (ATTESA/DCCD: до 50:50)
+      if (Td > 0 && Tctr < 0) Tctr = Math.max(Tctr, -Math.max(0, AWD_MAX_FRONT * Td - TdF));
+      wFLn -= (h * Tctr) / 2 / wfl.jEff;
+      wFRn -= (h * Tctr) / 2 / wfr.jEff;
+      wLn += (h * Tctr) / 2 / wl.jEff;
+      wRn += (h * Tctr) / 2 / wr.jEff;
+    }
+    if (frontDriven) {
+      // передний диф (у полного привода — мягкий LSD; у переднего — деталь «диф» из сборки)
+      const TinF = TdF - Tctr;
+      axleDiff(wFLn, wFRn, wfl, wfr, TinF, wFront, gr, p.fDiffPreload, p.fDiffKPower, p.fDiffKCoast, p.fDiffWelded, h);
+      wFLn = dA;
+      wFRn = dB;
+      if (TbF > 0) {
+        if (p.fDiffWelded || dLocked) {
+          const wm = (wFLn + wFRn) / 2;
+          const wb = applyBrake(wm, 2 * TbF, wfl.jEff + wfr.jEff, h);
+          wFLn += wb - wm;
+          wFRn += wb - wm;
+        } else {
+          wFLn = applyBrake(wFLn, TbF, wfl.jEff, h);
+          wFRn = applyBrake(wFRn, TbF, wfr.jEff, h);
+        }
+      }
+    } else {
+      wFLn = applyBrake(wFLn, TbF, wfl.jEff, h);
+      wFRn = applyBrake(wFRn, TbF, wfr.jEff, h);
+    }
+    jEffFront = (wfl.jEff + wfr.jEff) / 2;
+    s.torqueF = TdF - Tctr;
+    s.torqueR = TdR + Tctr;
+    s.torqueDrive = Td;
+    let FfX = 0;
+    let FfZ = 0;
+    let tauF = 0;
+    let tk = 0;
+    for (let k = 0; k < 2; k++) {
+      const xi = k === 0 ? halfT : -halfT;
+      const w = WK[k];
+      const om = k === 0 ? wFLn : wFRn;
+      wheelCommit(p.tireF, w, s, k, om, R, h);
+      if (k === 0) s.wFL = om;
+      else s.wFR = om;
+      const cd = fCos[k];
+      const sd = fSin[k];
+      const dl = fDl[k];
+      const fa = Math.abs(Math.atan(w.tanA));
+      if (fa > frontSlip) frontSlip = fa;
+      const X = w.fx * sd + w.fy * cd;
+      const Z = w.fx * cd - w.fy * sd;
+      FfX += X;
+      FfZ += Z;
+      tauF += p.a * X - xi * Z;
+      // --- момент на шкворне: пневмо-след (лёгчает к пику) + мех. след кастора, обкатка, подъём передка ---
+      const t0 = 0.028 * Math.sqrt(Math.max(0, fz[k]) / p.tireF.Fz0) * trailPT[k];
+      const sN = w.s;
+      const tPn = sN < 1 ? t0 * (1 - sN) * (1 - 0.3 * sN) : -0.15 * t0 * Math.min(1, sN - 1);
+      tk += -(tPn + tMech) * w.fy - (k === 0 ? 1 : -1) * w.fx * SCRUB_RADIUS - fz[k] * STEER_E_LIFT * (p.caster / 0.1) * Math.sin(dl);
+    }
+
+    // --- зад: диф с преднатягом и рампами ---
+    if (rearDriven) {
+      const TinR = TdR + Tctr;
+      axleDiff(wLn, wRn, wl, wr, TinR, wRear, gr, p.diffPreload, p.diffKPower, p.diffKCoast, p.diffWelded, h);
+      wLn = dA;
+      wRn = dB;
+    } else dLocked = false;
     if (TbR > 0) {
-      if (p.diffWelded || Math.abs(Tcpl) < Tlock) {
+      if (rearDriven && dLocked) {
         // заблокированный мост тормозится как одно целое
         const wm = (wLn + wRn) / 2;
         const wb = applyBrake(wm, 2 * TbR, wl.jEff + wr.jEff, h);
@@ -634,7 +745,8 @@ export function step(p: VehicleParams, s: CarState, inp: DriveInput, dt: number,
     }
 
     // --- суммы сил в локальных осях ---
-    const drag = -p.drag * u * Math.abs(u) - 0.015 * m * G * Math.max(-1, Math.min(1, u));
+    // сопротивление: ½ρ·Cd·A·v² + качение шин f = f0·(1 + v/v_ref) (≈0.015 на 80 км/ч, растёт со скоростью)
+    const drag = -p.drag * u * Math.abs(u) - p.rollRes * (1 + Math.abs(u) / ROLL_VREF) * m * G * Math.max(-1, Math.min(1, u));
     const latDrag = -1.8 * v * Math.abs(v); // боковое сопротивление кузова в заносе
     const Fx = FfX + fyL + fyR + latDrag; // боковая (+x)
     const Fz = FfZ + fxL + fxR + drag; // продольная
