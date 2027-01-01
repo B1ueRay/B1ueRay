@@ -3,7 +3,7 @@ import { BuddyScene } from './scene.js';
 import { Voice, Mic } from './voice.js';
 import { Sfx } from './sfx.js';
 import { KIDS_NOTICE, kidsInput, kidsMask, kidsShown, kidsSoften, kidsWhole } from './kids.mjs';
-import { IDEA, IDEA_SHRUG, IDEA_TASK, IDEA_NUDGE, KID_IDLE, KID_OPEN, KID_BACK, kidNight, kidNightPool, nextBreak, breakShown, ideaPool, starGate, starNote, starRefund, KID_POKES, KID_POKE3, RIDDLES, RIDDLE, RIDDLE_LEAD, RIDDLE_WAIT, RIDDLE_OFFER, FACT_OFFER, factWant, kidFacts, riddleWant, riddleNote, bankNote, kidIdle, nightKind, RIDDLE_AGAIN, riddleAgain, riddleHint, STARS_ASK, starsLine, holidayLines, afterLines, newYearLines, RIDDLE_HINT, NEW_YEAR, nyClock, NY_MINUTE, NY_MIDNIGHT, NY_CHEER, nyFest, nyTogether, NY_TOGETHER, NY_TOGETHER_NOTE, squeezeSaid } from './ideas.mjs';
+import { IDEA, IDEA_SHRUG, IDEA_TASK, IDEA_NUDGE, KID_IDLE, KID_OPEN, KID_BACK, kidNight, kidNightPool, nextBreak, breakShown, ideaPool, starGate, starNote, starRefund, KID_POKES, KID_POKE3, RIDDLES, RIDDLE, RIDDLE_LEAD, RIDDLE_WAIT, RIDDLE_OFFER, FACT_OFFER, factWant, kidFacts, riddleWant, riddleNote, bankNote, kidIdle, nightKind, RIDDLE_AGAIN, riddleAgain, riddleHint, STARS_ASK, starsLine, holidayLines, afterLines, newYearLines, RIDDLE_HINT, NEW_YEAR, nyClock, NY_MINUTE, NY_MIDNIGHT, NY_CHEER, nyFest, nyTogether, NY_MET, NY_TOGETHER, NY_TOGETHER_NOTE, squeezeSaid } from './ideas.mjs';
 import { moodOf } from './mood.mjs';
 import { Explainer } from './explainer.js';
 import { makeQuality } from './quality.mjs';
@@ -1959,8 +1959,13 @@ function handleError(ev) {
     network: ['Интернет отвалился? Я ничего не слышу оттуда.', 'scared'],
     screen: [`Не смог посмотреть на экран: ${ev.message}`, 'sad'],
     screen_off: ['Ты выключил мне доступ к экрану в настройках. Я бы и рад, но глаза завязаны.', 'smug'],
+    // [фикс QA59] 529, 5xx, 400 — своими словами: сырой JSON «400 {"type":"error"…}» голос читал вслух, ребёнку — «Что-то сломалось: Ошибка API 529»
+    overloaded: ['Там сейчас очередь: серверы Claude перегружены. Попробуй через минутку.', 'sad'],
+    bad_request: ['Запрос не прошёл — похоже, я запутался в разговоре. Если повторится — в меню «Забыть разговор».', 'embarrassed'],
   };
-  const [text, emo] = lines[ev.code] || [`Что-то сломалось: ${ev.message || 'непонятно что'}`, 'scared'];
+  const api5xx = ev.code === 'api' && /\b5\d\d\b/.test(ev.message || '') && ['У Claude что-то сломалось на их стороне. Попробуй чуть позже.', 'sad'];
+  const [text, emo] = lines[ev.code] || api5xx || ['Что-то сломалось. Попробуй ещё раз.', 'scared'];
+  if (!lines[ev.code] || ev.code === 'bad_request') toast(`Ошибка: ${String(ev.message || ev.code || 'непонятно что').slice(0, 200)}`, 8000); // подробности — глазами, не голосом
   say(text, emo, { noNote: true, raw: true }); // сообщения об ошибках — не "твои реплики" для контекста
   if (['no_key', 'auth', 'permission', 'not_found'].includes(ev.code)) setTimeout(() => api.openSettings(), 1500);
 }
@@ -3578,7 +3583,7 @@ function remindLocal(text) {
 // [быстро] часы, календарь, монетка, кубик, «как тебя зовут / что ты умеешь» (remind.mjs → quickAsk): 0 ₽ и 0 мс, а случай — честный. Модель узнает, что он сказал,
 // из заметки «ты сам сказал: …» (say), — «а ещё раз?» она подхватит
 function quickLocal(text) {
-  const q = quickAsk(text, { kids: cfg.kidsMode, night: cfg.kidsMode && kidNight(), fest: nyFest() });
+  const q = quickAsk(text, { kids: cfg.kidsMode, night: cfg.kidsMode && kidNight(), fest: nyFest(), explainers: cfg.explainers !== false, screen: cfg.allowScreen !== false, name: cfg.userName || '' }); // [фикс QA59] «что умеешь» — по настройкам
   if (!q) return false;
   endWait();
   touch();
@@ -3613,7 +3618,7 @@ function nyTick() {
   if (nyDone.has(k) || state.away || !state.visible || performance.now() - Math.max(state.userSeenAt, state.lastInteraction) > 10 * 60000) return;
   const talking = voice.active || (reply && !reply.done) || mic.recording || state.seq;
   if (c.phase !== 'count' && talking) return;
-  if (c.phase === 'midnight' && performance.now() - nyCheerAt < 10 * 60000) return void nyDone.add(k); // [фикс] уже поздравил (приветствием) — второй раз не надо // «минута!» и поздравление ждут конца фразы; отсчёт — цифрами, ему голос не мешает
+  if (c.phase === 'midnight' && performance.now() - nyCheerAt < 10 * 60000) return void (nyDone.add(k), markSaid(NY_MET)); // [фикс QA59] встретили вместе — и без своей строки // [фикс] уже поздравил (приветствием) — второй раз не надо // «минута!» и поздравление ждут конца фразы; отсчёт — цифрами, ему голос не мешает
   nyDone.add(k);
   if (state.sleeping) wake();
   const kids = cfg.kidsMode ? 'kids' : 'grown';

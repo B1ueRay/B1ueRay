@@ -130,6 +130,14 @@ const CSS = `
   .explainer .ex-nav { padding: 2px 8px 7px; }
   .explainer button { min-width: 30px; height: 30px; }
 }
+/* [фикс QA59] телефон боком (высота ≤ 500): шапка + сцена (мин. 80) + подпись + кнопки не влезают в шторку 40vh (156 px на 390) —
+   ряд «‹ … ›» уезжал под поле ввода и не нажимался. Кнопки — поверх окошка по бокам, на уровне сцены */
+@media (max-height: 500px) and (orientation: landscape) {
+  .explainer .ex-nav { position: absolute; left: 0; right: 0; top: 50%; transform: translateY(-50%); padding: 0 6px; pointer-events: none; }
+  .explainer .ex-nav > * { pointer-events: auto; }
+  .explainer .ex-dots { pointer-events: none; visibility: hidden; }
+  .explainer .ex-cap { padding-left: 44px; padding-right: 44px; }
+}
 /* облачко легло поверх окошка (мало места над головой) — подпись шага наверх, под заголовок: облачко закроет низ сцены, а не текст */
 .explainer.tight .ex-head { order: -2; }
 .explainer.tight .ex-cap { order: -1; padding-top: 0; }
