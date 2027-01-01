@@ -40,6 +40,7 @@ class SSEngine extends AudioWorkletProcessor {
       const m = e.data;
       if (m.type === "config") this.cfg(m);
       else if (m.type === "bang") this.crackle(Math.min(2, m.amount || 1), true);
+      else if (m.type === "sleep") this.sleeping = !!m.on;
     };
   }
   cfg(m) {
@@ -99,6 +100,8 @@ class SSEngine extends AudioWorkletProcessor {
     const o0 = outputs[0][0];
     const o1 = outputs[1] ? outputs[1][0] : null;
     if (!o0) return true;
+    // играют записи мотора: синтез спит (выходы уже нулевые), CPU телефона не тратится
+    if (this.sleeping) return true;
     const N = o0.length, sr = this.sr;
     const tgtRpm = params.rpm[0], tgtThr = params.throttle[0], tgtCut = params.cut[0], lim = params.limiter[0];
     this.boostS += (params.boost[0] - this.boostS) * 0.05;

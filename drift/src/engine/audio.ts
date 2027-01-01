@@ -4,6 +4,7 @@ import {
   WORKLET_NAME, cycleFrequency, firingPattern, harmonicSpectrum, loadEngineWorklet, workletConfig,
   type ExhaustVoice, type FiringPattern,
 } from "./audioWorkletEngine";
+import type { SampleArchetype, SampleVoice } from "./engineSamples";
 
 export type Perspective = "chase" | "cockpit";
 export type SurfaceSound = "asphalt" | "concrete" | "dirt" | "grass" | "wet" | "snow";
@@ -69,13 +70,27 @@ const PERSP: Record<Perspective, { ex: number; body: number; intake: number; tir
 
 const clamp01 = (x: number) => (x < 0 ? 0 : x > 1 ? 1 : x);
 
-/** Синтезированный звук: мотор из импульсов сгорания, выхлоп, КПП, турбина, резина, удары, радио. Никаких внешних файлов. */
+/**
+ * Звук машины. Мотор — записи настоящих моторов (engineSamples.ts — ленивый чанк вместе с MP3), пока они
+ * грузятся или если не загрузились — синтез из импульсов сгорания. Выхлоп, КПП, турбина, резина, удары, радио.
+ */
 export class GameAudio {
   ctx: BaseAudioContext | null = null;
   /** Резолвится, когда мотор готов (ворклет загружен или выбран фоллбэк). */
   ready: Promise<void> = Promise.resolve();
-  /** Что сейчас синтезирует мотор. */
+  /** Чем синтезируется мотор, когда записи не играют. */
   backend: "none" | "fallback" | "worklet" = "none";
+  /** Что сейчас слышно: записи мотора или синтез. */
+  engineVoice: "synth" | "samples" = "synth";
+  /** Набор записей текущей машины (null — нет подходящих, играет синтез). */
+  sampleSet: SampleArchetype | null = null;
+  /** Ошибка загрузки записей (тогда играет синтез). */
+  sampleError: string | null = null;
+  /** Резолвится, когда выбор записей для текущей машины завершён. */
+  samplesReady: Promise<void> = Promise.resolve();
+  /** false — всегда синтез (настройка/тесты). */
+  samplesEnabled = true;
+  sampleBaseUrl = "./audio/engines/";
   readonly music = new MusicPlayer();
   volume = 0.7;
   engineVolume = 0.8;
@@ -161,6 +176,11 @@ export class GameAudio {
   private popAcc = 0;
   private limiterOn = false;
   private noiseOfs = 1;
+  private sv: SampleVoice | null = null;
+  private smp = false;
+  private sampleReq = 0;
+  private sampleKey = "";
+  private turboShaft = 0;
 
   /** Создать/разбудить контекст. Вызывать из жеста пользователя. ctx — для офлайн-рендера в тестах. */
   init(ctx?: BaseAudioContext): void {
@@ -401,6 +421,7 @@ export class GameAudio {
     node.connect(this.inRaw, 1);
     this.backend = "worklet";
     this.applyCar();
+    if (this.smp) node.port.postMessage({ type: "sleep", on: true });
     // гасим фоллбэк
     this.fbOut.disconnect();
     this.fbIn.disconnect();
@@ -458,6 +479,47 @@ export class GameAudio {
       this.fbDamp.frequency.setValueAtTime(800 + p.damp * 5000, t);
       this.fbFb.gain.setValueAtTime(-p.combG, t);
     }
+    this.sv?.setTone(this.exhaust);
+    this.selectSamples();
+  }
+
+  /** Подобрать и лениво загрузить записи под мотор; до загрузки и при ошибке играет синтез. */
+  private selectSamples(): void {
+    const ctx = this.ctx!;
+    const key = this.samplesEnabled && typeof fetch === "function" ? `${this.cyl}|${this.rotary}|${this.car.engine}|${this.sampleBaseUrl}` : "";
+    if (key === this.sampleKey) return;
+    this.sampleKey = key;
+    const req = ++this.sampleReq;
+    const mine = () => req === this.sampleReq && this.ctx === ctx;
+    this.samplesReady = (key ? import("./engineSamples") : Promise.resolve(null))
+      .then(async (m) => {
+        const arch = m ? m.sampleArchetype(this.cyl, this.rotary, this.car.engine) : null;
+        if (!mine()) return;
+        this.sampleSet = arch;
+        if (m && !this.sv) {
+          this.sv = new m.SampleVoice(ctx, this.drone, this.tireBus);
+          this.sv.setTone(this.exhaust);
+          this.sv.loadTyres(this.sampleBaseUrl + "tyres.mp3");
+        }
+        const on = !!this.sv && (await this.sv.setSet(arch, `${this.sampleBaseUrl}${arch}.mp3`, this.idle, this.redline, mine));
+        if (mine()) {
+          this.sampleError = null;
+          this.useSamples(on);
+        }
+      })
+      .catch((e: unknown) => {
+        if (!mine()) return;
+        this.sampleError = String((e as Error)?.message ?? e);
+        this.useSamples(false);
+      });
+  }
+
+  /** Записи ↔ синтез: выхлоп синтеза глушится, ворклет засыпает (CPU телефона), впуск остаётся тихой подложкой. */
+  private useSamples(on: boolean): void {
+    this.smp = on;
+    this.engineVoice = on ? "samples" : "synth";
+    this.exRaw.gain.setTargetAtTime(on ? 0 : 1, this.ctx!.currentTime, 0.06);
+    this.node?.port.postMessage({ type: "sleep", on });
   }
 
   setVolumes(master: number, engine: number, music?: number): void {
@@ -511,6 +573,7 @@ export class GameAudio {
       this.limiterOn = lim;
       this.pLim?.setValueAtTime(lim ? 1 : 0, t);
       if (this.fbLimDepth) this.fbLimDepth.gain.setTargetAtTime(lim ? 0.45 : 0, t, 0.005);
+      this.sv?.limiter(lim);
     }
 
     // --- мотор ---
@@ -520,6 +583,10 @@ export class GameAudio {
       this.pRpm.setTargetAtTime(rpm, t, rpmTc);
       this.pThr!.setTargetAtTime(thr, t, 0.03);
       this.pBoost!.setTargetAtTime(Math.max(0, o.boost), t, 0.05);
+    }
+    if (this.smp) {
+      this.sv!.update(rpm, thr, o.active, this.idle, this.redline, dt, rpmTc);
+      this.fallbackPops(o, dt, rn);
     }
     if (this.fbOsc) {
       this.fbOsc.frequency.setTargetAtTime(cycleFrequency(this.pattern, rpm), t, rpmTc);
@@ -534,14 +601,17 @@ export class GameAudio {
     this.engineBus.gain.setTargetAtTime(o.active ? this.engineVolume : 0, t, o.active ? 0.05 : 0.12);
     // выхлоп громче под нагрузкой, но на холостых никогда не молчит
     this.exLevel.gain.setTargetAtTime(p.loud * per.ex * (0.8 + 0.2 * thr) * (0.9 + 0.2 * rn), t, 0.04);
-    this.inLevel.gain.setTargetAtTime(p.intake * per.intake * (0.35 + 0.65 * thr) * (0.6 + 0.8 * rn), t, 0.04);
+    this.inLevel.gain.setTargetAtTime(p.intake * per.intake * (0.35 + 0.65 * thr) * (0.6 + 0.8 * rn) * (this.smp ? 0.3 : 1), t, 0.04);
     this.inBP.frequency.setTargetAtTime((this.rotary ? 1100 : 650) + 1400 * rn, t, 0.05);
 
-    // --- турбина ---
+    // --- турбина: вал с инерцией — свист раскручивается за наддувом и медленно выбегает после сброса ---
     const b = Math.max(0, o.boost);
-    this.turboOsc.frequency.setTargetAtTime(2600 + b * 5200 + o.rpm * 0.2, t, 0.08);
-    this.turboOsc2.frequency.setTargetAtTime(1300 + b * 2600 + o.rpm * 0.1, t, 0.08);
-    this.turboGain.gain.setTargetAtTime(o.active ? 0.016 * Math.pow(Math.min(1.5, b), 1.3) * (0.35 + 0.65 * thr) : 0, t, 0.06);
+    const shT = Math.min(1.5, 0.75 * b + (b > 0.02 ? 0.25 * rn : 0));
+    this.turboShaft += (shT - this.turboShaft) * (1 - Math.exp(-dt / (shT > this.turboShaft ? 0.35 : 1.1)));
+    const sh = this.turboShaft;
+    this.turboOsc.frequency.setTargetAtTime(1900 + sh * 6200 + o.rpm * 0.12, t, 0.08);
+    this.turboOsc2.frequency.setTargetAtTime(950 + sh * 3100 + o.rpm * 0.06, t, 0.08);
+    this.turboGain.gain.setTargetAtTime(o.active ? 0.018 * Math.pow(sh, 1.6) * (0.3 + 0.7 * thr) : 0, t, 0.06);
     this.turboAirF.frequency.setTargetAtTime(1200 + b * 2500, t, 0.08);
     this.turboAir.gain.setTargetAtTime(o.active ? 0.05 * b * thr : 0, t, 0.06);
     if (this.lastBoost > 0.55 && thr < 0.1 && o.active && t > this.shiftUntil) this.turboRelease(this.lastBoost);
@@ -575,7 +645,12 @@ export class GameAudio {
     const f = (880 + 420 * sa + o.speed * 3) * wob * (surf === "concrete" ? 1.12 : 1);
     this.sq1.frequency.setTargetAtTime(f, t, 0.04);
     this.sq2.frequency.setTargetAtTime(f * 2.07, t, 0.04);
-    this.sqGain.gain.setTargetAtTime(on * sqK * sq * 0.5 * (0.5 + 0.5 * Math.min(1, o.speed / 8)), t, 0.05);
+    const sqL = on * sqK * sq * (0.5 + 0.5 * Math.min(1, o.speed / 8));
+    // запись визга (если есть) — основа, синтетическая полоса остаётся тонкой «вибрацией» сверху;
+    // пробуксовка без угла — тоже визг, но тише
+    const rec = !!this.sv?.tyre;
+    this.sqGain.gain.setTargetAtTime(sqL * (rec ? 0.18 : 0.5), t, 0.05);
+    if (rec) this.sv!.tyres(Math.max(sqL, on * sqK * 0.35 * spin * spin), sa, o.speed, wob, f, surf === "concrete");
     // шорох/рёв пробуксовки — широкополосный
     this.scrubF.frequency.setTargetAtTime(500 + 900 * spin + o.speed * 6, t, 0.05);
     this.scrubGain.gain.setTargetAtTime(on * (hard ? 0.28 : surf === "wet" ? 0.12 : 0.08) * spin, t, 0.05);
@@ -606,12 +681,13 @@ export class GameAudio {
       this.fbCut.gain.setValueAtTime(0.25, t);
       this.fbCut.gain.setTargetAtTime(1, t + cut, 0.02);
     }
+    this.sv?.shift(up, cut);
     this.dipFactor = up ? 0.93 : 1.04;
     this.dipUntil = t + cut;
     this.shiftUntil = t + 0.3;
     this.clunk(up, 1);
     if (up && this.boostNow > 0.3) this.turboRelease(this.boostNow);
-    if (this.prof.pops > 0 && !this.node) this.crackle(0.5 * this.prof.pops, t + 0.02);
+    if (this.prof.pops > 0 && (!this.node || this.smp)) this.crackle(0.5 * this.prof.pops, t + 0.02);
   }
 
   /** Лязг КПП/сцепления: глухой удар + металлический щелчок кулачков. */
@@ -694,7 +770,8 @@ export class GameAudio {
   }
 
   private crackle(a: number, t: number): void {
-    this.burst(0.02, 1400, "lowpass", 0.5 * a, t, 0.7, this.exRaw);
+    // в глушитель напрямую: слышно и у синтеза, и у записей (exRaw у записей заглушён)
+    this.burst(0.02, 1400, "lowpass", 0.5 * a, t, 0.7, this.muffler);
   }
 
   private burst(dur: number, freq: number, type: BiquadFilterType, gain: number, at?: number, q = 1, dest?: AudioNode): void {
@@ -717,7 +794,7 @@ export class GameAudio {
   /** Хлопок из выхлопа (вспышка пламени из физики). */
   pop(): void {
     if (!this.ctx) return;
-    if (this.node) {
+    if (this.node && !this.smp) {
       this.node.port.postMessage({ type: "bang", amount: 1.2 });
       return;
     }
