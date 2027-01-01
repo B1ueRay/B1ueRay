@@ -30,7 +30,7 @@ const KB = 1024;
 
 const BUDGET = {
   index: { raw: 1250 * KB, gzip: 340 * KB },
-  drive: { raw: 1200 * KB, gzip: 320 * KB },
+  drive: { raw: 1250 * KB, gzip: 340 * KB }, // +AWD/аэро по машинам и сэмпловый мотор (ленивый чанк) — было 320
   anyChunkRaw: 1150 * KB, // +PBR-текстуры асфальта/планарные отражения (рендер v2)
   totalAssets: 1500 * KB, // всё в dist/assets (JS + CSS + картинки), без запечённых карт
   /**
