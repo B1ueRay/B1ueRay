@@ -23,6 +23,8 @@ test.describe("полная игра", () => {
   });
 
   test("каждая вкладка меню и её подвкладки открываются без ошибок", async ({ page }) => {
+    // 10 вкладок с подвкладками на SwiftShader: в CI обход стабильно упирался в 120 с (2.0–2.1 мин, проходил только на ретраях)
+    test.slow();
     await bootGame(page);
     for (const name of TABS) {
       await page.locator(".topbar .tabs button", { hasText: name }).click();
