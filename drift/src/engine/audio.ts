@@ -762,6 +762,47 @@ export class GameAudio {
     if (strength > 8) for (let i = 0; i < 4; i++) this.burst(0.04, 5000 + i * 900, "bandpass", 0.06, t + 0.03 + i * 0.037, 8);
   }
 
+  /** Звон повышения множителя: короткий двухтоновый «динь», выше с каждой ступенью. */
+  scoreChime(step: number): void {
+    if (!this.ctx) return;
+    const ctx = this.ctx;
+    const t = ctx.currentTime;
+    const base = 660 * Math.pow(2, Math.min(step, 8) / 12 * 2);
+    for (const [k, d] of [[1, 0], [1.5, 0.07]] as const) {
+      const o = ctx.createOscillator();
+      const g = ctx.createGain();
+      o.type = "triangle";
+      o.frequency.value = base * k;
+      g.gain.setValueAtTime(0.0001, t + d);
+      g.gain.exponentialRampToValueAtTime(0.09, t + d + 0.01);
+      g.gain.exponentialRampToValueAtTime(0.0001, t + d + 0.28);
+      o.connect(g).connect(this.sfx);
+      o.start(t + d);
+      o.stop(t + d + 0.32);
+    }
+  }
+
+  /** Связка ушла в банк: «каш» — мягкий аккорд, длиннее за большие очки. */
+  bankChime(points: number): void {
+    if (!this.ctx || points <= 0) return;
+    const ctx = this.ctx;
+    const t = ctx.currentTime;
+    const len = 0.25 + Math.min(0.5, points / 20000);
+    for (const [f, d] of [[523, 0], [659, 0.05], [784, 0.1], [1047, 0.15]] as const) {
+      if (points < 3000 && f > 800) continue;
+      const o = ctx.createOscillator();
+      const g = ctx.createGain();
+      o.type = "sine";
+      o.frequency.value = f;
+      g.gain.setValueAtTime(0.0001, t + d);
+      g.gain.exponentialRampToValueAtTime(0.07, t + d + 0.015);
+      g.gain.exponentialRampToValueAtTime(0.0001, t + d + len);
+      o.connect(g).connect(this.sfx);
+      o.start(t + d);
+      o.stop(t + d + len + 0.05);
+    }
+  }
+
   click(): void {
     if (!this.ctx) return;
     this.burst(0.03, 4000, "highpass", 0.08);

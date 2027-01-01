@@ -1,7 +1,5 @@
 import { describe, expect, it } from "vitest";
-import {
-  DRIFT_MIN_ANGLE, DRIFT_MIN_SPEED, SPIN_ANGLE, bank, clipBonus, createScore, grade, updateScore, type ScoreFrame, type ScoreState,
-} from "../src/core/scoring";
+import { DRIFT_MIN_ANGLE, DRIFT_MIN_SPEED, SPIN_ANGLE, bank, clipBonus, createScore, grade, updateScore, type ScoreFrame, type ScoreState, PROX_RANGE, DEEP_ANGLE } from "../src/core/scoring";
 
 const DT = 1 / 60;
 const frame = (f: Partial<ScoreFrame> = {}): ScoreFrame => ({ dt: DT, angle: 30, signedLat: 1, speedKmh: 60, zoneMul: 1, weatherMul: 1, impact: 0, ...f });
@@ -35,7 +33,7 @@ describe("скоринг дрифта: пороги", () => {
       return s.combo;
     };
     expect(pts({ angle: 30, speedKmh: 60 })).toBeCloseTo(120, 0);
-    expect(pts({ angle: 60, speedKmh: 60 })).toBeCloseTo(240, 0);
+    expect(pts({ angle: 50, speedKmh: 60 })).toBeCloseTo(200, 0); // ниже DEEP_ANGLE — без бонуса «ЖЕСТЬ»
     expect(pts({ angle: 75, speedKmh: 160 })).toBeCloseTo(pts({ angle: 110, speedKmh: 300 }), 6);
     expect(pts({ zoneMul: 2 })).toBeCloseTo(2 * pts({}), 6);
     expect(pts({ weatherMul: 1.5 })).toBeCloseTo(1.5 * pts({}), 6);
@@ -244,3 +242,41 @@ describe("оценка заезда", () => {
     for (const [score, g] of cases) expect(grade(score), String(score)).toBe(g);
   });
 });
+
+describe("скоринг v2: стена, длина, большой угол", () => {
+  it("у стены: вплотную ×2, на границе PROX_RANGE — ×1, событие одно с кулдауном", () => {
+    const rate = (proximity: number) => {
+      const s = createScore();
+      run(s, 1, { proximity, angle: 30, speedKmh: 60 });
+      return { combo: s.combo, ev: s.events.filter((e) => /СТЕН/.test(e.text)).length, prox: s.proxTime };
+    };
+    expect(rate(0).combo).toBeCloseTo(240, 0);
+    expect(rate(PROX_RANGE).combo).toBeCloseTo(120, 0);
+    expect(rate(Infinity).prox).toBe(0);
+    expect(rate(0.3).ev).toBe(1);
+    expect(rate(0.3).prox).toBeGreaterThan(0.9);
+  });
+
+  it("длина: каждые 100 м связки — бонус 150×номер отметки, длина считается в метрах", () => {
+    const s = createScore();
+    run(s, 6.2, { angle: 30, speedKmh: 72 }); // 20 м/с × 6.2 с = 124 м
+    expect(s.comboDist).toBeCloseTo(124, 0);
+    expect(s.events.some((e) => e.text.startsWith("100 м!"))).toBe(true);
+    expect(s.nextMilestone).toBe(200);
+    bank(s);
+    expect(s.bestDist).toBeCloseTo(124, 0);
+    expect(s.comboDist).toBe(0);
+  });
+
+  it("ЖЕСТЬ: угол ≥ DEEP_ANGLE дольше 0.8 с — один бонус за связку; разворот не засчитывается", () => {
+    const s = createScore();
+    run(s, 0.5, { angle: DEEP_ANGLE + 5 });
+    expect(s.deepShown).toBe(false);
+    run(s, 2, { angle: DEEP_ANGLE + 5 });
+    expect(s.events.filter((e) => e.text.startsWith("ЖЕСТЬ")).length).toBe(1);
+    const spin = createScore();
+    run(spin, 2, { angle: SPIN_ANGLE + 5 });
+    expect(spin.deepShown).toBe(false);
+  });
+});
+

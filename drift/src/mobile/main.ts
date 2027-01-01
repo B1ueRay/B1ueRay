@@ -462,7 +462,13 @@ class TestDrive {
     const surf = s.surfaceName !== "Асфальт" ? ` · ${s.surfaceName}` : "";
     $("tele").textContent = `${latG.toFixed(2)} G · руль ${Math.round(inp * 100)}% · зад ${Math.round(Math.max(st.smokeL, st.smokeR) * 100)}% · перед ${Math.round(Math.min(1, st.frontSlip) * 100)}%${surf} · ${this.fps} FPS ${Math.round(this.renderer.drs.scale * 100)}%`;
     const sc = s.score;
-    $("score").textContent = sc.combo > 0 ? `+${Math.round(sc.combo)} ×${sc.mult.toFixed(1)}  ·  ${Math.round(sc.total)}` : `${Math.round(sc.total)} очков`;
+    const sEl = $("score");
+    sEl.textContent = sc.combo > 0
+      ? `+${Math.round(sc.combo).toLocaleString("ru-RU")} ×${sc.mult.toFixed(1)} · ${Math.round(sc.comboDist)} м${sc.proxHot ? " · 🧱" : ""}  ·  ${Math.round(sc.total).toLocaleString("ru-RU")}`
+      : `${Math.round(sc.total).toLocaleString("ru-RU")} очков${sc.bestDist > 0 ? ` · рекорд ${Math.round(sc.bestDist)} м` : ""}`;
+    sEl.classList.toggle("hot", sc.combo > 0);
+    sEl.classList.toggle("wall", sc.proxHot);
+    sEl.dataset.mult = String(sc.multStep);
     const last = s.messages[s.messages.length - 1];
     if (last && s.time - last.t < 1.6) {
       $("msg").textContent = last.text;

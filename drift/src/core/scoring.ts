@@ -19,12 +19,27 @@ export interface ScoreState {
   comboMaxAngle: number;
   events: ScoreEvent[];
   clipCooldown: Map<number, number>;
+  /** длина текущей связки, м; лучшая длина за заезд */
+  comboDist: number;
+  bestDist: number;
+  /** следующая отметка длины для бонуса, м */
+  nextMilestone: number;
+  /** бампер сейчас у стены (для HUD) и накопленное время «у стены» в связке */
+  proxHot: boolean;
+  proxTime: number;
+  proxCooldown: number;
+  /** время на большом угле в текущей связке (для «ЖЕСТЬ») */
+  deepTime: number;
+  deepShown: boolean;
+  /** последнее повышение множителя (для звука/анимации): номер ступени */
+  multStep: number;
 }
 
 export function createScore(): ScoreState {
   return {
     total: 0, combo: 0, mult: 1, comboTime: 0, grace: 0, drifting: false, lastSign: 0,
     bestCombo: 0, maxAngle: 0, comboMaxAngle: 0, events: [], clipCooldown: new Map(),
+    comboDist: 0, bestDist: 0, nextMilestone: MILESTONE, proxHot: false, proxTime: 0, proxCooldown: 0, deepTime: 0, deepShown: false, multStep: 0,
   };
 }
 
@@ -32,6 +47,13 @@ export const DRIFT_MIN_ANGLE = 10;
 export const DRIFT_MIN_SPEED = 20; // км/ч
 export const SPIN_ANGLE = 115;
 const GRACE = 1.3;
+/** Стена ближе этого (м) к заднему бамперу в заносе — бонус «у стены», до ×2 вплотную. */
+export const PROX_RANGE = 1.6;
+/** Каждые MILESTONE метров одной связки — бонус за длину. */
+export const MILESTONE = 100;
+/** Угол «ЖЕСТЬ» — держишь дольше DEEP_HOLD секунд. */
+export const DEEP_ANGLE = 55;
+const DEEP_HOLD = 0.8;
 
 export interface ScoreFrame {
   dt: number;
@@ -41,6 +63,8 @@ export interface ScoreFrame {
   zoneMul: number;
   weatherMul: number;
   impact: number; // м/с удара в этом кадре
+  /** расстояние от заднего бампера до ближайшей стены, м (Infinity — стен рядом нет) */
+  proximity?: number;
 }
 
 export function bank(s: ScoreState): number {
@@ -51,21 +75,30 @@ export function bank(s: ScoreState): number {
     s.events.push({ text: `+${gained.toLocaleString("ru-RU")}`, points: gained, kind: "good" });
   }
   s.maxAngle = Math.max(s.maxAngle, s.comboMaxAngle);
+  s.bestDist = Math.max(s.bestDist, s.comboDist);
+  resetCombo(s);
+  return gained;
+}
+
+function resetCombo(s: ScoreState): void {
   s.comboMaxAngle = 0;
   s.combo = 0;
   s.mult = 1;
   s.comboTime = 0;
-  return gained;
+  s.comboDist = 0;
+  s.nextMilestone = MILESTONE;
+  s.proxTime = 0;
+  s.deepTime = 0;
+  s.deepShown = false;
+  s.multStep = 0;
 }
 
 function lose(s: ScoreState, reason: string): void {
   if (s.combo > 0) s.events.push({ text: reason, points: -Math.round(s.combo * s.mult), kind: "bad" });
-  s.combo = 0;
-  s.comboMaxAngle = 0;
-  s.mult = 1;
-  s.comboTime = 0;
+  resetCombo(s);
   s.grace = 0;
   s.drifting = false;
+  s.proxHot = false;
 }
 
 export function updateScore(s: ScoreState, f: ScoreFrame): void {
@@ -96,12 +129,45 @@ export function updateScore(s: ScoreState, f: ScoreFrame): void {
     s.drifting = true;
     s.grace = GRACE;
     s.comboTime += f.dt;
+    s.comboDist += (f.speedKmh / 3.6) * f.dt;
     const angleF = Math.min(Math.max(f.angle, DRIFT_MIN_ANGLE), 75) / 30;
     const speedF = Math.min(f.speedKmh, 160) / 60;
-    s.combo += 120 * angleF * speedF * f.zoneMul * f.weatherMul * f.dt;
+    // у стены: чем ближе задний бампер, тем жирнее (вплотную — ×2)
+    const prox = f.proximity ?? Infinity;
+    const proxK = prox < PROX_RANGE ? 1 + (PROX_RANGE - Math.max(0, prox)) / PROX_RANGE : 1;
+    s.proxCooldown -= f.dt;
+    if (proxK > 1) {
+      s.proxTime += f.dt;
+      if (!s.proxHot && s.proxCooldown <= 0) {
+        s.events.push({ text: prox < 0.6 ? "ВПРИТИРКУ К СТЕНЕ!" : "У СТЕНЫ ×2", points: 0, kind: "info" });
+        s.proxCooldown = 2.5;
+      }
+    }
+    s.proxHot = proxK > 1;
+    s.combo += 120 * angleF * speedF * proxK * f.zoneMul * f.weatherMul * f.dt;
+    // большой угол, удержанный дольше DEEP_HOLD
+    if (f.angle >= DEEP_ANGLE) {
+      s.deepTime += f.dt;
+      if (!s.deepShown && s.deepTime >= DEEP_HOLD) {
+        s.deepShown = true;
+        const pts = Math.round(400 * f.weatherMul);
+        s.combo += pts;
+        s.events.push({ text: `ЖЕСТЬ ${Math.round(f.angle)}° +${pts}`, points: pts, kind: "info" });
+      }
+    }
+    // длина связки: каждые 100 м — бонус, растущий с каждой отметкой
+    if (s.comboDist >= s.nextMilestone) {
+      const k = s.nextMilestone / MILESTONE;
+      const pts = Math.round(150 * k * f.weatherMul);
+      s.combo += pts;
+      s.events.push({ text: `${s.nextMilestone} м! +${pts}`, points: pts, kind: "info" });
+      s.nextMilestone += MILESTONE;
+    }
     s.mult = Math.min(5, 1 + Math.floor(s.comboTime / 2.5) * 0.5);
+    s.multStep = Math.round((s.mult - 1) * 2);
   } else {
     s.drifting = false;
+    s.proxHot = false;
     if (s.combo > 0) {
       s.grace -= f.dt;
       if (s.grace <= 0) bank(s);

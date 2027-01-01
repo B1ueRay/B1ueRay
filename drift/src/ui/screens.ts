@@ -333,7 +333,7 @@ export class Screens {
       }
       again = () => void this.app.startBoard(ctx.track, s.opts.weather.id);
     }
-    lines.push(h("p", { class: "muted" }, `Лучшая связка ${num(r.bestCombo)} · макс. угол ${r.maxAngle}° · боком ${num(r.driftDistance)} м · удары ${r.crashes}`));
+    lines.push(h("p", { class: "muted" }, `Лучшая связка ${num(r.bestCombo)} · макс. угол ${r.maxAngle}° · боком ${num(r.driftDistance)} м · самая длинная ${num(r.longestChain)} м${r.wallTime > 0 ? ` · у стены ${r.wallTime} с` : ""} · удары ${r.crashes}`));
     this.arenaTab = ctx.kind === "cup" ? "cup" : ctx.kind === "board" ? "boards" : "history";
     this.app.persist();
     this.modal(h("div", {}, h("h2", {}, title), ...lines,
@@ -872,7 +872,7 @@ export class Screens {
     }
     const cmsgs = bumpContracts(save, { driftDistance: r.driftDistance, bestCombo: r.bestCombo, weather: s.opts.weather.id, clips: r.clips, crashes: r.crashes, duration: r.duration, maxAngle: r.maxAngle });
     cmsgs.forEach((m) => lines.push(h("p", { class: "tag good" }, m)));
-    lines.push(h("p", { class: "muted" }, `Лучшая связка ${num(r.bestCombo)} · макс. угол ${r.maxAngle}° · боком ${num(r.driftDistance)} м · клиппинг ${r.clips} · удары ${r.crashes}`));
+    lines.push(h("p", { class: "muted" }, `Лучшая связка ${num(r.bestCombo)} · макс. угол ${r.maxAngle}° · боком ${num(r.driftDistance)} м · самая длинная ${num(r.longestChain)} м${r.wallTime > 0 ? ` · у стены ${r.wallTime} с` : ""} · клиппинг ${r.clips} · удары ${r.crashes}`));
     if (damageTotal(s.damage) > 0.01) lines.push(h("p", { class: "tag bad" }, `Повреждения ${Math.round(damageTotal(s.damage) * 100)}% — загляни в Мастерскую`));
     this.app.persist();
     this.modal(h("div", {}, h("h2", {}, title), ...lines,

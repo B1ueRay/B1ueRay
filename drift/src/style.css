@@ -99,6 +99,9 @@ input[type="text"], select { font: inherit; color: var(--text); background: #1b1
 .hud .score .total { font-size: 2.6em; font-weight: 900; font-style: italic; text-shadow: 0 2px 16px rgba(0,0,0,0.7); }
 .hud .score .combo { font-size: 1.8em; font-weight: 900; color: var(--acc); font-style: italic; min-height: 1.2em; text-shadow: 0 0 20px rgba(255,61,139,0.6); }
 .hud .score .mult { color: var(--gold); font-weight: 900; }
+.hud .score .dist { color: #cfd8e3; font-size: 0.6em; font-weight: 700; margin-left: 6px; }
+.hud .score .wall { color: #ff7a45; font-size: 0.6em; font-weight: 900; margin-left: 6px; letter-spacing: 0.06em; }
+.hud .score .combo.atwall { text-shadow: 0 0 14px rgba(255, 90, 40, 0.75); }
 .hud .score .angle { color: var(--mute); font-weight: 700; }
 .hud .feed { position: absolute; top: 140px; left: 50%; transform: translateX(-50%); display: flex; flex-direction: column; align-items: center; gap: 4px; }
 .hud .feed div { font-weight: 900; font-style: italic; text-shadow: 0 2px 10px rgba(0,0,0,0.8); animation: pop 0.2s; }

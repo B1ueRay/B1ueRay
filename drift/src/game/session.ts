@@ -6,7 +6,7 @@ import type { Weather } from "../data/world";
 import type { OwnedCar } from "../core/game";
 import { deriveParams, performanceIndex, type VehicleParams } from "../core/tuning";
 import { applyImpact, createState, step, PHYS_DT, type CarState, type DriveInput } from "../core/physics";
-import { bank, clipBonus, createScore, updateScore, type ScoreState } from "../core/scoring";
+import { PROX_RANGE, bank, clipBonus, createScore, updateScore, type ScoreState } from "../core/scoring";
 import { applyHit, coolantStep, damagedParams, NO_DAMAGE, type Damage } from "../core/damage";
 import { Traffic, type DrivingCulture } from "../core/traffic";
 import type { GameEvent } from "../core/events";
@@ -37,6 +37,10 @@ export interface SessionResult {
   bestCombo: number;
   maxAngle: number;
   driftDistance: number;
+  /** самая длинная непрерывная связка, м */
+  longestChain: number;
+  /** секунд у стены в заносе за заезд */
+  wallTime: number;
   clips: number;
   crashes: number;
   duration: number;
@@ -67,6 +71,7 @@ export class Session {
   private lastSafe = { x: 0, z: 0, yaw: 0 };
   private safeTimer = 0;
   driftDistance = 0;
+  wallTime = 0;
   clips = 0;
   crashes = 0;
   finished = false;
@@ -208,9 +213,17 @@ export class Session {
     const lat = s.vx * Math.cos(s.yaw) - s.vz * Math.sin(s.yaw);
     const kmh = s.speed * 3.6;
     const before = this.score.events.length;
+    // задний бампер ↔ ближайшая стена (для бонуса «у стены»)
+    const bw = this.spec.body.width / 2;
+    const rear = this.spec.body.length / 2;
+    const hit = this.world.collide(s.x - fx * rear, s.z - fz * rear, bw + PROX_RANGE);
+    const proximity = hit ? Math.max(0, PROX_RANGE - hit.depth) : Infinity;
+    const multBefore = this.score.multStep;
     if (this.opts.event?.mode !== "timeAttack")
-      updateScore(this.score, { dt, angle: s.slipDeg, signedLat: lat, speedKmh: kmh, zoneMul: gym ? (zone.name ? zone.mul : 0) : zone.mul, weatherMul: this.opts.weather.scoreMul, impact: this.impactThisFrame });
+      updateScore(this.score, { dt, angle: s.slipDeg, signedLat: lat, speedKmh: kmh, zoneMul: gym ? (zone.name ? zone.mul : 0) : zone.mul, weatherMul: this.opts.weather.scoreMul, impact: this.impactThisFrame, proximity });
+    if (this.score.multStep > multBefore) this.audio.scoreChime(this.score.multStep);
     if (this.score.drifting) this.driftDistance += s.speed * dt;
+    if (this.score.proxHot) this.wallTime += dt;
     for (const [i, c] of this.world.map.clips.entries()) {
       // клиппинг: задняя ось близко к точке
       const rx = s.x - fx * this.params.b;
@@ -221,7 +234,10 @@ export class Session {
         if (this.score.events.length > n) this.clips++;
       }
     }
-    for (const e of this.score.events.slice(before)) this.msg(e.text, e.kind);
+    for (const e of this.score.events.slice(before)) {
+      this.msg(e.text, e.kind);
+      if (e.kind === "good") this.audio.bankChime(e.points);
+    }
     this.score.events.length = 0;
 
     // маршрут тайм-аттака
@@ -435,7 +451,7 @@ export class Session {
     this.finished = true;
     this.result = {
       score: this.score.total, time: Math.round(this.time * 100) / 100, bestCombo: this.score.bestCombo, maxAngle: Math.round(this.score.maxAngle),
-      driftDistance: Math.round(this.driftDistance), clips: this.clips, crashes: this.crashes, duration: this.time, finishedRoute,
+      driftDistance: Math.round(this.driftDistance), longestChain: Math.round(this.score.bestDist), wallTime: Math.round(this.wallTime * 10) / 10, clips: this.clips, crashes: this.crashes, duration: this.time, finishedRoute,
     };
     this.audio.silence();
   }

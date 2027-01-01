@@ -34,7 +34,8 @@ export class Hud {
     const sc = s.score;
     const isTA = s.opts.event?.mode === "timeAttack";
     this.total.textContent = isTA ? "" : num(sc.total);
-    this.combo.innerHTML = sc.combo > 0 ? `${num(sc.combo)} <span class="mult">×${sc.mult.toFixed(1)}</span>` : "";
+    this.combo.innerHTML = sc.combo > 0 ? `${num(sc.combo)} <span class="mult">×${sc.mult.toFixed(1)}</span> <span class="dist">${Math.round(sc.comboDist)} м</span>${sc.proxHot ? ' <span class="wall">У СТЕНЫ</span>' : ""}` : "";
+    this.combo.classList.toggle("atwall", sc.proxHot);
     this.angle.textContent = st.slipDeg > 5 && st.speed > 3 ? `${Math.round(st.slipDeg)}°` : "";
     const mph = this.settings().units === "mph";
     const v = st.speed * (mph ? 2.237 : 3.6);

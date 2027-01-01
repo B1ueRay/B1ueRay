@@ -381,3 +381,10 @@ button:active {
   padding: 12px;
   font-size: 16px;
 }
+
+/* очки: живая связка светится, у стены — оранжевым, с множителем растёт */
+#score { transition: color 0.15s, text-shadow 0.15s, transform 0.15s; transform-origin: left center; }
+#score.hot { color: #ffe27a; text-shadow: 0 0 8px rgba(255, 200, 60, 0.55), 0 2px 4px #000; }
+#score.hot[data-mult="4"], #score.hot[data-mult="5"], #score.hot[data-mult="6"] { transform: scale(1.06); }
+#score.hot[data-mult="7"], #score.hot[data-mult="8"] { transform: scale(1.12); color: #ff9d3c; }
+#score.wall { color: #ff7a45; text-shadow: 0 0 10px rgba(255, 90, 40, 0.8), 0 2px 4px #000; }
