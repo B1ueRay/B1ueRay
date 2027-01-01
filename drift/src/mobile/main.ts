@@ -43,7 +43,13 @@ const PRESETS: Preset[] = [
   { id: "jz", name: "Kurogane JZ про", car: "kurogane", build: { ...DRIFT, diff: "twoWay", angleKit: "pro", suspension: "pro", engine: 2, turbo: 1, intercooler: 1, ecu: 1, intake: 1, exhaust: "popcorn", widebody: 1, wing: "duck", wheels: "xwide", weight: 1 }, tune: DRIFT_TUNE, color: "#101010" },
   { id: "fd", name: "RX-Seven FD", car: "kanzenRX7", build: { ...DRIFT, engine: 1, turbo: 1, ecu: 1, exhaust: "popcorn" }, tune: DRIFT_TUNE },
   { id: "gt", name: "Falkon GT 5.0", car: "falkonGT", build: { ...DRIFT, diff: "oneHalf", exhaust: "straight", wheels: "wide" }, tune: DRIFT_TUNE },
+  // полный привод: тянет из заноса, контрруля меньше, газ нужен смелее
+  { id: "raijin", name: "Raijin TT-4", car: "raijin", build: { ...DRIFT, diff: "oneHalf", exhaust: "sport" }, tune: DRIFT_TUNE },
+  { id: "sora", name: "Sora R4", car: "soraR4", build: { ...DRIFT, diff: "oneHalf", exhaust: "straight" }, tune: DRIFT_TUNE },
 ];
+
+/** Подпись сетапа в списке и в заезде: имя + привод (RWD/AWD/FWD). */
+const presetLabel = (p: Preset) => `${p.name} · ${carById(p.car).drive}`;
 
 const MAPS = [
   { id: "port", name: "Портовый район" },
@@ -179,7 +185,7 @@ class TestDrive {
     if (p.kitR) build.bumperR = p.kitR;
     if (p.kitS) build.skirts = p.kitS;
     if (p.face >= 0) build.face = p.face as Build["face"];
-    return newOwnedCar(pr.car, { build, tune: { ...STOCK_TUNE, ...pr.tune }, color: pr.color ?? spec.color, label: pr.name });
+    return newOwnedCar(pr.car, { build, tune: { ...STOCK_TUNE, ...pr.tune }, color: pr.color ?? spec.color, label: presetLabel(pr) });
   }
 
   private mapFor(): MapData {
@@ -315,7 +321,7 @@ class TestDrive {
       this.applyPrefs();
       this.start();
     };
-    group("Машина", PRESETS.map((x) => ({ v: x.id, label: x.name })), pr.preset, (v) => { pr.preset = v; restart(); });
+    group("Машина", PRESETS.map((x) => ({ v: x.id, label: presetLabel(x) })), pr.preset, (v) => { pr.preset = v; restart(); });
     const kitItems = [{ v: "" as Atelier | "", label: "Как в сетапе" }, ...ATELIERS.map((a) => ({ v: a.id as Atelier | "", label: a.id === "stock" ? "Завод" : a.name }))];
     const same = pr.kitF === pr.kitR && pr.kitR === pr.kitS ? pr.kitF : ("mix" as const);
     group("Обвес (весь)", kitItems, same as Atelier | "", (v) => { pr.kitF = pr.kitR = pr.kitS = v; restart(); },

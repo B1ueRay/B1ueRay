@@ -230,7 +230,7 @@ export const CARS: CarSpec[] = [
     drive: "AWD", awd: { front: 0, coupling: 90, cap: 1400, dead: 0.03 }, aero: { cd: 0.34, area: 1.99, clF: 0.02, clR: -0.02 },
     body: { style: "coupe", length: 4.6, width: 1.785, height: 1.36 }, color: "#2b3f8c",
     price: 56000, availability: "shop", tier: 4,
-    lore: "«Годзилла» из соседнего бокса. Официально 280 сил, на стенде — за 330. Подключаемый перед: пока зад держит — это задний привод, сорвался — муфта тянет машину мордой из заноса. Чтобы ехать боком, газ надо держать смело.",
+    lore: "Подключаемый перед: сорвал зад — муфта тянет из заноса. Боком — только на смелом газу.",
   },
   {
     id: "soraR4", brand: "Ronin", model: "Sora R4 Turbo", origin: "JDM", year: 2006,
@@ -240,7 +240,7 @@ export const CARS: CarSpec[] = [
     drive: "AWD", awd: { front: 0.41, coupling: 70, cap: 1100 }, aero: { cd: 0.35, area: 1.95, clF: 0.12, clR: 0.02 },
     body: { style: "sedan", length: 4.465, width: 1.74, height: 1.425 }, color: "#1e4fa8",
     price: 34000, availability: "shop", tier: 3,
-    lore: "Раллийный седан с оппозитником и вечным «бу-бу-бу» на холостых. Межосевой 41:59 с блокировкой: зацеп бешеный, боком едет только на смелом газу и с ручником. Ручник размыкает межосевую муфту — как на раллийных машинах.",
+    lore: "Раллийный седан, 41:59. Боком — на смелом газу и с ручником: он размыкает муфту.",
   },
   // ===== DLC «Легенды гаража» (Car Pack #1, см. DLC_PACKS) =====
   // Сайдгрейды: мощность, масса и угол подобраны так, чтобы сток и потолок PI не превышали
@@ -350,6 +350,14 @@ export function packById(id: string): DlcPack | undefined {
 /** Формат цены как в Steam: $7.99 · €7,99 · £6.79. */
 export function formatPackPrice(p: Money3): string {
   return `$${p.USD.toFixed(2)} · €${p.EUR.toFixed(2).replace(".", ",")} · £${p.GBP.toFixed(2)}`;
+}
+
+/** Подпись привода для UI: «RWD задний» / «AWD 41:59» / «AWD подключаемый». */
+export function driveLabel(c: CarSpec): string {
+  if (c.drive === "RWD") return "RWD (задний)";
+  if (c.drive === "FWD") return "FWD (передний)";
+  const f = c.awd?.front ?? 0.4;
+  return f <= 0 ? "AWD (подключаемый)" : `AWD ${Math.round(f * 100)}:${Math.round((1 - f) * 100)}`;
 }
 
 /** Машина каталога или undefined — для проверки данных из сейва. */

@@ -176,13 +176,14 @@ interface WheelMount {
 
 function wheelMounts(c: BodyCtx, spec: CarSpec, build: Build, tune: Tune): WheelMount[] {
   const wide = build.widebody ? 0.16 : 0;
-  const wheelW = 0.21 + { stock: 0, wide: 0.03, xwide: 0.06 }[build.wheels];
   const trackHalf = (spec.track + wide + { stock: 0, wide: 0.06, xwide: 0.12 }[build.wheels]) / 2;
   const out: WheelMount[] = [];
   for (const [z, front] of [[c.axleF, true], [c.axleR, false]] as const) {
     for (const side of [1, -1]) {
       const camber = (front ? tune.camberF : tune.camberR) * (build.suspension === "pro" ? 1 : 0.3);
-      out.push({ x: side * (trackHalf - wheelW / 2 + 0.04), z, front, side, rotZ: -side * THREE.MathUtils.degToRad(camber) });
+      // колея — расстояние между серединами пятен: центр колеса ровно на половине колеи
+      // (раньше колесо сидело на 6.5 см внутри и «тонуло» в арке)
+      out.push({ x: side * trackHalf, z, front, side, rotZ: -side * THREE.MathUtils.degToRad(camber) });
     }
   }
   return out;

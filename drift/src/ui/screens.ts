@@ -1,4 +1,4 @@
-import { CARS, SIGNED_BUILDS, carById, formatPackPrice } from "../data/cars";
+import { CARS, SIGNED_BUILDS, carById, driveLabel, formatPackPrice } from "../data/cars";
 import { SLOTS, TUNE_SLIDERS, optionsFor, partKey, type BuildKey, type PartOption, type Tune } from "../data/parts";
 import { LOCATIONS, TECH_NOTES, WEATHERS, weatherById, type WeatherId } from "../data/world";
 import {
@@ -6,7 +6,7 @@ import {
   gameDay, importTune, isDrivable, isFullyRestored, masteryLevel, masteryThreshold, packsView, partCost, partLockReason, passTime, restoreCost,
   rewardRun, scout, selectedCar, setTune, signedBuildRecipe, startInstall, startRepair, startRestore, SHOP_REP, newSave, type OwnedCar, type SaveData, type Stage,
 } from "../core/game";
-import { deriveParams, performanceIndex } from "../core/tuning";
+import { RHO_AIR, deriveParams, performanceIndex } from "../core/tuning";
 import { EVENTS, CONTRACTS, bumpContracts, classAllowed, contractProgress, enterEvent, finishEvent, listings, buyListing, marketValue, partsValue, rivalResults, sellOnMarket, demand, placeFor } from "../core/events";
 import { NO_DAMAGE, repairJobs, damageTotal } from "../core/damage";
 import { CULTURES } from "../core/traffic";
@@ -350,11 +350,12 @@ export class Screens {
     const prev = masteryThreshold(lvl);
     return h("div", { class: "side right", style: "width:min(380px,32vw)" },
       h("h2", {}, c.label ?? `${spec.brand} ${spec.model}`),
-      h("div", { class: "muted" }, `${spec.year} · ${spec.engine} · ${spec.origin}`),
+      h("div", { class: "muted" }, `${spec.year} · ${spec.engine} · ${spec.origin} · ${driveLabel(spec)}`),
       h("p", {}, spec.lore),
       h("div", { class: "stat" }, h("span", {}, "Мощность"), h("div", { class: "bar" }, h("i", { style: `width:${Math.min(100, p.hp / 8)}%` })), h("b", {}, `${Math.round(p.hp)} л.с.`)),
       h("div", { class: "stat" }, h("span", {}, "Масса"), h("div", { class: "bar" }, h("i", { style: `width:${Math.min(100, p.mass / 20)}%` })), h("b", {}, `${Math.round(p.mass)} кг`)),
       h("div", { class: "stat" }, h("span", {}, "Угол выворота"), h("div", { class: "bar" }, h("i", { style: `width:${((p.maxLock * 180) / Math.PI / 70) * 100}%` })), h("b", {}, `${Math.round((p.maxLock * 180) / Math.PI)}°`)),
+      h("div", { class: "stat" }, h("span", {}, "Аэро"), h("div", { class: "bar" }, h("i", { style: `width:${Math.min(100, (spec.aero.cd / 0.5) * 100)}%` })), h("b", {}, `Cd ${spec.aero.cd.toFixed(2)} · ${spec.aero.area.toFixed(2)} м²`)),
       h("div", { class: "stat" }, h("span", {}, "Зацеп перед/зад"), h("div", { class: "bar" }, h("i", { style: `width:${(p.muF / 1.4) * 100}%` })), h("b", {}, `${p.muF.toFixed(2)} / ${p.muR.toFixed(2)}`)),
       h("h3", {}, `Мастерство ${lvl}/10`),
       h("div", { class: "prog" }, h("i", { style: `width:${lvl >= 10 ? 100 : ((c.xp - prev) / (next - prev)) * 100}%` })),
@@ -471,6 +472,7 @@ export class Screens {
       statRow("Зацеп перед", before.muF, after.muF, "", 1.5, 2),
       statRow("Зацеп зад", before.muR, after.muR, "", 1.5, 2),
       statRow("Выворот, °", deg(before.maxLock), deg(after.maxLock), "°", 70),
+      statRow("Сопротивление Cd·A, м²", (2 * before.drag) / RHO_AIR, (2 * after.drag) / RHO_AIR, "", 1.2, 2),
       statRow("Блок. дифа", before.diffLock, after.diffLock, "", 1, 2),
       statRow("Сцепление, Н·м", before.clutchCap, after.clutchCap, "", 2500),
       statRow("Лаг турбины, с", before.turboLag, after.turboLag, "", 1, 2),
@@ -691,7 +693,7 @@ export class Screens {
       const dlc = c.availability === "premium";
       left.append(h("button", { class: "item", disabled: s.rep < need, onclick: () => { const r = buyCar(s, c.id); toast(r.ok ? r.msg ?? "" : r.msg, r.ok ? "good" : "bad"); this.app.refreshGarageCar(); this.show("shop"); } },
         h("div", { class: "grow" }, h("div", { class: "t" }, `${c.brand} ${c.model}`, dlc ? h("span", { class: "tag acc", style: "margin-left:8px" }, "DLC") : null),
-          h("div", { class: "s" }, `${c.year} · ${c.engine} · ${c.powerHp} л.с. · ${c.massKg} кг${dlc && c.peer ? ` · аналог: ${carById(c.peer).model}` : ""}`)),
+          h("div", { class: "s" }, `${c.year} · ${c.engine} · ${c.powerHp} л.с. · ${c.massKg} кг · ${c.drive} · Cd ${c.aero.cd.toFixed(2)}${dlc && c.peer ? ` · аналог: ${carById(c.peer).model}` : ""}`)),
         h("span", { class: s.rep < need ? "tag bad" : "tag good" }, s.rep < need ? `🔒 ${need} REP` : money(c.price))));
     }
 

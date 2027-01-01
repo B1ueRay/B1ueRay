@@ -40,9 +40,10 @@ export function makeBodyCtx(spec: CarSpec, build: Build, style: StyleDef): BodyC
   const wide = !!build.widebody;
   const W = spec.body.width + (wide ? 0.16 : 0) * 0.6;
   const zf = L / 2;
-  const axleShift = -0.04;
-  const axleF = spec.wheelbase / 2 + axleShift;
-  const axleR = -spec.wheelbase / 2 + axleShift;
+  // свесы: у переднемоторных машин передний короче заднего (≈43:57 у седанов), у задне-/среднемоторных — наоборот
+  const frontOH = Math.max(0.3, (L - spec.wheelbase) * style.frontOH);
+  const axleF = zf - frontOH;
+  const axleR = axleF - spec.wheelbase;
   const archR = WHEEL_R + 0.048;
   const flare = wide ? 0.085 : style.flare;
   const stations: [number, number][] = [[0, zf], [1, axleF], [2, axleR], [3, -zf]];
@@ -193,7 +194,7 @@ function cr(p0: number[], p1: number[], p2: number[], p3: number[], t: number): 
 /** Segment index (0..9) of each control point pair for the right half. */
 const SEG = { bottom: 0, sill: 1, lower: 2, door: 3, upper: 4, shoulder: 5, dlo: 6, rail: 7, roofOut: 8, roofIn: 9 } as const;
 
-type Cat = "paint" | "glass" | "black" | "hole" | "liner";
+type Cat = "paint" | "glass" | "black" | "hole" | "liner" | "plastic";
 
 export interface Shell {
   paint: GeoBuilder;
@@ -371,7 +372,9 @@ export function buildShell(c: BodyCtx, lod: "high" | "low", withProbe: boolean):
       const half = seg < 10 ? seg : 19 - seg;
       let cat: Cat = "paint";
       const inArch = Math.abs(zc - c.axleF) < c.archR * 1.02 || Math.abs(zc - c.axleR) < c.archR * 1.02;
+      const bumperZone = zc > c.axleF + c.archR * 1.05 || zc < c.axleR - c.archR * 1.05;
       if (!capQuad && inArch && half === SEG.bottom) cat = "liner";
+      else if (st.lower && !capQuad && !inArch && (half === SEG.sill || (half === SEG.lower && bumperZone)) && (bumperZone || st.lower === "full")) cat = "plastic";
       else if (!capQuad) {
         if (st.open) {
           if (half >= SEG.rail && s > st.ws0 + 0.12 && s < st.rr0) cat = "hole";
@@ -391,7 +394,7 @@ export function buildShell(c: BodyCtx, lod: "high" | "low", withProbe: boolean):
   const paint = new GeoBuilder();
   const glass = new GeoBuilder();
   const trim = new GeoBuilder();
-  const maps = { paint: new Map<number, number>(), glass: new Map<number, number>(), black: new Map<number, number>(), liner: new Map<number, number>() };
+  const maps = { paint: new Map<number, number>(), glass: new Map<number, number>(), black: new Map<number, number>(), liner: new Map<number, number>(), plastic: new Map<number, number>() };
   const INSET = 0.007;
   const emitV = (gb: GeoBuilder, m: Map<number, number>, v: number, inset: number, uvFix?: readonly [number, number]) => {
     let id = m.get(v);
@@ -414,10 +417,12 @@ export function buildShell(c: BodyCtx, lod: "high" | "low", withProbe: boolean):
       const [a, b, d, e] = quadV(i, j);
       if (flipAll) probeTris.push(a, d, b, a, e, d);
       else probeTris.push(a, b, d, a, d, e);
-      const gb = cat === "glass" ? glass : cat === "black" || cat === "liner" ? trim : paint;
-      const m = cat === "glass" ? maps.glass : cat === "black" ? maps.black : cat === "liner" ? maps.liner : maps.paint;
+      const gb = cat === "glass" ? glass : cat === "black" || cat === "liner" || cat === "plastic" ? trim : paint;
+      const m = cat === "glass" ? maps.glass : cat === "black" ? maps.black : cat === "liner" ? maps.liner : cat === "plastic" ? maps.plastic : maps.paint;
       const ins = cat === "glass" ? INSET : cat === "black" ? INSET * 0.5 : 0;
-      const fix = cat === "black" ? TRIM.gloss : cat === "liner" ? TRIM.matte : undefined;
+      // торцевые «крышки» носа/хвоста: нейтральная точка карты швов/AO (иначе тёмный клин от AO днища)
+      const capUv: readonly [number, number] | undefined = rows[i].cap || rows[i + 1].cap ? [rows[i].cap ? rows[i].u : rows[i + 1].u, 0.2] : undefined;
+      const fix = cat === "black" ? TRIM.gloss : cat === "liner" ? TRIM.matte : cat === "plastic" ? TRIM.black : capUv;
       const ia = emitV(gb, m, a, ins, fix), ib = emitV(gb, m, b, ins, fix), id = emitV(gb, m, d, ins, fix), ie = emitV(gb, m, e, ins, fix);
       if (flipAll) gb.quad(ia, ie, id, ib);
       else gb.quad(ia, ib, id, ie);
