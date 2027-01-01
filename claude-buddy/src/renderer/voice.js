@@ -65,7 +65,7 @@ const SAY_AS = [
   ['Wi-Fi', 'вай-фай'], ['WiFi', 'вай-фай'], ['Bluetooth', 'блютус'], ['GitHub', 'Гитхаб'], ['Python', 'Пайтон'], ['JavaScript', 'Джаваскрипт'], ['TypeScript', 'Тайпскрипт'], ['Excel', 'Эксель'],
   ['email', 'имейл'], ['e-mail', 'имейл'], ['OK', 'окей'], ['Ok', 'окей'], ['ok', 'окей'], ['API', 'эй-пи-ай'], ['JSON', 'джейсон'], ['PDF', 'пэ-дэ-эф'], ['USB', 'ю-эс-би'], ['AI', 'эй-ай'],
 ];
-const SAY_RE = new RegExp(`(?<![\\w-])(?:${SAY_AS.map(([w]) => w).join('|')})(?![\\w-])`, 'gu'); // спецсимволов в словах нет; длинное раньше короткого
+const SAY_RE = new RegExp(`(?<![\\w/\\\\@-])(?:${SAY_AS.map(([w]) => w).join('|')})(?![\\w/\\\\@]|-[A-Za-z\\d])`, 'gu'); // [фикс QA58] «AI-модель», «Python-скрипт» — тоже; «Windows-10», «Wi-Fi» — как были; пути («src/OK/», «C:\\Windows\\») не трогаем // спецсимволов в словах нет; длинное раньше короткого
 const SAY_MAP = new Map(SAY_AS);
 // «1 градус», «3 градуса», «25 градусов»
 const plural = (n, one, few, many) => {
@@ -75,11 +75,12 @@ const plural = (n, one, few, many) => {
 };
 const NB = '(?<![\\p{L}\\p{N}])'; // граница слова для кириллицы (\b её не видит)
 const ABBR = [
-  [new RegExp(`${NB}т\\.\\s?е\\.`, 'giu'), 'то есть'],
-  [new RegExp(`${NB}т\\.\\s?к\\.`, 'giu'), 'так как'],
-  [new RegExp(`${NB}и\\s+т\\.\\s?д\\.`, 'gu'), 'и так далее'],
-  [new RegExp(`${NB}и\\s+т\\.\\s?п\\.`, 'gu'), 'и тому подобное'],
-  [new RegExp(`${NB}и\\s+др\\.`, 'gu'), 'и другие'],
+  [new RegExp(`${NB}т\\.\\s?е\\.(?![\\p{L}]\\.)`, 'giu'), 'то есть'], // [фикс QA58] не внутри «т.к.р.»
+  [new RegExp(`${NB}т\\.\\s?к\\.(?![\\p{L}]\\.)`, 'giu'), 'так как'],
+  // [фикс QA58] «…и т.д. Потом …» — точка сокращения была и концом предложения: без неё голос не делал паузу
+  [new RegExp(`${NB}и\\s+т\\.\\s?д\\.(?=(\\s+\\p{Lu}|\\s*$)|)`, 'gu'), 'и так далее'],
+  [new RegExp(`${NB}и\\s+т\\.\\s?п\\.(?=(\\s+\\p{Lu}|\\s*$)|)`, 'gu'), 'и тому подобное'],
+  [new RegExp(`${NB}и\\s+др\\.(?=(\\s+\\p{Lu}|\\s*$)|)`, 'gu'), 'и другие'],
   [new RegExp(`${NB}напр\\.`, 'gu'), 'например'],
   [new RegExp(`${NB}([Кк])хм(?![\\p{L}])`, 'gu'), '$1хэм'], // «Кхм-кхм…»: слово без гласной синтезатор может прочитать по буквам
 ];
@@ -100,7 +101,13 @@ export function speakable(text, ru = true) {
       .replace(/≈\s*/g, 'примерно ')
       .replace(/±\s*/g, 'плюс-минус ')
       .replace(SAY_RE, (w) => SAY_MAP.get(w) ?? w);
-    for (const [re, to] of ABBR) s = s.replace(re, (m, ...g) => (to.includes('$1') ? to.replace('$1', g[0]) : /^[А-ЯЁ]/u.test(m) ? to[0].toUpperCase() + to.slice(1) : to)); // «Т. е.» — «То есть»
+    for (const [re, to] of ABBR) {
+      s = s.replace(re, (m, ...g) => {
+        if (to.includes('$1')) return to.replace('$1', g[0]);
+        const w = /^[А-ЯЁ]/u.test(m) ? to[0].toUpperCase() + to.slice(1) : to; // «Т. е.» — «То есть»
+        return typeof g[0] === 'string' ? `${w}.` : w; // конец предложения — точку оставляем
+      });
+    }
   }
   return s
     .replace(/\s+[—–]\s+/g, ', ') // тире посреди фразы — пауза: запятую держат паузой все синтезаторы, тире — не все

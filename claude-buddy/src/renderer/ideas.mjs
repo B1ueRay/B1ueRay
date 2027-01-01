@@ -506,6 +506,45 @@ export const NY_MIDNIGHT = {
     ['С Новым годом! Я загадал, чтобы у тебя всё получилось. Ну и мандаринов побольше.', 'love'],
   ],
 };
+// [НГ] «мы вместе встретили Новый год»: в полночь (nyTick) он сказал строку NY_MIDNIGHT — журнал «что звучало» (buddy.said,
+// 14 дней) это помнит, в том числе и у тех, кто встретил его до этого патча. saidAt(key) → время или undefined.
+// 1–3 января, один раз (вызывающий помечает строку NY_TOGETHER сказанной) → год, который встретили вместе, или 0
+export function nyTogether(saidAt, d = new Date()) {
+  if (d.getMonth() !== 0 || d.getDate() > 3) return 0;
+  const from = new Date(d.getFullYear(), 0, 1).getTime();
+  const met = [...NY_MIDNIGHT.kids, ...NY_MIDNIGHT.grown].some(([t]) => {
+    const at = saidAt(t);
+    return at >= from && at < from + 11 * 60000; // nyClock: поздравление — 0:00–0:10
+  });
+  return met && ![...NY_TOGETHER.kids, ...NY_TOGETHER.grown].some(([t]) => saidAt(t) >= from) ? d.getFullYear() : 0;
+}
+export const NY_TOGETHER = {
+  kids: [
+    ['С Новым годом ещё раз! А помнишь, как мы вместе считали до полуночи? Десять, девять… бабах! Это был мой первый салют с тобой.', 'love'],
+    ['С Новым годом! А мы ведь с тобой вместе его встретили — я до сих пор под впечатлением. Гриб тоже!', 'happy'],
+  ],
+  grown: [
+    ['О, привет! А мы ведь с тобой вместе Новый год встретили. Отсчёт, салют — я считаю, получилось душевно.', 'love'],
+    ['Привет! Напоминаю: Новый год мы встретили вместе. Так что этот год у нас официально общий.', 'wink'],
+  ],
+};
+export const NY_TOGETHER_NOTE = 'в новогоднюю полночь вы были вместе: ты сам отсчитал 10…1, поздравил и запустил салют над островом — можно тепло вспомнить, если к месту, но не в каждом ответе';
+// [цена] журнал между репликами: «ты сам сказал: …» от тычков и скуки копится до 8–10 строк (≈ 400 токенов), и всё это
+// пишется в кэш и едет в истории. Модели нужны последние пара фраз (на них и отвечают) — раньше хватит числа
+const OWN = 'ты сам сказал: ';
+export function squeezeSaid(events, keep = 3) {
+  const own = events.filter((e) => e.startsWith(OWN)).length;
+  if (own <= keep) return events;
+  let skip = own - keep;
+  const n = skip;
+  const word = n % 10 === 1 && n % 100 !== 11 ? 'фразу' : n % 10 >= 2 && n % 10 <= 4 && (n % 100 < 10 || n % 100 >= 20) ? 'фразы' : 'фраз';
+  const out = [`до этого ты сам сказал ещё ${n} ${word}`];
+  for (const e of events) {
+    if (skip > 0 && e.startsWith(OWN)) skip -= 1;
+    else out.push(e);
+  }
+  return out;
+}
 // [НГ] салют на «С Новым годом!» / «С наступающим!» — от модели или заготовки; только 31.12 – 2.01 (в июле это цитата, а не праздник)
 export const NY_CHEER = /с\s+(?:наступающим|новым\s+годом)|happy\s+new\s+year/iu;
 export const nyFest = (d = new Date()) => (d.getMonth() === 11 && d.getDate() === 31) || (d.getMonth() === 0 && d.getDate() <= 2);

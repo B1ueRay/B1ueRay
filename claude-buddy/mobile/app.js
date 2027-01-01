@@ -3,7 +3,7 @@
 // аккаунта пользователя (capability `sample`), фото с камеры и память в `db`.
 // Собирается в один HTML скриптом scripts/build-mobile.js.
 
-/* global BuddyScene, Voice, Sfx, IDEA, IDEA_SHRUG, IDEA_TASK, IDEA_NUDGE, KID_IDLE, KID_OPEN, KID_BACK, kidNight, kidNightPool, nextBreak, breakShown, ideaPool, starGate, starNote, starRefund, KID_POKES, KID_POKE3, RIDDLES, RIDDLE, RIDDLE_LEAD, RIDDLE_WAIT, RIDDLE_OFFER, FACT_OFFER, factWant, kidFacts, riddleWant, riddleNote, bankNote, kidIdle, nightKind, RIDDLE_AGAIN, riddleAgain, riddleHint, STARS_ASK, starsLine, holidayLines, afterLines, newYearLines, NEW_YEAR, nyClock, NY_MINUTE, NY_MIDNIGHT, NY_CHEER, nyFest, KIDS_PROMPT, KIDS_NOTICE, kidsPrompt, kidsInput, kidsMask, kidsShown, kidsSoften, kidsWhole, kidsPrivate, Explainer, EXPLAINER_NAME, EXPLAINER_DESC, EXPLAINER_SCHEMA, EXPLAINER_PROMPT, explainerSpec, cartoonResult, REMIND, Reminders, remindParse, confirmLine, errLine, dupLine, listLine, cancelLine, onceHits, fireLine, remindNote, setNote, focusOn, quickAsk */
+/* global BuddyScene, Voice, Sfx, IDEA, IDEA_SHRUG, IDEA_TASK, IDEA_NUDGE, KID_IDLE, KID_OPEN, KID_BACK, kidNight, kidNightPool, nextBreak, breakShown, ideaPool, starGate, starNote, starRefund, KID_POKES, KID_POKE3, RIDDLES, RIDDLE, RIDDLE_LEAD, RIDDLE_WAIT, RIDDLE_OFFER, FACT_OFFER, factWant, kidFacts, riddleWant, riddleNote, bankNote, kidIdle, nightKind, RIDDLE_AGAIN, riddleAgain, riddleHint, STARS_ASK, starsLine, holidayLines, afterLines, newYearLines, NEW_YEAR, nyClock, NY_MINUTE, NY_MIDNIGHT, NY_CHEER, nyFest, nyTogether, NY_TOGETHER, NY_TOGETHER_NOTE, squeezeSaid, KIDS_PROMPT, KIDS_NOTICE, kidsPrompt, kidsInput, kidsMask, kidsShown, kidsSoften, kidsWhole, kidsPrivate, Explainer, EXPLAINER_NAME, EXPLAINER_DESC, EXPLAINER_SCHEMA, EXPLAINER_PROMPT, explainerSpec, cartoonResult, REMIND, Reminders, remindParse, confirmLine, errLine, dupLine, listLine, cancelLine, onceHits, fireLine, remindNote, setNote, focusOn, quickAsk */
 const $ = (id) => document.getElementById(id);
 const els = {
   canvas: $('scene'), bubble: $('bubble'), bubbleText: $('bubbleText'), status: $('status'),
@@ -464,7 +464,6 @@ let ownSaidAt = 0; // когда он сам сказал что-то не по 
 function say(text, emotion = 'happy', opts = {}) {
   if (!opts.noNote) ownSaidAt = Date.now();
   nyBang(text);
-  if (/с\s+новым\s+годом|happy\s+new\s+year/iu.test(text) && new Date().getMonth() === 0 && new Date().getDate() <= 2) nyCheerAt = performance.now();
   // raw — текст не из заготовок (вопрос из памяти, ошибка): целиком не подменяем, только «блин» и маска
   const w = settings.kids && !opts.raw && kidsWhole(text);
   if (w) [text, emotion] = [w[0], emotion && w[1]];
@@ -975,6 +974,13 @@ function welcomeLine(min, cold = false) {
   // [16] не виделись несколько дней — сперва об этом, а не «доброе утро»
   const days = min !== null && min >= 36 * 60 ? daysApart(Date.now() - min * 60000) : 0;
   // [праздник] 1–2 января — «С Новым годом!» один раз, в первой встрече этих дней (не на «вернулся через минуту»); детям ночью — «пора спать»
+  // [НГ] 1–3 января: встретили Новый год вместе (в полночь он поздравлял — помнит buddy.said) — один раз вспоминает
+  if ((min === null || cold || min >= 3) && !(settings.kids && kidNight()) && performance.now() - nyCheerAt > 30 * 60000 && nyTogether((k) => saidAt.get(k))) {
+    NEW_YEAR[settings.kids ? 'kids' : 'grown'].forEach(([t]) => markSaid(t)); // это и есть праздничная встреча
+    note(NY_TOGETHER_NOTE);
+    setTimeout(() => scene.waveHello(2.5), 2200);
+    return pick(NY_TOGETHER[settings.kids ? 'kids' : 'grown']);
+  }
   const ny = (min === null || cold || min >= 3) && !(settings.kids && kidNight()) && newYearLines(settings.kids);
   const nyl = ny && performance.now() - nyCheerAt > 30 * 60000 && fresh(ny[0][0], 5 * 24 * 3600000) && pick(ny); // [фикс] один раз за 1–2 января и не сразу после полуночного
   if (nyl) ny.forEach(([t]) => markSaid(t));
@@ -1362,7 +1368,7 @@ function contextNotes() {
   // [напоминания] что стоит — ставит приложение, но модель должна знать: не путаться и не обещать своё «напомню»
   const rn = remindNote(reminders.list());
   if (rn) parts.push(rn);
-  parts.push(...state.events);
+  parts.push(...squeezeSaid(state.events)); // [цена] свои фразы — последние три, раньше — числом
   state.events = [];
   state.pokes = 0;
   lastMsgAt = Date.now();
@@ -1452,7 +1458,8 @@ function feedText(r, full) {
 }
 // [голос] конец предложения — но не точка сокращения: «т. е.», «т.к.», «и др.», «5 тыс.» резали фразу посреди
 // («…, т.» — пауза — «е. мороз»): голос спотыкался, а нейроголос платил за лишний кусок
-const SENT_END = /^([\s\S]*?(?<!(?<![\p{L}])(?:т|т\.\s?[екдпн]|др|напр|см|тыс|млн|млрд|руб|коп|гг))[.!?…]+["»)]?)(\s+)([\s\S]*)$/iu;
+// [фикс QA58] сокращение — только перед точкой: «5 см! Ура», «Сколько тыс? Много» — это концы фраз
+const SENT_END = /^([\s\S]*?(?:[!?…]|(?<!(?<![\p{L}])(?:т|т\.\s?[екдпн]|др|напр|см|тыс|млн|млрд|руб|коп|гг))\.)[.!?…]*["»)]?)(\s+)([\s\S]*)$/iu;
 function pushText(r, t) {
   if (!t) return;
   r.shown += t;
@@ -3332,7 +3339,7 @@ function remindLocal(text) {
 }
 // [быстро] часы, календарь, монетка, кубик (remind.mjs → quickAsk): 0 токенов и 0 мс, работает и без доступа к Claude
 function quickLocal(text) {
-  const q = quickAsk(text, { kids: settings.kids, night: settings.kids && kidNight(), fest: nyFest() });
+  const q = quickAsk(text, { kids: settings.kids, night: settings.kids && kidNight(), fest: nyFest(), phone: true });
   if (!q) return false;
   endWait();
   touch();
@@ -3348,6 +3355,8 @@ function quickLocal(text) {
 // [НГ] салют и полночь — как на компе (src/renderer/app.js, nyBang/nyTick); «ты тут» — касание за 10 минут и вкладка на виду
 scene.onBurst = () => sfx.bang();
 function nyBang(text, volleys = 0) {
+  // [фикс QA58] поздравил сам — заготовкой (say) или ответом модели (enqueue): полуночное и приветствие второй раз не нужны
+  if (/с\s+новым\s+годом|happy\s+new\s+year/iu.test(text) && new Date().getMonth() === 0 && new Date().getDate() <= 2) nyCheerAt = performance.now();
   if (!volleys && !(NY_CHEER.test(text) && nyFest() && performance.now() - nyBangAt > 180000)) return;
   if (scene.salute(volleys || 3)) nyBangAt = performance.now();
 }

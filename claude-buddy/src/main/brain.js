@@ -162,6 +162,23 @@ function afterFallback(content) {
 
 // картинка в сообщении — в том числе внутри tool_result (снимок экрана, сделанный самим бадди)
 const hasImage = (c) => Array.isArray(c) && c.some((b) => b?.type === 'image' || (b?.type === 'tool_result' && hasImage(b.content)));
+// [цена] после обрезки история пишется в кэш заново (по 2×) и потом читается каждым ходом. Старые заметки «[контекст…]»
+// (время, тычки, «ты сам сказал») и старые снимки экрана (≈1,8 тыс. токенов каждый) там уже не нужны: заметка свежая
+// придёт со следующей репликой, а экран можно глянуть заново. Трогаем только при обрезке — иначе сломали бы префикс кэша
+const CTX_HEAD = '[контекст, не зачитывай:';
+const OLD_SHOT = '[тут был снимок экрана — в разговоре его уже нет; если нужен — посмотри заново]';
+const hadShot = (c) => Array.isArray(c) && c.some((b) => (b?.type === 'text' && b.text === OLD_SHOT) || (b?.type === 'tool_result' && hadShot(b.content)));
+function shed(messages, keepLast) {
+  const upto = messages.length - keepLast;
+  const noImg = (blocks) => blocks.map((b) => (b?.type === 'image' ? { type: 'text', text: OLD_SHOT } : b));
+  return messages.map((m, i) => {
+    if (i >= upto || m.role !== 'user' || !Array.isArray(m.content) || !m.content.some((b) => b?.type === 'image' || b?.type === 'tool_result' || (b?.type === 'text' && b.text.startsWith(CTX_HEAD)))) return m;
+    const content = noImg(m.content.filter((b) => !(b?.type === 'text' && b.text.startsWith(CTX_HEAD)))).map((b) =>
+      b?.type === 'tool_result' && Array.isArray(b.content) && hasImage(b.content) ? { ...b, content: noImg(b.content) } : b,
+    );
+    return content.length ? { ...m, content } : m;
+  });
+}
 
 class Brain {
   constructor(getConfig) {
@@ -309,7 +326,7 @@ class Brain {
     let cut = this.messages.length - COLD_KEEP;
     while (cut > 0 && !plainUser(this.messages[cut])) cut -= 1;
     if (cut <= 0) return;
-    this.messages = this.messages.slice(cut);
+    this.messages = shed(this.messages.slice(cut), 0); // [цена] час спустя старые заметки и снимки экрана уже не нужны
     this.memoryText = null; // префикс всё равно пишется заново — заодно свежие уроки и давность записей
     this.stripThinking(); // как в trimHistory: оставшиеся thinking-блоки родились при другом префиксе
   }
@@ -327,7 +344,7 @@ class Brain {
       cut += 1;
     }
     if (cut < this.messages.length) {
-      this.messages = this.messages.slice(cut);
+      this.messages = shed(this.messages.slice(cut), 4); // [цена] заметки и снимки — кроме двух последних обменов
       // кэш всё равно сбросился — заодно подхватываем уроки, выученные в этой сессии
       this.memoryText = null;
       // оставшиеся thinking-блоки родились при другом префиксе: без drop_block (minimal) это 400
@@ -364,7 +381,7 @@ class Brain {
     this.trimHistory();
     // скриншот остаётся в истории и на следующих ходах — «видел экран» считаем, пока картинка в контексте
     // (уже после обрезки: срезанный снимок урокам не мешает). Свой снимок через look_at_screen лежит внутри tool_result
-    if (this.messages.some((m) => hasImage(m.content))) run.sawScreen = true;
+    if (this.messages.some((m) => hasImage(m.content) || hadShot(m.content))) run.sawScreen = true; // и снимок, убранный при обрезке (shed)
     run.tailTtl = this.tailTtl(Boolean(screenshot)); // свой снимок посреди хода переключит на час (см. look_at_screen)
     const content = [];
     if (screenshot) {
