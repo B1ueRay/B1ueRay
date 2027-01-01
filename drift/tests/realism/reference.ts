@@ -57,6 +57,10 @@ export const SOURCES = {
   cd93: "https://autos.yahoo.com/1993-toyota-supra-turbo-takes-154600457.html",
   jzx100: "https://www.toyota-global.com/company/history_of_toyota/75years/vehicle_lineage/car/id60011062/index.html",
   jzx100Ad: "https://www.auto-data.net/en/toyota-chaser-zx-100-2.5i-24v-twin-turbo-280hp-3241",
+  r34: "https://en.wikipedia.org/wiki/Nissan_Skyline_GT-R#R34",
+  r34Ad: "https://www.auto-data.net/en/nissan-skyline-gt-r-r34-2.6-i-24v-280hp-4x4-13015",
+  gdSti: "https://en.wikipedia.org/wiki/Subaru_Impreza_WRX_STI",
+  gdStiZp: "https://www.ultimatespecs.com/car-specs/Subaru/3386/Subaru-Impreza-WRX-STi-25.html",
   e39: "https://www.bmwgroup-classic.com/en/models/bmw-classics/product-description-page.ad-650-1.bmw-540i-touring-e39.html",
   e39Ad: "https://www.auto-data.net/en/bmw-5-series-touring-e39-540i-v8-286hp-9655",
   gr86: "https://autos.yahoo.com/2022-subaru-brz-toyota-gr86-203300559.html",
@@ -136,6 +140,17 @@ export const CAR_REFS: CarRef[] = [
     carId: "corvoC", archetype: "Chevrolet Corvette C7 Stingray Z51", t100: r(3.9, 4.3), topKmh: r(285, 295), brake100: r(30, 35), skidG: r(1.03, 1.11),
     cdA: r(0.55, 0.61), massKg: r(1490, 1540), weightFront: r(0.49, 0.51), peakTorqueNm: r(600, 660), stockDiff: "lsd", drift: "yes", abs: true,
     sources: ["c7", "c7Mt"],
+  },
+  // ---- полный привод (рейндж Cd·A: A ≈ 0.82·ширина·высота) ----
+  {
+    carId: "raijin", archetype: "Nissan Skyline GT-R R34 (ATTESA E-TS)", t100: r(4.8, 5.6), topKmh: r(280, 300), brake100: r(35, 39), skidG: r(0.9, 0.97),
+    cdA: r(0.63, 0.71), massKg: r(1540, 1600), weightFront: r(0.55, 0.58), peakTorqueNm: r(392, 440), stockDiff: "lsd", drift: "marginal", abs: true,
+    sources: ["r34", "r34Ad"],
+  },
+  {
+    carId: "soraR4", archetype: "Subaru Impreza WRX STI GD 2.5 (DCCD 41:59)", t100: r(4.9, 5.6), topKmh: r(250, 260), brake100: r(35, 39), skidG: r(0.9, 0.95),
+    cdA: r(0.63, 0.7), massKg: r(1400, 1470), weightFront: r(0.57, 0.6), peakTorqueNm: r(392, 407), stockDiff: "lsd", drift: "marginal", abs: true,
+    sources: ["gdSti", "gdStiZp"],
   },
   // ---- вымышленные: диапазоны от ближайшего аналога по удельной мощности/компоновке ----
   {
