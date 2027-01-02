@@ -269,6 +269,7 @@ button:active {
   opacity: 0.7;
   font-weight: 600;
 }
+.panel .pvhint { margin: 0 0 4px; }
 .panel h3:first-child {
   margin-top: 0;
 }
@@ -388,3 +389,6 @@ button:active {
 #score.hot[data-mult="4"], #score.hot[data-mult="5"], #score.hot[data-mult="6"] { transform: scale(1.06); }
 #score.hot[data-mult="7"], #score.hot[data-mult="8"] { transform: scale(1.12); color: #ff9d3c; }
 #score.wall { color: #ff7a45; text-shadow: 0 0 10px rgba(255, 90, 40, 0.8), 0 2px 4px #000; }
+
+/* витрина: пока меню открыто, педали/руль/подсказки не мешают смотреть на машину */
+body.menu #gas, body.menu #brake, body.menu #hand, body.menu #hint, body.menu #steerBase, body.menu #wheel, body.menu #tele { opacity: 0; pointer-events: none; }

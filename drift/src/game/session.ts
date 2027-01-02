@@ -415,7 +415,38 @@ export class Session {
     else if (Math.max(s.smokeL, s.smokeR) > 0.5) this.input.rumble(0.05, 0.18, 50);
   }
 
+  /** Витрина (меню тюнинга открыто): камера облетает машину. angle — от носа машины, рад (0 — спереди,
+   *  π/2 — сбоку, π — сзади); shift — доля ширины экрана, на которую сдвинуть машину влево (под панель справа). */
+  preview: { angle: number; shift: number } | null = null;
+
+  /** Кадр витрины — вызывается и при «замороженной» симуляции, со своим dt. */
+  updatePreview(dt: number): void {
+    const pv = this.preview;
+    if (!pv) return;
+    const s = this.state;
+    const len = this.spec.body.length;
+    const a = s.yaw + pv.angle;
+    const r = (len * 1.2 + 2.4) * (1 + 0.22 * Math.abs(Math.sin(pv.angle)));
+    const car = new THREE.Vector3(s.x, 0, s.z);
+    const want = car.clone().add(new THREE.Vector3(Math.sin(a) * r, 0, Math.cos(a) * r)).setY(1.25);
+    const k = 1 - Math.exp(-dt * 5);
+    this.camPos.lerp(want, k);
+    // держим дистанцию по дуге, а не по хорде (иначе при развороте камера «ныряет» в машину)
+    const off = this.camPos.clone().sub(car).setY(0);
+    if (off.lengthSq() > 1e-6) this.camPos.copy(car.clone().add(off.setLength(r)).setY(this.camPos.y));
+    this.camLook.lerp(car.clone().setY(0.62), k);
+    this.cam.position.copy(this.camPos);
+    this.cam.fov = 38;
+    const w = 1000;
+    const h = w / this.cam.aspect;
+    this.cam.setViewOffset(w, h, pv.shift * w, 0, w, h);
+    this.cam.updateProjectionMatrix();
+    this.cam.lookAt(this.camLook);
+  }
+
   private updateCamera(dt: number): void {
+    if (this.preview) return;
+    if (this.cam.view?.enabled) this.cam.clearViewOffset();
     const s = this.state;
     const fwd = new THREE.Vector3(Math.sin(s.yaw), 0, Math.cos(s.yaw));
     const velDir = s.speed > 3 ? new THREE.Vector3(s.vx, 0, s.vz).normalize() : fwd.clone();

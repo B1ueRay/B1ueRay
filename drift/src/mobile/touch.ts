@@ -123,7 +123,11 @@ export class TouchInput extends Input {
     return { x: r.left + r.width / 2, y: r.top + r.height / 2 };
   }
 
+  /** Меню открыто: касания экрана крутят камеру витрины, а не рулят. */
+  suspended = false;
+
   private down(e: PointerEvent): void {
+    if (this.suspended) return;
     if ((e.target as HTMLElement).closest("button, .panel")) return;
     e.preventDefault();
     this.touchUsed = true;

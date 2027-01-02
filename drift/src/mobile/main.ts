@@ -124,6 +124,25 @@ class TestDrive {
     this.settings = this.makeSettings();
     this.renderer = new Renderer($("game"), () => this.settings);
     this.input = new TouchInput(() => this.settings, document.body);
+    // витрина: палец по свободной части экрана крутит машину, пока открыто меню
+    {
+      let drag: { id: number; x: number } | null = null;
+      const layer = $("touch");
+      layer.addEventListener("pointerdown", (e) => {
+        if ($("panel").classList.contains("hidden")) return;
+        drag = { id: e.pointerId, x: e.clientX };
+      });
+      window.addEventListener("pointermove", (e) => {
+        if (!drag || e.pointerId !== drag.id) return;
+        const d = ((e.clientX - drag.x) / window.innerWidth) * Math.PI * 1.6;
+        drag.x = e.clientX;
+        this.pvAngle -= d;
+        this.pvTarget = this.pvAngle;
+      });
+      const end = (e: PointerEvent) => { if (drag && e.pointerId === drag.id) drag = null; };
+      window.addEventListener("pointerup", end);
+      window.addEventListener("pointercancel", end);
+    }
     this.applyPrefs();
     this.bindUi();
     // сохранён «Наклон», а датчика нет (окно Claude, ПК) — через 1.5 с честно откатываемся на палец
@@ -317,19 +336,25 @@ class TestDrive {
       }
     };
     p.replaceChildren();
+    {
+      const n = document.createElement("div");
+      n.className = "note pvhint";
+      n.textContent = "⟲ Тяни пальцем по машине слева — крутить. Камера сама встаёт к тому, что меняешь.";
+      p.append(n);
+    }
     const restart = () => {
       this.applyPrefs();
       this.start();
     };
-    group("Машина", PRESETS.map((x) => ({ v: x.id, label: presetLabel(x) })), pr.preset, (v) => { pr.preset = v; restart(); });
+    group("Машина", PRESETS.map((x) => ({ v: x.id, label: presetLabel(x) })), pr.preset, (v) => { pr.preset = v; this.view(0.7); restart(); });
     const kitItems = [{ v: "" as Atelier | "", label: "Как в сетапе" }, ...ATELIERS.map((a) => ({ v: a.id as Atelier | "", label: a.id === "stock" ? "Завод" : a.name }))];
     const same = pr.kitF === pr.kitR && pr.kitR === pr.kitS ? pr.kitF : ("mix" as const);
-    group("Обвес (весь)", kitItems, same as Atelier | "", (v) => { pr.kitF = pr.kitR = pr.kitS = v; restart(); },
+    group("Обвес (весь)", kitItems, same as Atelier | "", (v) => { pr.kitF = pr.kitR = pr.kitS = v; this.view(0.7); restart(); },
       "Ателье: Kaze Works — тайм-аттак, Nordkante — OEM+, Oni Bōsō — босодзоку, Урал-Гараж — двор, Westcoast — Формула-дрифт.");
-    group("Передний бампер", kitItems, pr.kitF, (v) => { pr.kitF = v; restart(); });
-    group("Задний бампер", kitItems, pr.kitR, (v) => { pr.kitR = v; restart(); });
-    group("Пороги", kitItems, pr.kitS, (v) => { pr.kitS = v; restart(); });
-    group("Морда и фонари", [{ v: -1 as Prefs["face"], label: "Как в сетапе" }, { v: 0 as Prefs["face"], label: "Дорест" }, { v: 1 as Prefs["face"], label: "Рестайл" }, { v: 2 as Prefs["face"], label: "Экспорт" }], pr.face, (v) => { pr.face = v; restart(); });
+    group("Передний бампер", kitItems, pr.kitF, (v) => { pr.kitF = v; this.view(0.55); restart(); });
+    group("Задний бампер", kitItems, pr.kitR, (v) => { pr.kitR = v; this.view(Math.PI - 0.6); restart(); });
+    group("Пороги", kitItems, pr.kitS, (v) => { pr.kitS = v; this.view(Math.PI / 2); restart(); });
+    group("Морда и фонари", [{ v: -1 as Prefs["face"], label: "Как в сетапе" }, { v: 0 as Prefs["face"], label: "Дорест" }, { v: 1 as Prefs["face"], label: "Рестайл" }, { v: 2 as Prefs["face"], label: "Экспорт" }], pr.face, (v) => { pr.face = v; this.view(0.35); restart(); });
     {
       const b = document.createElement("button");
       b.textContent = "🎲 Случайная вариация";
@@ -422,6 +447,24 @@ class TestDrive {
     });
   }
 
+  /** Угол камеры витрины (от носа машины) и куда его ведём. */
+  private pvAngle = 0.7;
+  private pvTarget = 0.7;
+
+  /** Панель справа занимает часть экрана — сдвигаем машину в центр свободной левой части. */
+  private panelShift(): number {
+    const W = window.innerWidth;
+    const pw = $("panel").getBoundingClientRect().width;
+    if (W < 500 || pw > W * 0.8) return 0; // узкий экран: панель почти на весь — не двигаем
+    return Math.min(0.3, (pw + 10) / W / 2);
+  }
+
+  /** Ракурс витрины под раздел меню. */
+  private view(angle: number): void {
+    // ближайший путь к новому углу с учётом текущего накрута
+    this.pvTarget = this.pvAngle + wrapPi(angle - this.pvAngle);
+  }
+
   private flash(text: string): void {
     const m = $("msg");
     m.textContent = text;
@@ -441,8 +484,21 @@ class TestDrive {
     }
     const s = this.session;
     if (s) {
-      if (this.running && $("panel").classList.contains("hidden")) s.update(dt);
-      else s.update(0.0001); // меню открыто — мир стоит, камера живая
+      const menu = !$("panel").classList.contains("hidden");
+      this.input.suspended = menu;
+      document.body.classList.toggle("menu", menu);
+      if (this.running && !menu) {
+        s.preview = null;
+        s.update(dt);
+      } else {
+        // меню открыто — мир стоит, камера витрины облетает машину (машина — в свободной части экрана слева)
+        if (menu) {
+          this.pvAngle += wrapPi(this.pvTarget - this.pvAngle) * (1 - Math.exp(-dt * 4));
+          s.preview = { angle: this.pvAngle, shift: this.panelShift() };
+        } else s.preview = null;
+        s.update(0.0001);
+        s.updatePreview(dt);
+      }
       this.hudT += dt;
       if (this.hudT > 0.08) {
         this.hudT = 0;
@@ -482,6 +538,10 @@ class TestDrive {
     } else if (performance.now() - this.lastMsg > 1800) $("msg").textContent = "";
     if (this.input.touchUsed && kmh > 20) $("hint").style.opacity = "0";
   }
+}
+
+function wrapPi(a: number): number {
+  return a - Math.round(a / (Math.PI * 2)) * Math.PI * 2;
 }
 
 function boot(): void {
