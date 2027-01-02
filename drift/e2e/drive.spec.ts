@@ -103,6 +103,35 @@ test.describe("тест-драйв: тач-управление", () => {
     expect(Math.abs((await td(page)).steerOut), "руль вернулся в ноль после отпускания").toBeLessThan(0.05);
   });
 
+  test("стрелки ◀ ▶: держишь — руль к упору, отпустил — в ноль, перекладка пальцем без отрыва; индикатор горит в сторону поворота", async ({ page }) => {
+    await bootDrive(page);
+    await start(page);
+    await openPanel(page);
+    await opt(page, "Руль", "Стрелки ◀ ▶").tap();
+    await page.locator("#bMenu").tap();
+    await expect(page.locator("#arrowL")).toBeVisible();
+    await expect(page.locator("#arrowR")).toBeVisible();
+    expect((await td(page)).steerMode).toBe("arrows");
+    const cdp = await page.context().newCDPSession(page);
+    const f = new Fingers(cdp);
+    const L = await center(page, "#arrowL");
+    const R = await center(page, "#arrowR");
+    await f.down(1, R.x, R.y);
+    await expect(page.locator("#arrowR")).toHaveClass(/\bon\b/);
+    const right = await pollUntil(page, () => td(page).then((x) => x.steerOut), (v) => v > 0.95, 5_000);
+    expect(right, "стрелка вправо довела руль до упора").toBeGreaterThan(0.95);
+    expect(Number(await page.locator("#indR").evaluate((e) => getComputedStyle(e).opacity))).toBeGreaterThan(0.5);
+    expect(Number(await page.locator("#indL").evaluate((e) => getComputedStyle(e).opacity))).toBe(0);
+    // перекладка: палец съезжает на левую стрелку, не отрываясь
+    await f.move(1, L.x, L.y, 6);
+    await expect(page.locator("#arrowL")).toHaveClass(/\bon\b/);
+    const left = await pollUntil(page, () => td(page).then((x) => x.steerOut), (v) => v < -0.95, 5_000);
+    expect(left, "перекладка влево").toBeLessThan(-0.95);
+    await f.upAll();
+    const back = await pollUntil(page, () => td(page).then((x) => Math.abs(x.steerOut)), (v) => v < 0.02, 5_000);
+    expect(back, "отпустил — руль вернулся").toBeLessThan(0.02);
+  });
+
   test("наклон: событие deviceorientation рулит, а палец перехватывает руль, пока держишь", async ({ page }) => {
     await bootDrive(page);
     await start(page);

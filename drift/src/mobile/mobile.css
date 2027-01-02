@@ -392,3 +392,53 @@ button:active {
 
 /* витрина: пока меню открыто, педали/руль/подсказки не мешают смотреть на машину */
 body.menu #gas, body.menu #brake, body.menu #hand, body.menu #hint, body.menu #steerBase, body.menu #wheel, body.menu #tele { opacity: 0; pointer-events: none; }
+
+/* режим «Стрелки»: две большие кнопки слева внизу */
+.pad.arrow {
+  bottom: calc(5vmin + env(safe-area-inset-bottom));
+  width: 20vmin;
+  height: 20vmin;
+  min-width: 78px;
+  min-height: 78px;
+  border-radius: 50%;
+  font-size: 30px;
+}
+#arrowL { left: calc(4vmin + env(safe-area-inset-left)); }
+#arrowR { left: calc(4vmin + max(20vmin, 78px) + 4vmin + env(safe-area-inset-left)); }
+.pad.arrow.hidden { display: none; }
+/* стрелки-индикаторы руля: по бокам от машины, в сторону поворота */
+.ind {
+  position: fixed;
+  top: 56%;
+  font-size: 46px;
+  font-weight: 900;
+  color: #ff3d8b;
+  text-shadow: 0 0 12px rgba(255, 61, 139, 0.7), 0 2px 4px #000;
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 0.08s;
+  z-index: 2;
+}
+#indL { left: 33%; }
+#indR { right: 33%; }
+body.menu .ind, body.menu .pad.arrow { opacity: 0 !important; }
+#hint.up { bottom: calc(5vmin + max(20vmin, 78px) + 3vmin + env(safe-area-inset-bottom)); left: 18%; }
+
+/* шкала газа: прозрачная колба на кнопке, заливка снизу = газ */
+#gas { overflow: hidden; }
+#gas span { position: relative; z-index: 1; }
+#gas .gauge { position: absolute; inset: 6px; border-radius: 13px; pointer-events: none; }
+#gas .gauge i {
+  position: absolute; left: 0; right: 0; bottom: 0;
+  height: calc(var(--gas, 0) * 100%);
+  border-radius: 12px;
+  background: linear-gradient(to top, rgba(255, 61, 139, 0.38), rgba(255, 170, 60, 0.28));
+  box-shadow: 0 0 14px rgba(255, 61, 139, 0.35);
+}
+/* риски 25/50/75% */
+#gas .gauge b {
+  position: absolute; inset: 0;
+  background: repeating-linear-gradient(to top, transparent 0 calc(25% - 1px), rgba(255, 255, 255, 0.28) calc(25% - 1px) 25%);
+  border-radius: 12px;
+}
+#gas.on { background: rgba(12, 13, 18, 0.3); }

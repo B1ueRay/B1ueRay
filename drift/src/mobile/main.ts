@@ -189,7 +189,8 @@ class TestDrive {
     this.input.wheelLockDeg = 100 / p.sens;
     this.input.analogGas = p.analogGas;
     this.input.tiltRangeDeg = 22 / p.sens;
-    $("hint").textContent = p.steer === "wheel" ? "крути руль пальцем, отпусти — вернётся" : p.steer === "tilt" ? "наклоняй телефон как руль" : "← руль: тяни пальцем вбок →";
+    $("hint").classList.toggle("up", p.steer === "arrows");
+    $("hint").textContent = p.steer === "wheel" ? "крути руль пальцем, отпусти — вернётся" : p.steer === "tilt" ? "наклоняй телефон как руль" : p.steer === "arrows" ? "◀ ▶ — руль, держи дольше — круче" : "← руль: тяни пальцем вбок →";
     this.renderer.resize();
     $("shift").classList.toggle("hidden", !this.prefs.manual);
     savePrefs(this.prefs);
@@ -385,11 +386,11 @@ class TestDrive {
       pr.map = v;
       restart();
     }, "Повторное нажатие на «Случайная» — новый сид.");
-    group("Руль", [{ v: "drag" as SteerMode, label: "Палец вбок" }, { v: "wheel" as SteerMode, label: "Руль на экране" }, { v: "tilt" as SteerMode, label: "Наклон" }], pr.steer, (v) => {
+    group("Руль", [{ v: "drag" as SteerMode, label: "Палец вбок" }, { v: "wheel" as SteerMode, label: "Руль на экране" }, { v: "tilt" as SteerMode, label: "Наклон" }, { v: "arrows" as SteerMode, label: "Стрелки ◀ ▶" }], pr.steer, (v) => {
       if (v === "tilt") return this.enableTilt();
       pr.steer = v;
       this.applyPrefs();
-    }, "Палец вбок — самый быстрый. Руль на экране крутишь пальцем, отпустил — вернётся сам. Наклон — только если браузер даёт датчик (в окне Claude он закрыт).");
+    }, "Палец вбок — самый быстрый. Руль на экране крутишь пальцем, отпустил — вернётся сам. Наклон — только если браузер даёт датчик (в окне Claude он закрыт). Стрелки ◀ ▶ — как в аркадах: держишь — руль идёт к упору, отпустил — возвращается.");
     if (pr.steer === "tilt") {
       const b = document.createElement("button");
       b.textContent = "Ноль наклона = как держу сейчас";
