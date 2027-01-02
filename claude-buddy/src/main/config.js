@@ -163,6 +163,7 @@ function merge(current, patch) {
   next.voiceMode = next.voiceMode === 'tts' ? 'tts' : 'babble';
   for (const k of ['ttsBaseUrl', 'ttsModel', 'ttsVoice', 'ttsFolderId']) next[k] = String(next[k] ?? '').trim().slice(0, 200);
   next.ttsStyle = String(next.ttsStyle ?? '').slice(0, 600);
+  next.userName = String(next.userName ?? '').trim(); // [фикс QA60] «Маша » из формы: «А ты — Маша , я помню!», «Привет, Маша !»
   next.kidsMode = Boolean(next.kidsMode);
   next.showLog = next.showLog !== false;
   next.explainers = next.explainers !== false;

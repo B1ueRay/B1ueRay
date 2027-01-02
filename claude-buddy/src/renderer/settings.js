@@ -98,6 +98,8 @@ async function load() {
     prevModel[cfg.ttsProvider] = cfg.ttsModel;
   }
   keyState();
+  // [фикс QA60] после 06.01 в форме по-прежнему «OpenAI · gpt-4o-mini-tts», и ничто не говорит, что он уже не работает
+  $('ttsTestState').textContent = cfg.ttsGone ? '⚠️ этот голос OpenAI выключен — выбери Яндекс или ElevenLabs' : '';
   $('kidsPinState').textContent = cfg.has_kidsPin ? 'ПИН задан' : 'ПИН не задан — выключить режим сможет кто угодно';
   $('ttsVoice').placeholder = TTS_HINT[cfg.ttsProvider] || $('ttsVoice').placeholder;
   fillVoices(cfg.voiceName);

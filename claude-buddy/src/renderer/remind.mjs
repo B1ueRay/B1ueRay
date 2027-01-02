@@ -930,7 +930,7 @@ export function quickAsk(raw, { now = Date.now(), kids = false, night = false, r
       seeTip: !look ? '' : phone ? ' А фото пришли кнопкой камеры — разгляжу.' : ' А «посмотри на экран» — гляну, что у тебя там.',
       expl: explainers ? 'объяснять с картинками, ' : '', toons: explainers ? 'показывать мультики, ' : '', toonsHow: explainers ? 'мультики про то, как всё устроено, ' : '',
       andToons: explainers ? ' и показываю мультики' : ' и делаю сальто',
-      askName: name ? `А ты — ${String(name).slice(0, 40)}, я помню!` : 'А тебя как зовут?',
+      askName: String(name).trim() ? `А ты — ${String(name).trim().slice(0, 40)}, я помню!` : 'А тебя как зовут?', // [фикс QA60] имя с пробелом по краям
     };
     const [l, e] = rnd2(rand, about === 'can' ? CAN[who] : ABOUT[about][who]);
     return { kind: 'about', line: [l.replace(/\{(\w+)\}/g, (m, k) => slot[k] ?? m), e] };

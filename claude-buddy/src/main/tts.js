@@ -82,15 +82,22 @@ function keyFor(cfg) {
 const OPENAI_VOICE = /^(alloy|ash|ballad|coral|echo|fable|nova|onyx|sage|shimmer|verse|marin|cedar)$/i;
 // OpenAI выключает tts-1 и gpt-4o-mini-tts 06.01.2027 (замена gpt-realtime-2.1-mini не работает через /audio/speech)
 const OPENAI_TTS_GONE = Date.UTC(2027, 0, 6);
+const DEAD_MODEL = /^(tts-1|gpt-4o-mini-tts)/;
+// [фикс QA60] OpenAI (или прокси к нему) уже ответил «такой модели нет» — на этих настройках голос мёртв и до даты:
+// renderer узнаёт сразу (onGone → main шлёт config), следующие фразы не стучатся. Только в памяти: после перезапуска — одна проверка
+let goneSig = '';
+const sigOf = (cfg) => `${cfg.ttsProvider || 'openai'}\n${cfg.ttsBaseUrl}\n${cfg.ttsModel}`;
 function retired(cfg, now = Date.now()) {
-  if ((cfg.ttsProvider || 'openai') !== 'openai' || now < OPENAI_TTS_GONE) return false;
+  if ((cfg.ttsProvider || 'openai') !== 'openai') return false;
+  if (goneSig && goneSig === sigOf(cfg)) return true;
+  if (now < OPENAI_TTS_GONE) return false;
   let h = '';
   try {
     h = new URL(cfg.ttsBaseUrl).host;
   } catch {
     /* кривой адрес — не OpenAI */
   }
-  return /(^|\.)openai\.com$/.test(h) && /^(tts-1|gpt-4o-mini-tts)/.test(cfg.ttsModel || 'gpt-4o-mini-tts');
+  return /(^|\.)openai\.com$/.test(h) && DEAD_MODEL.test(cfg.ttsModel || 'gpt-4o-mini-tts');
 }
 // голоса Яндекса для ru-RU; чужое (voice_id ElevenLabs, голос своего сервера) — alena, иначе 400 по кругу
 const YANDEX_VOICE = /^(alena|filipp|ermil|jane|madirus|omazh|zahar|dasha|julia|lera|masha|marina|alexander|kirill|anton)$/;
@@ -196,11 +203,21 @@ async function speak(rawText, opts, cfg) {
       // «модель выключена» — только у самого OpenAI; у своего сервера 404 — скорее адрес без /v1, пусть видно ответ
       let oa = false;
       try {
-        oa = (cfg.ttsProvider || 'openai') === 'openai' && /(^|\.)openai\.com$/.test(new URL(cfg.ttsBaseUrl).host);
+        const h = new URL(cfg.ttsBaseUrl).host;
+        oa = (cfg.ttsProvider || 'openai') === 'openai' && /(^|\.)openai\.com$/.test(h);
+        // [фикс QA60] прокси-агрегатор к OpenAI (из РФ api.openai.com напрямую не открыть): после 06.01 его 404/400 про tts-1/gpt-4o-mini-tts —
+        // тоже «модель выключена», а не «сервис не отвечает» с повтором каждую минуту. Свой сервер в локалке (Kokoro/openedai-speech зовут модель tts-1) — нет
+        if (!oa && (cfg.ttsProvider || 'openai') === 'openai' && Date.now() >= OPENAI_TTS_GONE && DEAD_MODEL.test(cfg.ttsModel || '')) {
+          oa = !/^(localhost|127\.|10\.|192\.168\.|172\.(1[6-9]|2\d|3[01])\.|\[::1\])/.test(h) && h.includes('.');
+        }
       } catch {
         /* кривой адрес */
       }
       const gone = oa && (res.status === 404 || res.status === 410 || (res.status === 400 && /model/i.test(t))); // 410 Gone — тоже «выключили»
+      if (gone && DEAD_MODEL.test(cfg.ttsModel || '') && goneSig !== sigOf(cfg)) {
+        goneSig = sigOf(cfg);
+        setImmediate(() => module.exports.onGone?.()); // main разошлёт config: renderer скажет «голос сел» сейчас, а не после перезапуска
+      }
       // у ElevenLabs 404 — нет такого голоса (voice_id), а не выключенная модель
       const noVoice = cfg.ttsProvider === 'elevenlabs' && (res.status === 404 || ((res.status === 400 || res.status === 422) && /voice_id|voice_not_found|voice.{0,20}not.{0,10}(found|exist)/i.test(t)));
       throw fail(res.status === 401 || res.status === 403 ? 'tts_auth' : noVoice ? 'tts_voice' : gone ? 'tts_model' : res.status === 429 ? 'tts_rate' : 'tts_http', `TTS ${res.status}: ${t.slice(0, 160)}`);
@@ -231,4 +248,4 @@ function cancelAll() {
   ctrls.clear();
 }
 
-module.exports = { speak, cancelAll, ready, retired, keyOwner, clean, OPENAI_TTS_GONE, _cache: cache };
+module.exports = { speak, cancelAll, ready, retired, keyOwner, clean, OPENAI_TTS_GONE, onGone: null, _cache: cache };

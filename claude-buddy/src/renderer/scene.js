@@ -163,13 +163,24 @@ const FACES = {
 
 // поза тела под эмоцию — то, что читается даже краем глаза, когда лицо мелкое:
 // slump — осесть и ссутулиться, hop — пружинить от радости, roll — склонить голову, sway — мяться, arm — руки
+// [60] lean — наклон (+ вперёд, − назад), tall — вытянулся/сжался, puff — надулся вширь, rock — медленно качается, doze — клюёт носом
 const POSES = {
   happy: { hop: 1 },
   sad: { slump: 1, roll: -0.07 },
   thinking: { roll: 0.14, arm: 'scratch' },
   embarrassed: { roll: -0.1, sway: 1, arm: 'shy' },
+  // [60] раньше у этих тело было как у neutral: на 150 px «испугался» и «удивился» различались только зрачками
+  surprised: { lean: -0.07, tall: 1, arm: 'oh' }, // отпрянул, вытянулся, руки врозь: «ой!»
+  scared: { lean: -0.1, tall: -1, arm: 'panic' }, // сжался, отпрянул, руки вверх — «а-а-а!» (и трясётся: shake в лице)
+  angry: { lean: 0.1, puff: 1, arm: 'fists' }, // подался вперёд, надулся, руки в боки
+  smug: { lean: -0.06, roll: 0.09, arm: 'back' }, // голову набок, нос кверху, руки за спину — важный
+  love: { rock: 1, arm: 'clasp' }, // ладошки к груди, мечтательно качается
+  wink: { roll: 0.09 }, // подмигнул — голову к прищуренному глазу
+  sleepy: { doze: 1 }, // клюёт носом: медленно никнет и вздрагивает
 };
-const POSE_ZERO = { hop: 0, slump: 0, roll: 0, sway: 0 };
+const POSE_ZERO = { hop: 0, slump: 0, roll: 0, sway: 0, lean: 0, tall: 0, puff: 0, rock: 0, doze: 0 };
+// [60] как эмоция «включается»: испуг и удивление — подскок, злость — топнул
+const KICK = { surprised: 'pop', scared: 'pop', angry: 'stomp' };
 
 // ---------- сама сцена ----------
 // у каждой черты лица своя скорость: глаза быстрые, брови и рот мягче, румянец медленный
@@ -1024,6 +1035,7 @@ export class BuddyScene {
     this.emotionIsIdle = idle; // эмоция от бытовой мелочи, а не от разговора
     // смена эмоции иногда прячется за моргание — так живее, чем мгновенный щелчок
     if (name !== this.emotion && this.blinkT < 0 && Math.random() < 0.5) this.blinkT = 0;
+    if (name !== this.emotion && KICK[name] && !idle) this.kick = { kind: KICK[name], t0: this.time };
     this.afterglow = null;
     this.emotion = name;
     this.emotionUntil = holdSec ? this.time + holdSec : 0;
@@ -1233,7 +1245,7 @@ export class BuddyScene {
   // само что-то быстро движется — нужен полный кадр
   get lively() {
     const t = this.time;
-    return Boolean(this.anims.length || this.trick || this.mode !== 'sitting' || t < this.dizzyUntil || t - this.crownT < 0.8 || t < this.saluteUntil || this.treeShakeT < 1.6 || this.wave > 0 || t - this.pokeT < 1.2 || t - this.nodT < 0.6 || (this.squashT ?? 9) < 0.9 || this.dropT < 1.2 || Math.abs(this.dragLean) > 0.01 || this.face.shake > 0.1 || this.face.bounce > 0.1 ||
+    return Boolean(this.anims.length || this.trick || this.mode !== 'sitting' || t < this.dizzyUntil || t - this.crownT < 0.8 || t < this.saluteUntil || this.treeShakeT < 1.6 || this.wave > 0 || t - this.pokeT < 1.2 || t - this.nodT < 0.6 || t - (this.kick?.t0 ?? -9) < 0.45 || (this.squashT ?? 9) < 0.9 || this.dropT < 1.2 || Math.abs(this.dragLean) > 0.01 || this.face.shake > 0.1 || this.face.bounce > 0.1 ||
       // [50] моргание и рывок глаз — самые заметные мелочи в простое: на 30 к/с моргание было 5 кадров, рисуем их на 60
       this.blinkT >= 0 || Math.abs(this.eyeGaze.x - this.gazeTo.x) + Math.abs(this.eyeGaze.y - this.gazeTo.y) > 0.08);
   }
@@ -1394,6 +1406,7 @@ export class BuddyScene {
       }
     } else if (FACES[this.faceName]?.look && !a.speaking && !(this.cursor && t - this.cursorMovedAt < 2.5)) {
       [gx, gy] = FACES[this.faceName].look; // грусть смотрит в пол, раздумье — под потолок
+      if (this.faceName === 'sad' && t % 6.5 > 5.2) gy = -0.05; // [60] и изредка поднимает глаза на тебя — а не стоит столбом
     } else if (this.cursor && t - this.cursorMovedAt < 2.5 && !a.speaking) {
       const fs = this.faceScreen();
       const dx = this.cursor.x - fs.x;
@@ -1596,7 +1609,7 @@ export class BuddyScene {
     });
 
     // поза эмоции: плавно, медленнее лица — тело тяжелее бровей
-    const P = POSES[this.faceName] || POSE_ZERO;
+    const P = (this.idleAct?.name !== 'mug' && POSES[this.faceName]) || POSE_ZERO;
     const busyBody = this.trick || this.mode !== 'sitting' || a.sleeping || this.dead;
     for (const k of Object.keys(POSE_ZERO)) {
       // пока говорит, не пружиним: облачко над головой должно стоять, его читают
@@ -1626,6 +1639,13 @@ export class BuddyScene {
     const sigh = pose.slump * (0.5 + 0.5 * Math.sin(t * 1.1)) * 0.02;
     sy += -0.05 * pose.slump - sigh + hopK * 0.025;
     sx += 0.03 * pose.slump + sigh * 0.5 - hopK * 0.012 - pose.sway * 0.02;
+    sy += 0.03 * pose.tall - 0.015 * Math.max(0, -pose.tall); // [60] вытянулся от удивления, сжался от страха
+    sx += 0.03 * pose.puff - 0.01 * Math.max(0, -pose.tall) + Math.sin(t * 2.6) * 0.006 * pose.puff; // злой — надулся и пыхтит
+    // [60] подскок «ой!» и «топнул»: 0,4 с, только сидя
+    const kt = this.kick && this.mode === 'sitting' && !this.trick ? t - this.kick.t0 : 9;
+    const kickK = kt < 0.4 ? Math.sin((kt / 0.4) * Math.PI) : 0;
+    if (kickK && this.kick.kind === 'pop') sy += 0.05 * kickK;
+    if (kickK && this.kick.kind === 'stomp') { sy -= 0.06 * kickK; sx += 0.04 * kickK; }
     sy += 0.07 * this.sighIn - 0.04 * this.sighOut; // [50] вздох: грудь вверх — и осел
     sx += -0.025 * this.sighIn + 0.025 * this.sighOut;
     this.squash.scale.set(sx, sy, sx);
@@ -1644,6 +1664,13 @@ export class BuddyScene {
     leanX += 0.05 * pose.slump; // голову повесил
     rollZ += (a.thinking ? 0 : pose.roll) + Math.sin(t * 2.3) * 0.04 * pose.sway; // ждём Claude — наклон уже есть выше
     turnY += Math.sin(t * 2.3) * 0.2 * pose.sway; // застенчиво мнётся
+    leanX += pose.lean;
+    rollZ += Math.sin(t * 1.5) * 0.07 * pose.rock; // влюблённо покачивается
+    if (pose.doze > 0.01) {
+      // клюёт носом: 4,6 с медленно никнет, потом за 0,3 с вздрагивает обратно
+      const c = (t % 4.6) / 4.6;
+      leanX += (c < 0.93 ? smooth(0.1, 0.93, c) : 1 - smooth(0.93, 1, c)) * 0.2 * pose.doze;
+    }
     rollZ += f.shake * Math.sin(t * 34) * 0.025;
     if (t - this.pokeT < 0.6) rollZ += Math.sin((t - this.pokeT) * 30) * 0.12 * (1 - (t - this.pokeT) / 0.6);
     const hanging = this.mode === 'hanging' || this.mode === 'descending' || this.mode === 'peeking' || this.mode === 'ascending';
@@ -1717,6 +1744,21 @@ export class BuddyScene {
       } else if (P.arm === 'shy' && !busyBody) {
         z = s * 0.06; // руки прижал, теребит
         x = -0.45 + Math.sin(t * 7 + s * 1.7) * 0.18;
+      } else if (P.arm === 'oh' && !busyBody) {
+        z = s * (1.25 + Math.sin(t * 2.1 + s) * 0.05); // руки врозь
+        x = -0.3;
+      } else if (P.arm === 'panic' && !busyBody) {
+        z = s * (2.6 + Math.sin(t * 30) * 0.04); // руки вверх и дрожат
+        x = -0.3;
+      } else if (P.arm === 'fists' && !busyBody) {
+        z = s * (0.62 + Math.sin(t * 2.6) * 0.03); // руки в боки
+        x = 0.5;
+      } else if (P.arm === 'back' && !busyBody) {
+        z = s * 0.12; // руки за спину
+        x = 0.75 + Math.sin(t * 1.3 + s) * 0.05;
+      } else if (P.arm === 'clasp' && !busyBody) {
+        z = s * -0.05; // ладошки к груди
+        x = -0.85 + Math.sin(t * 1.5 + s) * 0.05;
       } else if (f.bounce > 0.3) {
         z = s * (0.9 + Math.sin(t * 14) * 0.25);
       } else if (a.speaking) {
@@ -1775,7 +1817,7 @@ export class BuddyScene {
       const env = tr.t0 === undefined ? 1 : smooth(0, 0.25, Math.min(t - tr.t0, tr.t0 + tr.sec - t));
       this.buddy.position.y = this.seat.y + (0.08 + Math.abs(Math.sin(t * 8)) * 0.14) * env;
     } else if (seated && this.mode === 'sitting' && trick !== 'flip') {
-      this.buddy.position.y = this.seat.y + (f.bounce > 0.1 ? Math.abs(Math.sin(t * 14)) * 0.05 * f.bounce : 0) + hopK * 0.03;
+      this.buddy.position.y = this.seat.y + (f.bounce > 0.1 ? Math.abs(Math.sin(t * 14)) * 0.05 * f.bounce : 0) + hopK * 0.03 + (kickK && this.kick.kind === 'pop' ? kickK * 0.07 : 0);
     }
 
     // огонь из сопел и дымок

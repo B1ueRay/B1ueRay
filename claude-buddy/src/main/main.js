@@ -568,6 +568,19 @@ app.whenReady().then(() => {
   powerMonitor.on('unlock-screen', () => { power.locked = false; sendPower(); });
   powerMonitor.on('suspend', () => { power.suspended = true; sendPower(); });
   powerMonitor.on('resume', () => { power.suspended = false; sendPower(); });
+  // [фикс QA60] голос OpenAI выключился (06.01 03:00 МСК по часам или первым «модели нет» раньше) — renderer узнаёт сразу:
+  // колобок сам скажет «голос сел», мультик пишется со шкатулкой, а не «модель отключена» тостом и «голос сел» только после перезапуска.
+  // Проверка раз в минуту, а не один setTimeout: таймер Node стоит, пока комп спит, и проспал бы 03:00
+  let goneShown = config.publicView(cfg).ttsGone;
+  const goneCheck = () => {
+    const v = config.publicView(cfg);
+    if (v.ttsGone === goneShown) return;
+    goneShown = v.ttsGone;
+    send('config', v);
+  };
+  tts.onGone = goneCheck;
+  setInterval(goneCheck, 60000);
+  powerMonitor.on('resume', goneCheck);
 });
 
 app.on('will-quit', () => globalShortcut.unregisterAll());

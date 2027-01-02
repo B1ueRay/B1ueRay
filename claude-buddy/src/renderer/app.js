@@ -48,9 +48,17 @@ voice.neuralCancel = () => api.ttsCancel?.();
 voice.audioCtx = () => (sfx.ready(), sfx.ctx);
 voice.onNeuralFail = (code) => {
   if (code === 'tts_not_configured' || code === 'tts_cancelled') return;
+  // [фикс QA60] голос OpenAI выключили: main присылает config с ttsGone — колобок скажет сам (ttsSunsetNotice), второй тост не нужен
+  if (code === 'tts_model' && (cfg.ttsProvider || 'openai') === 'openai' && !voice.goneWait) {
+    voice.goneWait = true;
+    return void setTimeout(() => (cfg.ttsGone ? ttsRetry() : neuralToast(code)), 1500);
+  }
+  neuralToast(code);
+};
+function neuralToast(code) {
   const why = { tts_auth: 'ключ не подошёл', tts_model: 'модель отключена (OpenAI tts-1 и gpt-4o-mini-tts — с 06.01.2027), возьми ElevenLabs или Яндекс', tts_voice: 'ElevenLabs не знает такой голос — вставь voice_id из своей библиотеки' }[code];
   toast(why ? `Нейроголос: ${why} — говорю системным голосом. Загляни в настройки голоса.` : 'Нейроголос не отвечает — пока говорю системным.', 6000);
-};
+}
 voice.onPoorVoice = () => {
   if (cfg.ttsReady || cfg.ttsGone) return; // выключенный голос OpenAI объясняет свой тост (ttsSunsetNotice)
   try {
@@ -2638,7 +2646,7 @@ function ttsSunsetNotice() {
   }
   toast(
     cfg.ttsGone
-      ? 'OpenAI выключил этот нейроголос 6 января — пока говорю системным. Вернуть живой голос: Настройки → Голос → Нейроголос → Яндекс или ElevenLabs.'
+      ? 'OpenAI выключил этот нейроголос — пока говорю системным. Вернуть живой голос: Настройки → Голос → Нейроголос → Яндекс или ElevenLabs.'
       : 'С 6 января OpenAI выключает этот нейроголос. Чтобы голос остался живым: Настройки → Голос → Нейроголос → Яндекс или ElevenLabs.',
     12000,
   );
@@ -3142,6 +3150,7 @@ api.onCommand(({ name, forceShow }) => {
 });
 api.onConfig((c) => {
   const gotKey = !cfg.has_apiKey && c.has_apiKey;
+  const goneNow = !cfg.ttsGone && c.ttsGone; // [фикс QA60] голос OpenAI выключился, пока комп работал — объяснить сейчас, а не после перезапуска
   const kidsFlip = cfg && Boolean(cfg.kidsMode) !== Boolean(c.kidsMode); // сменился характер — старый разговор не тянем
   cfg = c;
   if (kidsFlip && c.kidsMode) setTimeout(kidsNotice, 600); // [18+] родитель только что включил детский режим
@@ -3150,6 +3159,7 @@ api.onConfig((c) => {
   renderVoiceMode();
   renderLogBtn();
   if (kidsFlip) resetChat(true);
+  if (goneNow) ttsRetry();
   // только что вставили ключ — он "оживает" и коротко рассказывает, что умеет
   if (gotKey && state.visible) {
     whenFree(async () => {
