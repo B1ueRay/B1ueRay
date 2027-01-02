@@ -8,3 +8,6 @@ playwright-report/
 test-results/
 *.tsbuildinfo
 .storage/
+
+# локальные worktree агентов Claude Code
+.claude/worktrees/
